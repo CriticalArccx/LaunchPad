@@ -43,8 +43,10 @@ function schedStateFrom(resultText, statusText) {
 function schedRowState(row) {
     const res = row.querySelector('[data-col-index="7"]');
     const st = row.querySelector('[data-col-index="5"]');
-    const resultText = res ? (res.value || res.getAttribute('data-selected') || res.textContent || '') : '';
-    const statusText = st ? (st.value || st.textContent || '') : '';
+    const cellText = el => !el ? '' : (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')
+        ? (el.value || el.getAttribute('data-selected') || '') : (el.textContent || '');
+    const resultText = cellText(res);
+    const statusText = cellText(st);
     return schedStateFrom(resultText, statusText);
 }
 
@@ -330,10 +332,62 @@ function schedRefreshTop() {
     if (schedOpenPop) schedRenderPop(schedOpenPop);
 
     schedPinHeader();
+    schedDecorateList();
 
     // Empty state.
     document.getElementById('sched-empty').hidden = !(active && total && !visible);
 }
+
+// ---------- The list (stage 2) ----------
+// Week headers get a line count and a status roll-up; day headers get a line
+// count. Rebuilt on every refresh (cheap: a few headers).
+function schedDecorateList() {
+    document.querySelectorAll('#main-content-area .week-container').forEach(wk => {
+        const head = wk.querySelector(':scope > .week-header');
+        if (!head) return;
+        const rows = Array.from(wk.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && !isRowReallyBlank(r));
+        const byState = {};
+        rows.forEach(r => { const s = schedRowState(r); byState[s] = (byState[s] || 0) + 1; });
+        let count = head.querySelector('.lp-wk-count');
+        if (!count) {
+            count = document.createElement('span');
+            count.className = 'lp-wk-count';
+            head.appendChild(count);
+        }
+        count.textContent = rows.length ? `${rows.length} line${rows.length === 1 ? '' : 's'}` : '';
+        let roll = head.querySelector('.roll');
+        if (!roll) {
+            roll = document.createElement('span');
+            roll.className = 'roll';
+            roll.setAttribute('aria-label', 'Status roll-up');
+            head.appendChild(roll);
+        }
+        roll.innerHTML = SCHED_STATE_ORDER.filter(k => byState[k]).map(k =>
+            `<span class="roll-i"><span class="dot tone-${k}"></span>${SCHED_STATE_LABELS[k]} <b>${byState[k]}</b></span>`).join('');
+    });
+    document.querySelectorAll('#main-content-area .date-header').forEach(h => {
+        const rowsDiv = h.nextElementSibling;
+        const c = h.querySelector('.day-line-count');
+        if (!rowsDiv || !c) return;
+        const n = Array.from(rowsDiv.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && !isRowReallyBlank(r)).length;
+        c.textContent = n ? `${n} line${n === 1 ? '' : 's'}` : '';
+    });
+}
+
+// Clicking a line (not one of its cells) selects it and opens its card.
+let schedSelectedRowId = null;
+function schedPickRow(row) {
+    document.querySelectorAll('#main-content-area .cell-row.lp-sel').forEach(r => r.classList.remove('lp-sel'));
+    schedSelectedRowId = row ? row.id : null;
+    if (row) row.classList.add('lp-sel');
+    if (row && typeof schedOpenLine === 'function') schedOpenLine(row);
+}
+document.addEventListener('click', e => {
+    const row = e.target.closest && e.target.closest('#main-content-area .cell-row');
+    if (!row || e.target.closest('select, input, textarea, button, a, label, [data-col-index]')) return;
+    if (isRowReallyBlank(row)) return;
+    schedPickRow(row);
+});
 
 // The list's column header sticks just under the pinned filter dock, whose
 // height changes when the filter panel opens or the toolbar wraps.

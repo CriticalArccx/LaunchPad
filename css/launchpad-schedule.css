@@ -142,3 +142,253 @@
 
 /* The canvas resets some buttons with all:unset, which would undo [hidden]. */
 .lp-ds [hidden] { display: none !important; }
+
+/* ======================================================================
+   Stage 2: the Schedule list, as the canvas's editable list ("ed-row"):
+   one white card with a header row, boxed week headers with a count and a
+   status roll-up, light day headers, and cells drawn as dropdown buttons
+   (dd-btn) or text boxes (ed-input). Overrides css/launchpad-ds.css (#73).
+   ====================================================================== */
+#schedule-view .lp-list-banner { margin: 0 24px 8px; }
+.lp-ds .banner { display: flex; align-items: flex-start; gap: 10px; padding: 12px 16px; border-radius: 8px; background: #eaf6ea; color: #358537; font: 430 14px/1.5 'Roboto', sans-serif; }
+
+/* Header row = top of the card. */
+html body #schedule-view .frozen-bar {
+  margin: 0 24px !important;
+  background-color: #f3f2ee !important;
+  border: 1px solid #d6d3cb !important;
+  border-bottom-color: #e7e5df !important;
+  border-radius: 12px 12px 0 0 !important;
+  height: 36px;
+  width: auto !important;
+  box-sizing: border-box;
+}
+html body #schedule-view .header-cell { border-right: 0 !important; color: #6a675f; }
+html body #schedule-view .check-spacer { display: none !important; }
+/* The list itself = rest of the card. */
+html body #schedule-view #main-content-area {
+  margin: 0 24px 24px;
+  background: #ffffff;
+  border: 1px solid #d6d3cb;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+}
+
+/* Week groups: no card of their own; boxed header inside the list card. */
+html body #schedule-view .week-container {
+  border: 0 !important;
+  border-bottom: 1px solid #e7e5df !important;
+  border-radius: 0 !important;
+  margin: 0 !important;
+  background: #ffffff !important;
+}
+html body #schedule-view .week-header {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, 1180px);
+  min-height: 44px;
+  margin: 6px 8px;
+  padding: 6px 12px;
+  border: 1px solid #d6d3cb !important;
+  border-radius: 8px;
+  background: #ffffff !important;
+  color: var(--lp-ink, #358537) !important;
+  font: 600 14px/1.5 'Roboto', sans-serif !important;
+  cursor: pointer;
+}
+html body #schedule-view .week-header:hover { background: #e7e5df !important; border-color: #bdb9ae !important; }
+html body #schedule-view .week-arrow { color: var(--lp-ink, #358537) !important; }
+.lp-wk-count { font-size: 12px; font-weight: 430; color: #6a675f; }
+#schedule-view .roll { margin-left: 12px; display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+#schedule-view .roll-i { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid #d6d3cb; border-radius: 9999px; background: #fff; font-size: 12px; font-weight: 430; color: #3d3a34; white-space: nowrap; }
+#schedule-view .roll-i b { font-weight: 600; color: #141718; }
+#schedule-view .roll-i .dot { width: 8px; height: 8px; border-radius: 9999px; display: inline-block; }
+#schedule-view .cnt-chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 4px; background: #f3f2ee; color: #4e4c46; font: 600 12px/1 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+#schedule-view .cnt-chip.alert { background: #fce4e4; color: #a32a2a; }
+#schedule-view .tone-notStarted { background: var(--workflow-notstarted-chart, #c3c9d0); }
+#schedule-view .tone-inProgress { background: var(--workflow-inprogress-chart, #f2c94c); }
+#schedule-view .tone-success { background: var(--workflow-success-chart, #74c690); }
+#schedule-view .tone-partial { background: var(--workflow-partial-chart, #7fa9e8); }
+#schedule-view .tone-failure { background: var(--workflow-failure-chart, #ee8080); }
+#schedule-view .tone-closed { background: var(--workflow-closed-chart, #a8afb8); }
+
+/* Day groups. */
+html body #schedule-view .date-header {
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px !important;
+  justify-content: flex-start !important;
+  gap: 8px;
+  background: #fbfaf8 !important;
+  border-bottom: 1px solid #e7e5df;
+  border-radius: 0;
+  color: var(--lp-ink, #358537) !important;
+  font: 600 14px/1.5 'Roboto', sans-serif !important;
+}
+html body #schedule-view .date-header:hover { background: #e7e5df !important; }
+html body #schedule-view .date-header .day-header-right { display: contents; }
+html body #schedule-view .date-header .arrow { order: -1; color: var(--lp-ink, #358537) !important; }
+html body #schedule-view .date-header .day-line-count { font-size: 12px; font-weight: 430; color: #6a675f; }
+html body #schedule-view .rows-container { padding: 0 !important; background: #ffffff !important; }
+
+/* Lines. */
+html body #schedule-view .cell-row {
+  --lp-row-bg: #ffffff;
+  border-bottom: 1px solid #e7e5df !important;
+  padding: 0 !important;
+  align-items: stretch;
+  cursor: pointer;
+}
+html body #schedule-view .cell-row:hover { --lp-row-bg: #f6faf6; }
+html body #schedule-view .cell-row.lp-sel { --lp-row-bg: #eaf6ea; box-shadow: inset 4px 0 0 #4ebd4f; }
+/* No drag handles or tick boxes in the redesign: a line is picked by
+   clicking it, and "Order" sorts by time. */
+html body #schedule-view .drag-handle,
+html body #schedule-view .row-checkbox,
+html body #schedule-view .critical-path-icon,
+#bulk-actions-container { display: none !important; }
+
+/* Cells: dropdowns look like the canvas's dd-btn, text like ed-input. */
+html body #schedule-view .cell-row > [data-col-index] {
+  margin: 6px 8px 6px 0 !important;
+  box-sizing: border-box;
+}
+html body #schedule-view .cell-row > [data-col-index]:first-of-type { margin-left: 8px !important; }
+html body #schedule-view .cell-row select,
+html body #schedule-view .cell-row textarea,
+html body #schedule-view .cell-row input[type="text"] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 36px;
+  border: 1px solid #d6d3cb !important;
+  border-radius: 6px !important;
+  background-color: #ffffff !important;
+  color: #141718 !important;
+  font: 430 13px/1.4 'Roboto', sans-serif !important;
+  padding: 7px 8px !important;
+  text-indent: 0;
+}
+html body #schedule-view .cell-row select {
+  padding-right: 24px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='m3 4.5 3 3 3-3' stroke='%236a675f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 8px center !important;
+  background-size: 12px 12px !important;
+  white-space: normal;
+  cursor: pointer;
+}
+html body #schedule-view .cell-row select:hover,
+html body #schedule-view .cell-row textarea:hover,
+html body #schedule-view .cell-row input[type="text"]:hover { border-color: #b2aea4 !important; }
+html body #schedule-view .cell-row select:focus,
+html body #schedule-view .cell-row textarea:focus,
+html body #schedule-view .cell-row input[type="text"]:focus {
+  border-color: var(--lp-ink, #358537) !important;
+  box-shadow: 0 0 0 2px #eaf6ea !important;
+  outline: none;
+}
+html body #schedule-view .cell-row [data-empty="true"] { color: #6a675f !important; }
+/* Result is a plain dropdown in the canvas, not a badge. */
+html body #schedule-view .cell-row select[data-col-index="7"][data-badge] {
+  border: 1px solid #d6d3cb !important;
+  padding: 7px 24px 7px 8px !important;
+  border-radius: 6px !important;
+  background-color: #ffffff !important;
+  background-clip: border-box !important;
+  text-indent: 0;
+  min-height: 36px;
+  color: #141718 !important;
+  font: 430 13px/1.4 'Roboto', sans-serif !important;
+}
+/* Status keeps a compact badge until readiness (Ready / open items) lands. */
+html body #schedule-view .cell-row .status-cell { align-self: center; }
+
+/* The searchable menus the cells open (single and multi), as dd-pop. */
+#single-select-menu,
+#multi-select-menu {
+  border: 1px solid #b2aea4 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 12px 28px rgba(20, 23, 24, .2) !important;
+  font-family: 'Roboto', sans-serif !important;
+  overflow: hidden;
+}
+#single-select-search,
+#multi-select-search {
+  margin: 8px !important;
+  min-height: 36px;
+  box-sizing: border-box;
+  border: 1px solid #b2aea4 !important;
+  border-radius: 6px !important;
+  padding: 0 10px !important;
+  font: 430 13px/1.5 'Roboto', sans-serif !important;
+}
+#single-select-search:focus,
+#multi-select-search:focus { border-color: var(--lp-ink, #358537) !important; outline: 2px solid #4ebd4f !important; outline-offset: 0; }
+#single-select-list > div,
+#multi-select-list > div,
+#multi-select-list > label {
+  min-height: 34px;
+  box-sizing: border-box;
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px !important;
+  border: 0 !important;
+  border-radius: 4px !important;
+  font: 430 13px/1.4 'Roboto', sans-serif !important;
+  color: #141718 !important;
+}
+#single-select-list > div:hover,
+#multi-select-list > div:hover,
+#multi-select-list > label:hover { background: #f3f2ee !important; }
+#single-select-list > div:first-child { color: #a32a2a !important; border-bottom: 1px solid #e7e5df !important; border-radius: 4px 4px 0 0 !important; }
+#single-select-list > div[style*="e3f2fd"] { background: #eaf6ea !important; color: #358537 !important; font-weight: 600 !important; }
+#multi-select-list input[type="checkbox"] { accent-color: #4ebd4f; width: 16px; height: 16px; }
+
+@media (max-width: 1100px) {
+  html body #schedule-view .frozen-bar,
+  html body #schedule-view #main-content-area,
+  #schedule-view .lp-list-banner { margin-left: 20px !important; margin-right: 20px !important; }
+}
+@media (max-width: 768px) {
+  html body #schedule-view .frozen-bar,
+  html body #schedule-view #main-content-area,
+  #schedule-view .lp-list-banner { margin-left: 16px !important; margin-right: 16px !important; }
+}
+
+/* Carets (canvas .caret): a chevron that turns when the group is open.
+   The old code writes ▶/▼ into these spans; the text is hidden and the
+   chevron's turn follows whether the group's content is hidden. */
+html body #schedule-view .week-arrow,
+html body #schedule-view .date-header .arrow {
+  font-size: 0 !important;
+  width: 16px; height: 16px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+html body #schedule-view .week-arrow::before,
+html body #schedule-view .date-header .arrow::before {
+  content: '';
+  width: 14px; height: 14px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='m5 3 4 4-4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='m5 3 4 4-4 4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+html body #schedule-view .week-container:has(> .week-content.hidden) .week-arrow::before,
+html body #schedule-view .date-header:has(+ .rows-container.hidden) .arrow::before { transform: none; }
+html body #schedule-view .week-arrow { order: -1; }
+
+/* Result: drop #73's badge background (fill and icon) for the plain
+   dropdown look, chevron included. */
+html body #schedule-view .cell-row select[data-col-index="7"][data-badge] {
+  background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='m3 4.5 3 3 3-3' stroke='%236a675f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center / 12px 12px !important;
+  text-indent: 0 !important;
+  box-shadow: none !important;
+  text-decoration: none !important;
+}
+/* Lines are added from the toolbar's Add line menu in the redesign. */
+html body #schedule-view .add-rows-btn { display: none !important; }
