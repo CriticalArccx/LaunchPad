@@ -74,10 +74,10 @@ function schedPresRender() {
     const ready = r => (typeof schedReadinessForLine === 'function') ? schedReadinessForLine(r) : null;
     const st = r => schedStateFrom(r.result, r.status);
     const cnt = f => all.filter(f).length;
-    const anyReadiness = all.some(r => ready(r));
+    const anyReadiness = typeof schedLineIsReady === 'function' && schedReady.loaded;
     const kpis = [
         ['Lines', all.length, 'info'],
-        ['Ready', anyReadiness ? cnt(r => { const x = ready(r); return x && x.ready && st(r) !== 'success'; }) : '—', 'ok'],
+        ['Ready', anyReadiness ? cnt(r => schedLineIsReady(ready(r)) && st(r) !== 'success') : '—', 'ok'],
         ['With open items', anyReadiness ? cnt(r => { const x = ready(r); return x && x.items && x.items.length && st(r) !== 'success'; }) : '—', 'bad'],
         ['In progress', cnt(r => st(r) === 'inProgress'), 'warn'],
         ['Complete', cnt(r => st(r) === 'success'), 'ok']

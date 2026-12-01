@@ -139,10 +139,37 @@ const STYLE = `
     .new-seal-box p { margin: 0; font-size: 13px; font-weight: 600; color: #8a5a0a; }
     .new-seal-box button { min-height: 44px; padding: 0 16px; background: #fff; color: #141718; border: 1px solid #b2aea4; border-radius: 6px; font: 600 14px 'Roboto', sans-serif; cursor: pointer; }
     @media (max-width: 640px) { .header { padding: 16px 16px 0; } .container { padding: 12px 16px 24px; } }
+    /* Dark mode (product owner, 2026-12-01): :host(.dark). Inside LaunchPad
+       it follows the app's Dark mode; the public page follows the device
+       setting until the person picks with the button in the header. */
+    :host(.dark) { background: #141718; color: #f3f2ee; color-scheme: dark; }
+    :host(.dark) .header p, :host(.dark) .loading, :host(.dark) .empty-note, :host(.dark) .action-btn .sub, :host(.dark) .sf-at small, :host(.dark) .sf-arrow { color: #b2aea4; }
+    :host(.dark) .card, :host(.dark) .action-btn, :host(.dark) .multiselect-panel { background: #1c1f21; border-color: #3a3f42; color: #f3f2ee; }
+    :host(.dark) .card p { color: #d6d3cb; }
+    :host(.dark) input[type=text], :host(.dark) input[type=email], :host(.dark) input[type=date], :host(.dark) textarea, :host(.dark) select,
+    :host(.dark) .multiselect-toggle, :host(.dark) .multiselect-search, :host(.dark) .new-seal-box button { background: #24272a; color: #f3f2ee; border-color: #4a4f52; }
+    :host(.dark) .action-btn:hover, :host(.dark) .seal-check:hover { background: #24272a; }
+    :host(.dark) .sf-aicon { background: #24272a; }
+    :host(.dark) .action-break-request .sf-aicon { color: #f0c46a; background: #3a2e14; }
+    :host(.dark) .action-break-seals .sf-aicon { color: #f19a8a; background: #3d1d18; }
+    :host(.dark) .action-work-completed .sf-aicon { color: #8fd6a2; background: #173222; }
+    :host(.dark) .ccm-banner { background: #3a2e14; border-color: #6b5320; color: #f6dca0; }
+    :host(.dark) .form-explainer { background: #173222; color: #bfe6c8; }
+    :host(.dark) .error-box { background: #3d1d18; color: #f6b5a8; }
+    :host(.dark) .success .icon { background: #173222; color: #8fd6a2; }
+    :host(.dark) .new-seal-box { background: #2b2414; border-color: #b9821f; }
+    :host(.dark) .new-seal-box p { color: #f0c46a; }
+    :host(.dark) .back-link { color: #8fd6a2; }
+    .sf-theme { position: absolute; top: 16px; right: 16px; min-height: 40px; padding: 0 14px; border: 1px solid #b2aea4; border-radius: 6px; background: transparent; color: inherit; font: 500 14px 'Roboto', sans-serif; cursor: pointer; }
+    :host(.dark) .sf-theme { border-color: #6a675f; }
+    :host([embedded]) .sf-theme { display: none; }
+    :host { position: relative; }
+    @media (max-width: 640px) { .sf-theme { top: 12px; right: 12px; } .header { padding-right: 120px; } }
 </style>
 `;
 
 const MARKUP = `
+<button type="button" class="sf-theme" id="sf-theme" aria-pressed="false">Dark mode</button>
 <div class="header">
     <h1 id="form-title">Seal Form</h1>
     <p id="form-subtitle">Loading...</p>
@@ -175,9 +202,33 @@ export class SealFormView extends HTMLElement {
         this._mounted = true;
         this._resolveParams();
         this.shadowRoot.innerHTML = STYLE + MARKUP;
+        this._initTheme();
         this._initSupabase();
         document.addEventListener('click', this._outsideClickHandler);
         this.init();
+    }
+
+    // Embedded in LaunchPad: the app sets the .dark class (setChromeDark).
+    // Public page: the saved choice on this device, else the device setting.
+    _initTheme() {
+        const btn = this.$('sf-theme');
+        const apply = dark => { this.classList.toggle('dark', dark); if (btn) { btn.setAttribute('aria-pressed', String(dark)); btn.textContent = dark ? 'Light mode' : 'Dark mode'; } };
+        if (this.hasAttribute('embedded')) {
+            apply(document.body.classList.contains('dark-mode'));
+            return;
+        }
+        let saved = null;
+        try { saved = localStorage.getItem('launchpad_sealform_theme'); } catch (e) { /* storage blocked */ }
+        const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        apply(saved ? saved === 'dark' : !!(mq && mq.matches));
+        if (mq && mq.addEventListener) mq.addEventListener('change', e => { let s = null; try { s = localStorage.getItem('launchpad_sealform_theme'); } catch (x) {} if (!s) apply(e.matches); });
+        if (btn) btn.onclick = () => {
+            const dark = !this.classList.contains('dark');
+            apply(dark);
+            try { localStorage.setItem('launchpad_sealform_theme', dark ? 'dark' : 'light'); } catch (e) { /* storage blocked */ }
+            document.body.style.background = dark ? '#141718' : '';
+        };
+        document.body.style.background = this.classList.contains('dark') ? '#141718' : '';
     }
 
     disconnectedCallback() {

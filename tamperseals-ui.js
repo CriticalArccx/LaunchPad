@@ -7,7 +7,7 @@
 // colour comes from the canvas state the word maps to.
 //
 // Writing seals (log seals, edit mode, re-inspection, settings) stays in the
-// existing tracker, opened from the page band ("Log seals", "Seal tools").
+// existing tracker, opened from the page band ("Log seals", Critical Arc staff only).
 
 const TS_STATE_LABELS = { notStarted: 'Requested', success: 'Applied', inProgress: 'Re-inspection due', failure: 'Broken', closed: 'Removed' };
 const TS_STATE_ORDER = ['success', 'notStarted', 'inProgress', 'failure', 'closed'];
@@ -54,11 +54,18 @@ function tsDupSet() {
     return new Set(Object.keys(c).filter(k => c[k] > 1));
 }
 
+const TS_COLS = [
+    ['asset', 'Asset', r => r.asset_name], ['loc', 'Location', r => r.location], ['sub', 'Sub area', r => r.sub_area],
+    ['signoff', 'Sign-off', r => r.signoff],
+    ['month', 'Inspection month', r => r.inspection_date ? new Date(String(r.inspection_date).slice(0, 10) + 'T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'No inspection date'],
+    ['notes', 'Notes', r => String(r.inspection_notes || '').trim() ? 'Has notes' : 'No notes']
+];
 function tsFiltered() {
     const q = tsUI.q.trim().toLowerCase();
     const dups = tsUI.dupOnly ? tsDupSet() : null;
+    tsUI.cf = tsUI.cf || {};
     return tsUI.rows.filter(r =>
-        (!tsUI.status || String(r.status || '') === tsUI.status) &&
+        (!tsUI.status || String(r.status || '') === tsUI.status) && lpColPass(TS_COLS, tsUI.cf, r) &&
         (!dups || dups.has(String(r.seal_number || '').trim())) &&
         (!q || [r.seal_number, r.asset_name, r.location, r.sub_area, r.inspection_notes, r.signoff, r.status].some(v => String(v || '').toLowerCase().includes(q))));
 }
@@ -82,7 +89,8 @@ function tsRender() {
     const n = k => by[k] || 0;
     const statuses = [...new Set(all.map(r => String(r.status || '')).filter(Boolean))].sort();
     const dupCount = tsDupSet().size;
-    const nF = (tsUI.status ? 1 : 0) + (tsUI.dupOnly ? 1 : 0);
+    tsUI.cf = tsUI.cf || {};
+    const nF = (tsUI.status ? 1 : 0) + (tsUI.dupOnly ? 1 : 0) + lpColCount(tsUI.cf);
     const views = [['list', 'List'], ['card', 'Cards'], ['calendar', 'Calendar']];
     box.innerHTML = `
       <div class="stats-grid">${[['Seals on record', all.length, ''], ['Applied', n('success'), ''], ['Broken', n('failure'), 'Need re-seal'], ['Re-inspection due', n('inProgress'), '']].map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div>${s[2] ? `<div class="al-stat__source">${s[2]}</div>` : ''}</div>`).join('')}</div>
@@ -98,7 +106,7 @@ function tsRender() {
           <span class="lp-muted lp-count">${list.length} of ${all.length} seals</span>
         </div>
         ${tsUI.filtersOpen ? lpFilterPanel('ts', `<label class="fl"><span class="lbl">Status</span><select id="ts-status" class="input" style="width: auto; min-width: 200px;"><option value="">All statuses (${all.length})</option>${statuses.map(s => `<option${tsUI.status === s ? ' selected' : ''}>${tsEsc(s)}</option>`).join('')}</select></label>
-          <button type="button" class="btn btn-outline toggle${tsUI.dupOnly ? ' on' : ''}" aria-pressed="${tsUI.dupOnly}" data-tsdup="1">Duplicates only (${dupCount})</button>`, nF, `${list.length} of ${all.length} seals`) : ''}
+          <button type="button" class="btn btn-outline toggle${tsUI.dupOnly ? ' on' : ''}" aria-pressed="${tsUI.dupOnly}" data-tsdup="1">Duplicates only (${dupCount})</button>` + lpColFields('ts', TS_COLS, all, tsUI.cf), nF, `${list.length} of ${all.length} seals`) : ''}
       </div>
       <div class="ts-view">${list.length ? tsViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     tsWire(box);
@@ -161,7 +169,7 @@ function tsWire(box) {
         const v = t.closest('[data-tsview]'); if (v) { tsUI.view = v.dataset.tsview; tsRender(); return; }
         if (t.closest('[data-tsdup]')) { tsUI.dupOnly = !tsUI.dupOnly; tsRender(); return; }
         if (t.closest('[data-tsfilters]')) { tsUI.filtersOpen = !tsUI.filtersOpen; tsRender(); return; }
-        if (t.closest('[data-tsclear]')) { tsUI.status = ''; tsUI.dupOnly = false; tsRender(); return; }
+        if (t.closest('[data-tsclear]')) { tsUI.status = ''; tsUI.dupOnly = false; tsUI.cf = {}; tsRender(); return; }
         const o = t.closest('[data-tsopen]'); if (o) { tsUI.open[o.dataset.tsopen] = !tsUI.open[o.dataset.tsopen]; tsRender(); return; }
         const c = t.closest('[data-tscal]'); if (c) { const n = Number(c.dataset.tscal); const d = new Date(); tsUI.cal = n === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(tsUI.cal.getFullYear(), tsUI.cal.getMonth() + n, 1); tsRender(); return; }
         const s = t.closest('[data-seal]'); if (s) { tsUI.sel = s.dataset.seal; tsRender(); tsOpenSeal(s.dataset.seal); }
@@ -169,6 +177,7 @@ function tsWire(box) {
     const q = box.querySelector('#ts-search');
     if (q) q.oninput = () => { tsUI.q = q.value; clearTimeout(tsUI._t); tsUI._t = setTimeout(() => { tsRender(); const n = document.getElementById('ts-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const st = box.querySelector('#ts-status'); if (st) st.onchange = () => { tsUI.status = st.value; tsRender(); };
+    box.onchange = e => { const k = lpColChange('ts', e, tsUI.cf); if (k) { tsRender(); lpColRefocus('#ts-ds', 'ts', k); } };
 }
 
 function tsOpenSeal(id) {
@@ -211,9 +220,13 @@ function tsGoSealForm() {
     else alert('The Seal Form is turned off for this project. An admin can turn it on in Settings > Navigation Menu.');
 }
 
-// Seal tools: the existing tracker (log seals, edit mode, re-inspection,
-// settings), shown in place of the new screen until you go back.
-function tsOpenTools() {
+// Log seals: the existing tracker (log seals, edit mode, re-inspection,
+// settings), shown in place of the new screen until you go back. Only for
+// Critical Arc staff (a signed-in @criticalarccx.com email; product owner,
+// 2026-12-01). This hides the button; it is not a database permission.
+function tsIsStaff() { return /@criticalarccx\.com$/.test(String(window.__currentUserEmail || '').toLowerCase()); }
+function tsOpenTools(forSettings) {
+    if (!tsIsStaff() && !forSettings) return; // admins still reach the settings
     const host = document.getElementById('tamperseals-view');
     if (host) host.classList.add('ts-classic');
 }
@@ -227,7 +240,7 @@ function tsEnsureMount() {
     if (!host || document.getElementById('ts-ds')) return;
     const wrap = document.createElement('div');
     wrap.id = 'ts-ds-wrap';
-    wrap.innerHTML = '<div class="eq-classic-bar ts-classic-bar lp-ds"><span>Seal tools: log seals, edit mode, re-inspection and settings.</span><button type="button" class="btn btn-primary" onclick="tsCloseTools()">Back to Tamper Seals</button></div><div id="ts-ds" class="lp-ds eq-ds ts-ds"></div>';
+    wrap.innerHTML = '<div class="eq-classic-bar ts-classic-bar lp-ds"><span>Log seals: logging, edit mode, re-inspection and settings.</span><button type="button" class="btn btn-primary" onclick="tsCloseTools()">Back to Tamper Seals</button></div><div id="ts-ds" class="lp-ds eq-ds ts-ds"></div>';
     host.insertBefore(wrap, host.firstChild);
 }
 
@@ -237,7 +250,7 @@ if (typeof schedBandActions === 'function') {
         _tsBand(viewType);
         if (viewType !== 'tamperseals') return;
         const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="tsExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button><button type="button" class="btn btn-outline" onclick="tsOpenTools()">Seal tools</button><button type="button" class="btn btn-primary" onclick="tsOpenTools()">Log seals</button>`;
+        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="tsExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>${tsIsStaff() ? '<button type="button" class="btn btn-primary" onclick="tsOpenTools()">Log seals</button>' : ''}`;
     };
 }
 if (typeof updatePageBand === 'function') {

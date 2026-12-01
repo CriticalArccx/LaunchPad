@@ -106,3 +106,36 @@ function lpFilterPanel(prefix, fieldsHtml, count, countText) {
         '<div class="fpanel-foot"><span class="cap-s">' + (count ? count + (count === 1 ? ' filter on' : ' filters on') + ' · ' + schedEsc(countText) : 'No filters on') + '</span>' +
         '<button type="button" class="btn btn-primary" style="min-height: 34px;" data-' + prefix + 'filters="1">Done</button></div></div>';
 }
+
+// A filter per column for the Filters panel (product owner, 2026-12-01).
+// defs: [[key, label, row -> value]]; state: { key: chosen value }.
+// The select for each column lists the values in rows, with counts, and
+// is left out when a column has only one value. Change events carry
+// data-<prefix>col="<key>"; lpColChange() applies them.
+function lpColFields(prefix, defs, rows, state) {
+    return defs.map(([k, label, get]) => {
+        const cnt = {};
+        rows.forEach(r => { const v = String(get(r) == null ? '' : get(r)).trim(); if (v) cnt[v] = (cnt[v] || 0) + 1; });
+        const vals = Object.keys(cnt).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        if (state[k] && !vals.includes(state[k])) vals.unshift(state[k]);
+        if (vals.length < 2 && !state[k]) return '';
+        return '<label class="fl"><span class="lbl">' + schedEsc(label) + '</span><select class="input" style="width: auto; min-width: 160px; max-width: 260px;" data-' + prefix + 'col="' + k + '"><option value="">All</option>' +
+            vals.map(v => '<option value="' + schedEsc(v) + '"' + (state[k] === v ? ' selected' : '') + '>' + schedEsc(v) + ' (' + (cnt[v] || 0) + ')</option>').join('') + '</select></label>';
+    }).join('');
+}
+function lpColPass(defs, state, row) {
+    return defs.every(([k, , get]) => !state[k] || String(get(row) == null ? '' : get(row)).trim() === state[k]);
+}
+function lpColCount(state) { return Object.keys(state).filter(k => state[k]).length; }
+// Returns true when the event was a column filter change (state updated).
+function lpColChange(prefix, e, state) {
+    const s = e.target.closest && e.target.closest('[data-' + prefix + 'col]');
+    if (!s) return false;
+    const k = s.getAttribute('data-' + prefix + 'col');
+    if (s.value) state[k] = s.value; else delete state[k];
+    return k;
+}
+function lpColRefocus(boxSel, prefix, k) {
+    const n = document.querySelector(boxSel + ' [data-' + prefix + 'col="' + k + '"]');
+    if (n) n.focus();
+}

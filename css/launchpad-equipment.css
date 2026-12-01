@@ -257,3 +257,8 @@ body.dark-mode #sealFormQrModal .qr-head { border-color: #35342f; }
 body.dark-mode #sealFormQrModal .qr-input { background: #141718; color: #f3f2ee; border-color: #4a4842; }
 body.dark-mode #sealFormQrModal .qr-url, body.dark-mode #sealFormQrModal .qr-note { color: #b2aea4; }
 @media (max-width: 768px) { #sealform-view .sf-prev { margin: 12px 16px 0; } }
+/* Seal Form dark mode: the area around the form (its own inline background). */
+body.dark-mode #sealform-view > div:not(.sf-prev) { background: #141718 !important; }
+body.dark-mode #sealFormQrModal .qr-img { background: #24272a; border-color: #4a4f52; }
+body.dark-mode #sealFormQrModal .qr-ph, body.dark-mode #sealFormQrModal .qr-ph small { color: #b2aea4; }
+body.dark-mode #sealFormQrModal .qr-x:hover { background: #24272a; }

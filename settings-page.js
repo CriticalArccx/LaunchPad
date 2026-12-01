@@ -16,11 +16,16 @@
 //   Module settings           Each module's own settings (admins).
 
 const ST_PHASES = [['L2', 'L2 installation verification'], ['L3', 'L3 start-up verification'], ['L4', 'L4 functional testing']];
-const ST_KINDS = ['Checklist', 'Test', 'Issue', 'Tamper seal'];
-const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Issue': 'issue', 'Tamper seal': 'seal' };
-const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Issue', seal: 'Tamper seal' };
+// Issues are picked as Gating Issues or Non-Gating Issues (product owner,
+// 2026-12-01); they are still saved as item "issue" with sev, so older
+// rules keep working. "All issues" only shows for an older rule that has it.
+const ST_KINDS = ['Checklist', 'Test', 'Gating Issues', 'Non-Gating Issues', 'Tamper seal'];
+const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues': 'issue', 'Non-Gating Issues': 'issue', 'All issues': 'issue', 'Tamper seal': 'seal' };
+const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
+const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal' };
+const stKindName = lf => lf.item !== 'issue' ? ST_KIND_NAME[lf.item] : lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'All issues';
 const ST_STATES = { checklist: ['Open', 'Not closed', 'Not Cx complete'], test: ['Not passed', 'Failed'], issue: ['Open'], seal: ['Broken', 'Not applied', 'Re-inspection due'] };
-const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating issues open'], ['maxNonGatingIssues', 'Non-gating issues open']];
+const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
 const ST_MODULES = [
     ['schedule', 'Schedule', 'Columns, system data and schedule options'],
     ['equipment', 'Equipment Tracker', 'System config'],
@@ -247,7 +252,7 @@ async function stOpenModule(view) {
     if (view === 'schedule') openScheduleConfigModal();
     else if (view === 'equipment') { if (typeof eqOpenSystemConfig === 'function') eqOpenSystemConfig(); }
     else if (view === 'tamperseals') {
-        if (typeof tsOpenTools === 'function') tsOpenTools();
+        if (typeof tsOpenTools === 'function') tsOpenTools(true);
         const el = document.querySelector('tamperseal-view');
         if (el && typeof el.openSettings === 'function') el.openSettings();
     } else if (view === 'powerflow') {
@@ -370,7 +375,7 @@ function stOnChange(e) {
             const x = d.tree[a].branches[b].leaves[l];
             x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0];
             if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
-            if (x.item === 'issue') { x.sev = 'Gating'; delete x.level; delete x.ctype; }
+            if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
         }); break;
@@ -548,9 +553,8 @@ function stSchedHtml(admin) {
                 const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
                 const fk = k => `data-fk="${k}-${lf.id}"`;
                 return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
-                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(ST_KINDS, ST_KIND_NAME[lf.item])}</select>
+                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(lf.item === 'issue' && stKindName(lf) === 'All issues' ? ST_KINDS.concat(['All issues']) : ST_KINDS, stKindName(lf))}</select>
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${stOpt(typeOpts, lf.ctype || 'Any type')}</select>` : ''}
-                    ${lf.item === 'issue' ? `<select class="sel" aria-label="Issue severity" data-stc="sev" ${da} ${fk('s')}${dis}>${stOpt(['Any', 'Gating', 'Non-gating'], lf.sev || 'Any')}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>
                     <span class="arrow" aria-hidden="true">→</span>
@@ -599,7 +603,7 @@ function stSchedHtml(admin) {
           </div>
           ${D.tree.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>
-        ${D.tree.length ? `<div class="tree" role="tree" aria-label="Open item rules by activity">${acts}</div>` : '<p class="t-leaf empty cap">No rules yet. Lines keep the Status typed on the Schedule until an activity has rules.</p>'}
+        ${D.tree.length ? `<div class="tree" role="tree" aria-label="Open item rules by activity">${acts}</div>` : '<p class="t-leaf empty cap">No rules yet. Lines show Ready until an activity has rules that find open items.</p>'}
         ${addRow}
       </section>`;
 
@@ -616,8 +620,8 @@ function stSchedHtml(admin) {
         }).join('')}</div>
         <div class="pv-out" aria-live="polite">
           <span class="cap">${path}</span>
-          ${pv.noRule ? '<span class="cap">No rule for this activity, so the Status column keeps the typed status.</span>'
-            : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so the line shows “No CxAlloy match”.</span>'
+          ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
+            : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
             : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
@@ -701,7 +705,7 @@ function stEqHtml() {
             const extras = [];
             const yes = v => v === true || String(v).toLowerCase() === 'true';
             if (yes(r.includeOpenCHKs)) extras.push('lists the open checklists');
-            if (yes(r.includeOpenGatingIssues)) extras.push('lists the open gating issues');
+            if (yes(r.includeOpenGatingIssues)) extras.push('lists the open Gating Issues');
             return `<div class="t-br${isHit ? ' hit' : ''}${on ? '' : ' off'}" role="treeitem" aria-label="${pill} rule ${i + 1}">
                 <div class="t-brhead"><span class="pill ${pillCls}">${pill}</span>
                   ${!on ? '<span class="cap">turned off in the Sheet</span>' : (!conds.length ? `<span class="cap">${nActive > 1 ? 'none of the branches above held' : 'every asset'}</span>` : '')}

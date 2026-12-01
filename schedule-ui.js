@@ -59,11 +59,8 @@ function schedWindow() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const view = (typeof currentView !== 'undefined' && currentView) || 'view2';
-    if (view === 'view2' || view === 'view3') {
-        const end = new Date(today);
-        end.setDate(today.getDate() + (view === 'view2' ? 6 : 20));
-        return { start: today, end, overall: false };
-    }
+    const la = typeof getLookAheadRange === 'function' ? getLookAheadRange(view) : null;
+    if (la) return { start: la.start, end: la.end, overall: false };
     let start = null, end = null;
     try {
         start = new Date(START_DATE + 'T00:00:00');
@@ -252,7 +249,7 @@ function schedRefreshTop() {
     // Stat cards, as the canvas: Lines this period, Complete, In progress,
     // Failed or partial.
     const stats = [
-        { label: 'Lines this period', value: total, source: schedWindow().overall ? 'Across the whole schedule' : 'In the selected look-ahead' },
+        { label: 'Lines this period', value: total, source: (() => { const w = schedWindow(); return w.overall ? 'Across the whole schedule' : 'Mon ' + schedFmtDate(w.start) + ' to Sun ' + schedFmtDate(w.end); })() },
         { label: 'Complete', value: n('success'), source: total ? `${Math.round(n('success') / total * 100)}% of lines` : '' },
         { label: 'In progress', value: n('inProgress'), source: '' },
         { label: 'Failed or partial', value: n('failure') + n('partial'), source: 'May need a reschedule' }

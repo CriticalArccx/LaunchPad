@@ -25,7 +25,8 @@ the Schedule scripts, and hook into the shell through `updatePageBand`,
 Where a screen needs to change data owned by another system, or uses an
 older tool that still works, that tool stays reachable from the page band
 ("classic" mode) rather than being rebuilt: The Bridge "Planning tools",
-Power Flow "Setup and match-up", Dashboard "Classic dashboard".
+Power Flow "Setup and match-up". (The Dashboard's "Classic dashboard" was
+removed in the second review.)
 
 ## SQL to run (Supabase SQL editor, once each)
 - `sync/readiness_rules.sql`: adds `readiness_rules` to
@@ -61,7 +62,7 @@ Power Flow "Setup and match-up", Dashboard "Classic dashboard".
   panel: those records live in CxAlloy.
 - **Overview cards for The Bridge and Tamper Seals** show numbers once those
   screens have loaded in the session; until then they link to them.
-- **Plotly is no longer loaded** unless "Classic dashboard" is opened.
+- **Plotly is no longer loaded** on the Dashboard.
 
 ### Feedback
 - **No "Type" field.** The canvas form has no bug/idea/question choice; new
@@ -109,6 +110,37 @@ Power Flow "Setup and match-up", Dashboard "Classic dashboard".
   rows; the CxAlloy summary has no numbers).
 - **Equipment Checklists tiles** show the checklist number on top and the
   status below, without brackets.
+
+### Product owner review, second round (2026-12-01)
+- **Schedule weeks are calendar weeks.** "1 week" is the current week,
+  Monday to Sunday, and "3 weeks" is this week and the next two; neither
+  moves with the day. "Lines this period" and the other stat cards count
+  the same week and show its dates.
+- **Ready by default.** A line shows Ready when no rule applies to its
+  activity, or its asset isn't in the CxAlloy data. Only rules that find
+  open items make a line not Ready (Schedule, Present, The Bridge).
+- **Frozen bars** on every module are pinned flush to the top of the
+  scrolling area with a solid background (light and dark).
+- **Filters on every module.** Equipment's toolbar has a Filters button
+  whose panel has a filter for each column (status, area, description,
+  building phase, L2/L3/L4 overall status, issues, next activity) plus
+  Incomplete only. The Bridge, Tamper Seals and Power Flow panels gain
+  column filters too.
+- **Gating Issues and Non-Gating Issues.** The rule editor's item list has
+  "Gating Issues" and "Non-Gating Issues" in place of Issue plus a
+  severity (saved the same way, so older rules still work). Equipment and
+  the Dashboard count Gating and Non-Gating Issues instead of "high
+  priority".
+- **The Bridge** shows the Schedule / Milestones switch only when
+  milestones are turned on in Settings.
+- **Tamper Seals:** "Log seals" shows only for Critical Arc staff (a
+  signed-in @criticalarccx.com email); "Seal tools" is gone. Admins still
+  reach the seal settings from Settings. This hides the button; it is not a
+  database permission.
+- **Seal Form dark mode.** In LaunchPad it follows Dark mode; the public
+  form follows the device setting and has a Dark mode / Light mode button.
+- **Dashboard:** no "Classic dashboard" button; Refresh data and the data
+  date sit in the filter bar.
 
 ### Trainings and help
 - **One help button.** The four hard-coded help windows (sign-in, Schedule,

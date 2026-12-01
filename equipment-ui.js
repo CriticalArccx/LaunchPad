@@ -15,7 +15,7 @@
 const EQ_STATE_LABELS = { notStarted: 'Not delivered', partial: 'Delivered', inProgress: 'Installation in progress', success: 'Released', failure: 'On hold' };
 const EQ_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure'];
 const EQ_TONE_LABEL = { ok: 'Complete / closed', warn: 'Open', bad: 'Failed or blocking', info: 'Other status', none: 'None' };
-const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, view: 'checklists', q: '', status: '', area: '', incOnly: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
+const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, view: 'checklists', q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
 
 const eqNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const eqEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -161,11 +161,26 @@ function eqRecord(row) {
 
 function eqIncomplete(r) { return ['l2', 'l3', 'l4'].some(k => eqTone(r[k], k === 'l4' ? 'test' : 'checklist') !== 'ok'); }
 
+// The Filters panel: one filter per column (product owner, 2026-12-01).
+// [key, label, value of a record]
+const EQ_FILTERS = [
+    ['status', 'Status', r => EQ_STATE_LABELS[r.state]],
+    ['area', 'Area', r => r.area],
+    ['title', 'Description', r => r.title],
+    ['phase', 'Building phase', r => r.phase],
+    ['l2', 'L2 overall status', r => String(r.l2 || '').trim() || 'N/A'],
+    ['l3', 'L3 overall status', r => String(r.l3 || '').trim() || 'N/A'],
+    ['l4', 'L4 overall status', r => String(r.l4 || '').trim() || 'N/A'],
+    ['iss', 'Issues', r => r.gating ? 'Has open Gating Issues' : r.nonGating ? 'Only Non-Gating Issues open' : 'No open issues'],
+    ['next', 'Next activity', r => r.next ? 'Scheduled' : 'Not scheduled']
+];
+function eqFilterCount() { return EQ_FILTERS.filter(f => eqUI.f[f[0]]).length + (eqUI.incOnly ? 1 : 0); }
+function eqPassesFilters(r) { return EQ_FILTERS.every(f => !eqUI.f[f[0]] || String(f[2](r) || '') === eqUI.f[f[0]]); }
+
 function eqFiltered() {
     const q = eqUI.q.trim().toLowerCase();
     return eqUI.rows.map(eqRecord).filter(r =>
-        (!eqUI.status || r.state === eqUI.status) &&
-        (!eqUI.area || r.area === eqUI.area) &&
+        eqPassesFilters(r) &&
         (!eqUI.incOnly || eqIncomplete(r)) &&
         (!q || [r.ref, r.area, r.title, r.l2, r.l3, r.l4].some(v => String(v).toLowerCase().includes(q)) ||
             Object.values(r.row).some(v => String(v).toLowerCase().includes(q))));
@@ -190,8 +205,7 @@ function eqRender() {
     const list = eqFiltered();
     const by = {}; all.forEach(r => { by[r.state] = (by[r.state] || 0) + 1; });
     const n = k => by[k] || 0;
-    const stats = [['Assets tracked', all.length, ''], ['Released', n('success'), ''], ['Installation in progress', n('inProgress'), ''], ['On hold', n('failure'), 'Blocked by gating issues']];
-    const areas = [...new Set(all.map(r => r.area).filter(Boolean))].sort();
+    const stats = [['Assets tracked', all.length, ''], ['Released', n('success'), ''], ['Installation in progress', n('inProgress'), ''], ['On hold', n('failure'), 'Blocked by Gating Issues']];
     const synced = eqUI.syncedAt ? `Synced ${schedFmtDate(new Date(eqUI.syncedAt))}, ${new Date(eqUI.syncedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
     const views = [['list', 'List'], ['card', 'Cards'], ['checklists', 'Checklists'], ['matrix', 'Matrix']];
     box.innerHTML = `
@@ -204,21 +218,34 @@ function eqRender() {
         <div class="lp-tb-row">
           <div class="seg" role="group" aria-label="View">${views.map(v => `<button type="button" class="seg-btn${eqUI.view === v[0] ? ' on' : ''}" aria-pressed="${eqUI.view === v[0]}" data-eqview="${v[0]}">${v[1]}</button>`).join('')}</div>
           <div style="flex: 1 1 220px; max-width: 360px;"><label for="eq-search" class="lp-sr">Search equipment</label><input id="eq-search" class="input" type="search" placeholder="Search" value="${eqEsc(eqUI.q)}"></div>
-          <label class="lp-sr" for="eq-status">Status</label>
-          <select id="eq-status" class="input" style="width: auto; min-width: 190px;"><option value="">All statuses (${all.length})</option>${EQ_STATE_ORDER.map(k => `<option value="${k}"${eqUI.status === k ? ' selected' : ''}>${EQ_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select>
-          <label class="lp-sr" for="eq-area">Area</label>
-          <select id="eq-area" class="input" style="width: auto; min-width: 160px;"><option value="">All areas</option>${areas.map(a => `<option${eqUI.area === a ? ' selected' : ''}>${eqEsc(a)}</option>`).join('')}</select>
-          <button type="button" class="btn btn-outline toggle${eqUI.incOnly ? ' on' : ''}" aria-pressed="${eqUI.incOnly}" data-eqinc="1">Incomplete only</button>
+          ${lpFilterButton('eq', eqFilterCount(), eqUI.filtersOpen)}
           <span class="lp-muted lp-count">${list.length} of ${all.length} assets${synced ? ' · ' + eqEsc(synced) : ''}</span>
         </div>
+        ${eqUI.filtersOpen ? lpFilterPanel('eq', eqFilterFields(all), eqFilterCount(), `${list.length} of ${all.length} assets`) : ''}
       </div>
       <div class="eq-view">${list.length ? eqViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     eqWire(box);
 }
 
+// One select per column. Each lists the values found in the assets, with
+// how many assets have that value.
+function eqFilterFields(all) {
+    const order = { status: EQ_STATE_ORDER.map(k => EQ_STATE_LABELS[k]) };
+    return EQ_FILTERS.map(([k, label, get]) => {
+        const cnt = {};
+        all.forEach(r => { const v = String(get(r) || ''); if (v) cnt[v] = (cnt[v] || 0) + 1; });
+        let vals = Object.keys(cnt);
+        if (order[k]) vals = order[k].filter(v => cnt[v]);
+        else vals.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        if (eqUI.f[k] && !vals.includes(eqUI.f[k])) vals.unshift(eqUI.f[k]);
+        if (vals.length < 2 && !eqUI.f[k]) return '';
+        return `<label class="fl"><span class="lbl">${eqEsc(label)}</span><select class="input" style="width: auto; min-width: 170px; max-width: 260px;" data-eqf="${k}"><option value="">All</option>${vals.map(v => `<option value="${eqEsc(v)}"${eqUI.f[k] === v ? ' selected' : ''}>${eqEsc(v)} (${cnt[v] || 0})</option>`).join('')}</select></label>`;
+    }).join('') + `<button type="button" class="btn btn-outline toggle${eqUI.incOnly ? ' on' : ''}" aria-pressed="${eqUI.incOnly}" data-eqinc="1">Incomplete only</button>`;
+}
+
 function eqViewHtml(list) {
     if (eqUI.view === 'list') {
-        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Area</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating issues</th><th class="num">Non-gating</th><th>Next activity</th></tr></thead><tbody>
+        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Area</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
           ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td><td>${eqLvBadge(r.l2)}</td><td>${eqLvBadge(r.l3)}</td><td>${eqLvBadge(r.l4, 'test')}</td><td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
         </tbody></table></div>`;
     }
@@ -232,7 +259,7 @@ function eqViewHtml(list) {
               <div class="cardwrap${eqUI.sel === r.ref ? ' sel' : ''}"><div class="al-card"><button type="button" class="rec" data-asset="${eqEsc(r.ref)}">
                 <span class="rec-top"><span class="eq-ref">${eqEsc(r.ref)}</span><span class="rec-sub">${eqEsc(r.area)}</span></span>
                 <span class="eq-lvs">${['l2', 'l3', 'l4'].map((lk, i) => `<span class="eq-lv"><span>L${i + 2}</span>${eqLvBadge(r[lk], lk === 'l4' ? 'test' : 'checklist')}</span>`).join('')}</span>
-                <span class="eq-iss"><span class="cnt-chip${r.gating ? ' alert' : ''}">${r.gating} gating</span><span class="cnt-chip">${r.nonGating} non-gating</span><span class="rec-sub">open issues</span></span>
+                <span class="eq-iss"><span class="cnt-chip${r.gating ? ' alert' : ''}">${r.gating} Gating</span><span class="cnt-chip">${r.nonGating} Non-Gating</span><span class="rec-sub">open issues</span></span>
               </button></div></div>`).join('') : '<span class="kcol-empty">Nothing here.</span>'}</div>
           </section>`).join('')}</div></div>`;
     }
@@ -241,7 +268,7 @@ function eqViewHtml(list) {
         const cols = ['140px', '160px'].concat(lv.flatMap(() => ['120px', '170px'])).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
         return `${eqGroupToggles()}<div class="view-box eq-mx-box"><div class="mx" role="table" aria-label="Equipment status matrix">
           <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">Area</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${l}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">Issues</span>' : ''}</div>
-          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateLabel(l))} CL</span><span class="mx-cell lbl">Overall</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating</span><span class="mx-cell lbl">Non-gating</span>' : ''}</div>
+          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateLabel(l))} CL</span><span class="mx-cell lbl">Overall</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating Issues</span><span class="mx-cell lbl">Non-Gating Issues</span>' : ''}</div>
           ${list.map(r => `<div class="mx-line mx-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}">
             <span class="mx-cell"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></span><span class="mx-cell eq-ell">${eqEsc(r.area)}</span>
             ${lv.map(l => { const g = eqGates(r.row, l)[0]; return `<span class="mx-cell mx-gap eq-mono">${g ? eqEsc(g.id || g.text) : '–'}</span><span class="mx-cell">${eqLvBadge(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>`; }).join('')}
@@ -294,6 +321,8 @@ function eqWire(box) {
         const t = e.target;
         const v = t.closest('[data-eqview]'); if (v) { eqUI.view = v.dataset.eqview; eqRender(); return; }
         if (t.closest('[data-eqinc]')) { eqUI.incOnly = !eqUI.incOnly; eqRender(); return; }
+        if (t.closest('[data-eqfilters]')) { eqUI.filtersOpen = !eqUI.filtersOpen; eqRender(); const b = document.querySelector('#eq-ds [data-eqfilters].fbtn'); if (b) b.focus(); return; }
+        if (t.closest('[data-eqclear]')) { eqUI.f = {}; eqUI.incOnly = false; eqRender(); return; }
         const g = t.closest('[data-eqgroup]'); if (g) { eqUI.groups[g.dataset.eqgroup] = !eqUI.groups[g.dataset.eqgroup]; eqRender(); return; }
         const o = t.closest('[data-eqopen]'); if (o) { eqUI.open[o.dataset.eqopen] = !eqUI.open[o.dataset.eqopen]; eqRender(); return; }
         if (t.closest('[data-eqexpand]')) { const all = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]); ['L2', 'L3', 'L4', 'ISS'].forEach(k => { eqUI.open[k] = !all; }); eqRender(); return; }
@@ -302,8 +331,14 @@ function eqWire(box) {
     };
     const q = box.querySelector('#eq-search');
     if (q) q.oninput = () => { eqUI.q = q.value; clearTimeout(eqUI._t); eqUI._t = setTimeout(() => { eqRender(); const n = document.getElementById('eq-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
-    const st = box.querySelector('#eq-status'); if (st) st.onchange = () => { eqUI.status = st.value; eqRender(); };
-    const ar = box.querySelector('#eq-area'); if (ar) ar.onchange = () => { eqUI.area = ar.value; eqRender(); };
+    box.onchange = e => {
+        const s = e.target.closest('[data-eqf]');
+        if (!s) return;
+        const k = s.dataset.eqf;
+        if (s.value) eqUI.f[k] = s.value; else delete eqUI.f[k];
+        eqRender();
+        const n = document.querySelector(`#eq-ds [data-eqf="${k}"]`); if (n) n.focus();
+    };
 }
 
 function eqOpenAsset(tag) {
@@ -317,7 +352,7 @@ function eqOpenAsset(tag) {
 // CSV export of the filtered assets (page band Export).
 function eqExport() {
     const list = eqFiltered();
-    const cols = [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open gating issues'], ['nonGating', 'Open non-gating issues'], ['next', 'Next activity']];
+    const cols = [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']];
     const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const text = '﻿' + [cols.map(c => esc(c[1])).join(',')].concat(list.map(r => cols.map(c => esc(c[0] === 'state' ? EQ_STATE_LABELS[r.state] : r[c[0]])).join(','))).join('\r\n');
     const a = document.createElement('a');

@@ -96,7 +96,8 @@ function brItem(it, el) {
         else if (st === 'closed') status = 'closed';
         else {
             ready = typeof schedReadinessForLine === 'function' ? schedReadinessForLine({ activity: it.activity_name, asset: it.asset_name }) : null;
-            status = ready && !ready.noMatch ? (ready.ready ? 'partial' : 'failure') : 'notStarted';
+            // No rule, or the asset isn't in CxAlloy: Ready (as the Schedule).
+            status = typeof schedLineIsReady === 'function' && schedReady.loaded ? (schedLineIsReady(ready) ? 'partial' : 'failure') : 'notStarted';
         }
     }
     return {
@@ -113,9 +114,15 @@ function brFeeds(id) {
     try { return (brUI.ms.feedsOf(id) || []).map(k => k.name); } catch (e) { return []; }
 }
 
+const BR_COLS = [
+    ['title', 'Activity', x => x.title], ['asset', 'Asset', x => x.asset], ['contractor', 'Contractor', x => x.contractor],
+    ['area', 'Area', x => x.area], ['critical', 'Critical path', x => x.critical ? 'On the critical path' : 'Not on the critical path'],
+    ['feeds', 'Required for', x => brFeeds(x.id).join(', ') || 'No milestone']
+];
 function brFiltered() {
     const q = brUI.q.trim().toLowerCase();
-    return brUI.items.filter(x => (!brUI.status || x.status === brUI.status) &&
+    brUI.cf = brUI.cf || {};
+    return brUI.items.filter(x => (!brUI.status || x.status === brUI.status) && lpColPass(BR_COLS, brUI.cf, x) &&
         (!q || [x.asset, x.title, x.contractor, x.area, x.notes, BR_STATE_LABELS[x.status]].some(v => String(v || '').toLowerCase().includes(q))))
         .sort((a, b) => a.start - b.start || a.asset.localeCompare(b.asset));
 }
@@ -151,14 +158,18 @@ function brRender() {
     const n = k => by[k] || 0;
     const donePct = all.length ? Math.round(n('success') / all.length * 100) : 0;
     const modes = [['schedule', 'Schedule'], ['milestones', 'Milestones']];
+    // The Schedule / Milestones switch only shows when milestones are turned
+    // on for the project (Settings, The Bridge); otherwise there is nothing
+    // to switch to (product owner, 2026-12-01).
+    if (!brUI.msOn && brUI.mode === 'milestones') brUI.mode = 'schedule';
     const hint = brUI.mode === 'schedule' ? 'Pick a line to dim everything outside its chain of predecessors.'
         : brUI.msOn ? 'Pick an end milestone to see the lines it needs and how ready they are.'
-        : 'Milestones view is off until an admin turns it on in Settings, The Bridge.';
+        : '';
     const head = `
       <div class="br-modes">
         <div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>${brEsc(hint)}</span></div>
       </div>`;
-    const modeSeg = `<div class="seg" role="group" aria-label="Bridge view">${modes.map(m => `<button type="button" class="seg-btn${brUI.mode === m[0] ? ' on' : ''}" aria-pressed="${brUI.mode === m[0]}" data-brmode="${m[0]}">${m[1]}</button>`).join('')}</div>`;
+    const modeSeg = !brUI.msOn ? '' : `<div class="seg" role="group" aria-label="Bridge view">${modes.map(m => `<button type="button" class="seg-btn${brUI.mode === m[0] ? ' on' : ''}" aria-pressed="${brUI.mode === m[0]}" data-brmode="${m[0]}">${m[1]}</button>`).join('')}</div>`;
     const stats = `<div class="stats-grid">${[['Activities in plan', all.length, '', ''], ['Ready to start', n('partial'), '', ''], ['Blocked', n('failure'), '', ''], ['Done', donePct, '%', 'of the pull plan']].map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}${s[2] ? `<span class="al-stat__unit">${s[2]}</span>` : ''}</div>${s[3] ? `<div class="al-stat__source">${s[3]}</div>` : ''}</div>`).join('')}</div>`;
     if (brUI.mode === 'milestones') {
         box.innerHTML = head + stats + `<div class="filter-dock"><div class="lp-tb-row">${modeSeg}</div></div>` + brMilestonesHtml();
@@ -166,7 +177,8 @@ function brRender() {
         return;
     }
     const list = brFiltered();
-    const nF = brUI.status ? 1 : 0;
+    brUI.cf = brUI.cf || {};
+    const nF = (brUI.status ? 1 : 0) + lpColCount(brUI.cf);
     const views = [['gantt', 'Gantt', '<path d="M2 4h6M5 8h7M8 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'], ['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['calendar', 'Calendar', '<rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>']];
     box.innerHTML = head + stats + `
       <div class="lp-dist">
@@ -181,7 +193,7 @@ function brRender() {
           ${modeSeg}
           <span class="lp-muted lp-count">${list.length} of ${all.length} activities</span>
         </div>
-        ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>`, nF, `${list.length} of ${all.length} activities`) : ''}
+        ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>` + lpColFields('br', BR_COLS, all, brUI.cf), nF, `${list.length} of ${all.length} activities`) : ''}
       </div>
       <div class="br-view">${!all.length ? '<div class="lp-empty">No activities in the pull plan yet. Open Planning tools to add some.</div>' : list.length ? brViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     brWire(box);
@@ -344,7 +356,7 @@ function brWire(box) {
         const m = t.closest('[data-brmode]'); if (m) { brUI.mode = m.dataset.brmode; brRender(); return; }
         const v = t.closest('[data-brview]'); if (v) { brUI.view = v.dataset.brview; brRender(); return; }
         if (t.closest('[data-brfilters]')) { brUI.filtersOpen = !brUI.filtersOpen; brRender(); return; }
-        if (t.closest('[data-brclear]')) { brUI.status = ''; brRender(); return; }
+        if (t.closest('[data-brclear]')) { brUI.status = ''; brUI.cf = {}; brRender(); return; }
         const c = t.closest('[data-brcal]'); if (c) { const k = Number(c.dataset.brcal); const d = new Date(); brUI.cal = k === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(brUI.cal.getFullYear(), brUI.cal.getMonth() + k, 1); brRender(); return; }
         const en = t.closest('[data-brend]'); if (en) { brUI.endMs = en.dataset.brend; brRender(); return; }
         const w = t.closest('[data-brwpc]'); if (w) { brUI.wpc = Number(w.dataset.brwpc) || 1; brRender(); return; }
@@ -354,6 +366,7 @@ function brWire(box) {
     const q = box.querySelector('#br-search');
     if (q) q.oninput = () => { brUI.q = q.value; clearTimeout(brUI._t); brUI._t = setTimeout(() => { brRender(); const n = document.getElementById('br-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const st = box.querySelector('#br-status'); if (st) st.onchange = () => { brUI.status = st.value; brRender(); };
+    box.onchange = e => { const k = lpColChange('br', e, brUI.cf); if (k) { brRender(); lpColRefocus('#br-ds', 'br', k); } };
     const en = box.querySelector('#br-end'); if (en) en.onchange = () => { brUI.endMs = en.value; brRender(); };
 }
 

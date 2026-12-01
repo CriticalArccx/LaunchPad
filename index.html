@@ -2931,6 +2931,7 @@ function setChromeDark(isDark) {
         if (typeof el.setDarkMode === 'function') el.setDarkMode(isDark); else el.classList.toggle('dark-mode', isDark);
     });
     if (window.caDashboardInstance && typeof window.caDashboardInstance.setDarkMode === 'function') window.caDashboardInstance.setDarkMode(isDark);
+    document.querySelectorAll('seal-form-view').forEach(el => el.classList.toggle('dark', isDark));
     const btn = document.getElementById('dark-mode-toggle');
     if (btn) btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
 }
@@ -10945,14 +10946,11 @@ function renderLookAheadWeeks(viewId) {
     if (!contentArea) return;
     const baseDate = new Date(START_DATE + "T00:00:00");
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    // Matches applyViewFilter()'s own offsets: view2 = 1 Week Look Ahead
-    // (today+6), view3 = 3 Week Look Ahead (today+20).
-    const lookAheadDays = viewId === 'view2' ? 6 : 20;
-    const endDate = new Date(today);
-    endDate.setDate(today.getDate() + lookAheadDays);
+    // Same window as applyViewFilter(): this week (Monday to Sunday), or
+    // this week and the next two.
+    const range = getLookAheadRange(viewId);
+    const today = range.start;
+    const endDate = range.end;
 
     const msPerDay = 24 * 60 * 60 * 1000;
     const startWeekOffset = Math.max(0, Math.floor((today - baseDate) / msPerDay / 7));
@@ -12098,6 +12096,19 @@ async function saveRow(rowNum, dayLabel, col6Override = null) {
 
 let currentView = 'view2'; // Default view
 
+// Look-ahead windows are calendar weeks, Monday to Sunday: "1 week" is the
+// current week, "3 weeks" is the current week and the next two. They don't
+// move with the day. Returns null for the overall schedule.
+function getLookAheadRange(viewId) {
+    if (viewId !== 'view2' && viewId !== 'view3') return null;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // Monday
+    const end = new Date(start);
+    end.setDate(start.getDate() + (viewId === 'view2' ? 6 : 20)); // Sunday
+    return { start, end };
+}
+
 function applyViewFilter(viewId) {
     const sections = document.querySelectorAll('.section-container');
     const weekContainers = document.querySelectorAll('.week-container');
@@ -12106,21 +12117,10 @@ function applyViewFilter(viewId) {
     sections.forEach(s => s.style.display = 'block');
     weekContainers.forEach(w => w.style.display = 'block');
 
-    // 2. Define the date range logic
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    let targetDate = null;
-
-    if (viewId === 'view2') {
-        // 1 Week Look Ahead (today + 6 days)
-        targetDate = new Date(today);
-        targetDate.setDate(today.getDate() + 6);
-    } else if (viewId === 'view3') {
-        // 3 Week Look Ahead (today + 20 days)
-        targetDate = new Date(today);
-        targetDate.setDate(today.getDate() + 20);
-    }
+    // 2. Define the date range logic (calendar weeks, Monday to Sunday)
+    const range = getLookAheadRange(viewId);
+    const today = range ? range.start : null;
+    const targetDate = range ? range.end : null;
 
     // 3. Apply the filter if a Look Ahead view is selected
     if (targetDate) {

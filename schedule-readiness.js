@@ -31,14 +31,14 @@
 const SCHED_RULE_CATS = [
     ['chkL2', 'L2 checklists open', 'Checklists'], ['chkL3', 'L3 checklists open', 'Checklists'], ['chkL4', 'L4 checklists open', 'Checklists'],
     ['tstL3', 'L3 tests not passed', 'Tests'], ['tstL4', 'L4 tests not passed', 'Tests'], ['tstFail', 'Failed tests needing retest', 'Tests'],
-    ['issGating', 'Gating issues open', 'Issues'], ['issNon', 'Non-gating issues open', 'Issues'],
+    ['issGating', 'Gating Issues open', 'Issues'], ['issNon', 'Non-Gating Issues open', 'Issues'],
     ['sealBroken', 'Broken tamper seals', 'Tamper seals'], ['sealNotApplied', 'Seals requested, not applied', 'Tamper seals'],
     ['sealReinspect', 'Seals due for re-inspection', 'Tamper seals']
 ];
 const SCHED_CAT_SHORT = {
     chkL2: ['L2 checklists', 'open'], chkL3: ['L3 checklists', 'open'], chkL4: ['L4 checklists', 'open'],
     tstL3: ['L3 tests', 'not passed'], tstL4: ['L4 tests', 'not passed'], tstFail: ['Tests', 'failed'],
-    issGating: ['Gating issues', 'open'], issNon: ['Non-gating issues', 'open'],
+    issGating: ['Gating Issues', 'open'], issNon: ['Non-Gating Issues', 'open'],
     sealBroken: ['Tamper seals', 'broken'], sealNotApplied: ['Tamper seals', 'not applied'], sealReinspect: ['Tamper seals', 're-inspection due']
 };
 // Old check keys as tree leaves (back-compat).
@@ -261,7 +261,7 @@ function schedLeafLabel(lf, n) {
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
     if (lf.item === 'test') return `${lf.level} tests: ${n} ${lf.state === 'Failed' ? 'failed' : 'not passed'}`;
-    if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating issues' : lf.sev === 'Non-gating' ? 'Non-gating issues' : 'Issues'}: ${n} open`;
+    if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} open`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${String(lf.state || '').toLowerCase()}`;
     return `${lf.item}: ${n}`;
 }
@@ -278,8 +278,9 @@ function schedEvalActivity(act, rec, assetText, cfg) {
 }
 
 // Readiness for a schedule line ({activity, asset}).
-//   null              no rule for this activity (keep the typed Status)
+//   null              no rule for this activity (the line shows Ready)
 //   {noMatch: true}   rule set, but the asset isn't in the CxAlloy data
+//                     (nothing to check, so the line shows Ready)
 //   {ready, items[], warnings[], byCat, cats[], rec, branch, hits[]}
 //     items are open items ("L2 checklists: 2 open"); warnings are checks
 //     set to "Warning" that found something (the line stays Ready).
@@ -291,13 +292,19 @@ function schedReadinessForLine(r) {
     const cats = [];
     act.branches.forEach(b => b.leaves.forEach(l => cats.push(l.id)));
     const rec = schedReady.byNorm.get(schedNorm(r.asset));
-    if (!rec && !schedReady.seals.has(schedNorm(r.asset))) return { noMatch: true, items: [], warnings: [], cats };
+    if (!rec && !schedReady.seals.has(schedNorm(r.asset))) return { noMatch: true, ready: true, items: [], warnings: [], cats };
     const ev = schedEvalActivity(act, rec, r.asset);
     const byCat = {};
     ev.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
     const items = ev.hits.filter(h => !h.warn && h.list.length).map(h => h.label);
     const warnings = ev.hits.filter(h => h.warn && h.list.length).map(h => h.label);
     return { ready: items.length === 0, items, warnings, byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
+}
+
+// Ready unless a rule found open items: lines with no rule, or whose asset
+// isn't in the CxAlloy data, count as Ready (product owner, 2026-12-01).
+function schedLineIsReady(res) {
+    return !!schedReady.loaded && (!res || !!res.noMatch || !!res.ready);
 }
 
 function schedReadinessForRow(row) {
@@ -335,8 +342,8 @@ function schedPaintReadiness() {
         const cell = row.querySelector('.status-cell[data-col-index="5"]');
         if (!cell) return;
         const res = isRowReallyBlank(row) ? null : schedReadinessForRow(row);
-        if (!res) { cell.removeAttribute('data-lp-ready'); cell.removeAttribute('data-lp-text'); return; }
-        if (res.noMatch) { cell.setAttribute('data-lp-ready', 'nomatch'); cell.setAttribute('data-lp-text', 'No CxAlloy match'); return; }
+        if (isRowReallyBlank(row)) { cell.removeAttribute('data-lp-ready'); cell.removeAttribute('data-lp-text'); return; }
+        if (!res || res.noMatch) { cell.setAttribute('data-lp-ready', 'ready'); cell.setAttribute('data-lp-text', 'Ready'); return; }
         const w = res.warnings || [];
         cell.setAttribute('data-lp-ready', res.ready ? 'ready' : 'open');
         cell.setAttribute('data-lp-text', res.ready
@@ -365,8 +372,7 @@ const _schedExtraRowFilterBase = schedExtraRowFilter;
 schedExtraRowFilter = function (row) {
     if (!_schedExtraRowFilterBase(row)) return false;
     if (!schedReadyOnly) return true;
-    const res = schedReadinessForRow(row);
-    return !!(res && res.ready);
+    return schedLineIsReady(schedReadinessForRow(row));
 };
 const _schedActiveFilterCountBase = schedActiveFilterCount;
 schedActiveFilterCount = function () { return _schedActiveFilterCountBase() + (schedReadyOnly ? 1 : 0); };
@@ -415,20 +421,20 @@ function schedRenderDrawerOpenItems(el, row) {
     box.style.background = '';
     if (!res) {
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3></div>
-          <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the Status column shows the typed status.</span>
+          <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the line shows Ready.</span>
           ${isAdmin ? `<button type="button" class="btn btn-secondary lp-oi-edit">Add rules in Settings</button>` : ''}`;
     } else {
         const open = [], warn = [];
         if (!res.noMatch) res.hits.forEach(h => h.list.forEach(x => (h.warn ? warn : open).push([h, x])));
-        box.style.borderColor = res.noMatch ? '#d6d3cb' : (res.ready ? '#74c690' : '#ee8080');
-        box.style.background = res.noMatch ? '#ffffff' : (res.ready ? '#f4faf6' : '#fff7f7');
+        box.style.borderColor = res.ready ? '#74c690' : '#ee8080';
+        box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         const rowHtml = ([h, x]) => {
             const l = schedItemLabel(h.leaf.item, x);
             return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc(h.warn ? 'Warning · ' + h.label.split(':')[0] : h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
-          ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked.</span>` :
+          ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked. The line shows Ready.</span>` :
             (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
             open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
             (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '')}`;

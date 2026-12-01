@@ -24,6 +24,9 @@ const DB_LEVEL_ORDER = ['L2', 'L3', 'L4', 'FAT', 'Pre-Functional', 'Functional',
 const DB_UNASSIGNED = ['not assigned yet', 'not assigned', '', 'nan', 'none'];
 const DB_TABS = [['overview', 'Overview'], ['issues', 'Issue tracking'], ['checklists', 'Checklists'], ['tests', 'Functional tests'], ['equipment', 'Equipment']];
 const DB_DAY = 86400000;
+// Gating Issues: the same test the Schedule's open item rules use (priority
+// high / critical / gating / urgent / 1). Everything else is Non-Gating.
+const dbGating = i => typeof schedGatingIssue === 'function' ? schedGatingIssue(i) : /high|critical|gating|urgent|^1\b/i.test(i.priority || '');
 const DB_WEEK = 7 * DB_DAY;
 // Canvas labels for each state, used where records are counted by state.
 const DB_LABELS = {
@@ -324,7 +327,7 @@ function dbFilterHtml(m) {
     const count = { issues: [m.iss.length, d.issues.length, 'issues'], checklists: [m.chk.length, d.checklists.length, 'checklists'], tests: [m.tst.length, d.tests.length, 'tests'], equipment: [m.eq.length, d.equipment.length, 'equipment'] }[tab];
     const summary = n ? `${dbPlural(n, 'filter')} on` + (count ? ` · ${count[0]} of ${count[1]} ${count[2]}` : '') : 'No filters on';
     return `<div class="filter-dock db-dock" role="region" aria-label="Filters">
-      <div class="db-dock-row"><button type="button" class="btn btn-outline fbtn${n ? ' on' : ''}" aria-expanded="${dbUI.fOpen}" aria-controls="db-fpanel" data-dbfilters="1">Filters${n ? `<span class="fbadge">${n}</span>` : ''}</button>${n ? '<button type="button" class="fclear" data-dbclear="1">Clear all</button>' : ''}<span class="cap-s db-fsum">${summary}</span></div>
+      <div class="db-dock-row"><button type="button" class="btn btn-outline fbtn${n ? ' on' : ''}" aria-expanded="${dbUI.fOpen}" aria-controls="db-fpanel" data-dbfilters="1">Filters${n ? `<span class="fbadge">${n}</span>` : ''}</button>${n ? '<button type="button" class="fclear" data-dbclear="1">Clear all</button>' : ''}<span class="cap-s db-fsum">${summary}</span><span class="db-dock-end"><span class="db-asof" id="db-asof">${dbEsc(dbAsOf())}</span><button type="button" class="btn btn-outline" data-dbrefresh="1">${DB_ICON_REFRESH}Refresh data</button></span></div>
       ${dbUI.fOpen ? `<div id="db-fpanel" class="fpanel" role="group" aria-label="All filters">
         <div class="dfp-row">
           ${pop('disc', 'Division / discipline', dbUniq(all.map(r => r.discipline)).filter(x => !dbIsBad(x)).sort())}
@@ -397,7 +400,7 @@ function dbOvModal() {
 function dbOverview(m) {
     const { iss, chk, tst, eq } = m;
     const open = iss.filter(i => i.status !== 'Closed');
-    const high = open.filter(i => String(i.priority || '').includes('High')).length;
+    const high = open.filter(dbGating).length;
     const ver = chk.filter(dbIsVerified).length, cdone = chk.filter(dbIsComplete).length;
     const passed = tst.filter(dbPass).length, failed = tst.filter(dbFail).length;
     const sched = dbScheduleWeek(); const br = dbBridgeNow(); const seals = dbSealsNow();
@@ -405,7 +408,7 @@ function dbOverview(m) {
     const SL = typeof SCHED_STATE_LABELS !== 'undefined' ? SCHED_STATE_LABELS : { notStarted: 'Scheduled', inProgress: 'In progress', success: 'Complete', partial: 'Partial', failure: 'Failed', closed: 'Cancelled' };
     const daysTo = t => { const n = Math.round((t - dbToday().getTime()) / DB_DAY); return n === 0 ? 'Today' : n > 0 ? dbPlural(n, 'day') + ' to go' : dbPlural(-n, 'day') + ' ago'; };
     const kpis = [
-        ['Open issues', open.length, '', high + ' high priority'],
+        ['Open issues', open.length, '', high + ' Gating · ' + (open.length - high) + ' Non-Gating'],
         ['Checklists verified', dbPct(ver, chk.length), '%', `${ver} of ${chk.length}`],
         ['Tests passed', passed, '', `${failed} failed of ${tst.length}`],
         ['Equipment released', eq.filter(e => dbEqState(e.status) === 'success').length, '', 'of ' + eq.length]
@@ -445,13 +448,13 @@ function dbOverview(m) {
     else {
         const n = k => seals.filter(s => tsState(s.status) === k).length;
         const broken = seals.filter(s => tsState(s.status) === 'failure');
-        tsHtml = dbMinis([['Applied', n('success'), ''], ['Broken', n('failure'), ''], ['Re-inspection due', n('inProgress'), ''], ['Requested', n('notStarted'), 'Waiting on CCM']]) +
+        tsHtml = dbMinis([['Applied', n('success'), ''], ['Broken', n('failure'), ''], ['Re‑inspection due', n('inProgress'), ''], ['Requested', n('notStarted'), 'Waiting on CCM']]) +
             `<span class="lbl">Broken seals to re-seal</span>` + dbOvList('broken', broken.map(s => ({ ref: '#' + (s.seal_number || ''), title: [s.asset_name, s.sub_area].filter(Boolean).join(' · '), sub: (s.break_date ? 'Broken ' + dbFmt(dbDay(s.break_date)) : 'Broken') + (s.break_reason ? ' · ' + s.break_reason : ''), state: 'failure', label: s.status || 'Broken' })), 'No broken seals.');
     }
     // Issues.
     const bands = [['Under 30 days', 0, 30], ['30–60 days', 31, 60], ['60–90 days', 61, 90], ['Over 90 days', 91, Infinity]];
     const top = open.slice().sort((a, b) => dbSev(a.priority) - dbSev(b.priority) || dbDaysOpen(b) - dbDaysOpen(a));
-    const issHtml = dbMinis([['Open', open.length, ''], ['High priority', high, 'Open'], ['Over 60 days', open.filter(i => dbDaysOpen(i) > 60).length, 'Escalate']]) +
+    const issHtml = dbMinis([['Gating Issues', high, 'Open'], ['Non-Gating Issues', open.length - high, 'Open'], ['Over 60 days', open.filter(i => dbDaysOpen(i) > 60).length, 'Escalate']]) +
         dbBars(bands.map(b => [b[0], open.filter(i => dbDaysOpen(i) >= b[1] && dbDaysOpen(i) <= b[2]).length]), 'tone-petrol', 'open issues', 110) +
         `<span class="lbl">Oldest open, high priority first</span>` + dbOvList('issues', top.map(i => ({ ref: i.name, title: i.description || i.name, sub: [m.assetOf(i), dbPlural(dbDaysOpen(i), 'day'), i.priority].filter(Boolean).join(' · '), state: dbIssueState(i.status), label: i.status })), 'No open issues.');
     // Checklists.
@@ -539,7 +542,7 @@ function dbIssuesTab(m) {
     const q = String(dbUI.q.issues || '').trim().toLowerCase();
     const allRows = iss.filter(i => !q || [i.name, i.description, i.status, i.priority, i.discipline, i.assigned_company, i.assigned_name, m.assetOf(i)].some(v => String(v || '').toLowerCase().includes(q)));
     return dbH2('Key metrics') +
-        dbStats([['Total open issues', open.length, '', 'Not closed'], ['Critical · over 90 days', e90, '', 'Escalate now'], ['Escalate · 60–90 days', e60, '', 'Past due'], ['Watch · 30–60 days', e30, '', 'Aging'], ['High priority', open.filter(i => String(i.priority || '').includes('High')).length, '', 'Open and high']]) +
+        dbStats([['Total open issues', open.length, '', 'Not closed'], ['Critical · over 90 days', e90, '', 'Escalate now'], ['Escalate · 60–90 days', e60, '', 'Past due'], ['Watch · 30–60 days', e30, '', 'Aging'], ['Gating Issues', open.filter(dbGating).length, '', 'Open'], ['Non-Gating Issues', open.filter(i => !dbGating(i)).length, '', 'Open']]) +
         dbH2('Issue burn-down and projection') +
         dbCard('Weekly opened and closed, with open backlog', bd.svg + dbLegend([['Opened', 'tone-notStarted'], ['Closed', 'tone-success'], ['Open backlog', 'tone-petrol']]) + (bd.cap ? `<p class="db-cap">${bd.cap} <span class="lp-muted">Indicative, based on issue closures only.</span></p>` : '')) +
         dbH2('Issue breakdown') +
@@ -786,6 +789,7 @@ function dbWire(box) {
             const again = [...document.querySelectorAll('#db-ds .dfp-pop [data-dbchip]')].find(b => b.dataset.dbchip === k && b.dataset.v === v); if (again) again.focus();
             return;
         }
+        if (t.closest('[data-dbrefresh]')) { dbLoad(true); return; }
         if (t.closest('[data-dbclear]')) { dbUI.f = {}; dbUI.more = {}; dbRender(); return; }
         const fb = t.closest('[data-dbfilters]'); if (fb) { dbUI.fOpen = !dbUI.fOpen; dbUI.pop = null; dbRender(); dbFocus('#db-ds [data-dbfilters].fbtn'); return; }
         const pp = t.closest('[data-dbpop]'); if (pp) { const k = pp.dataset.dbpop; dbUI.pop = dbUI.pop === k ? null : k; dbRender(); dbFocus(dbUI.pop ? '#db-ds .dfp-pop .dfp-opt' : `#db-ds [data-dbpop="${k}"]`); return; }
@@ -904,7 +908,7 @@ if (typeof schedBandActions === 'function') {
         _dbBand(viewType);
         if (viewType !== 'dashboard') return;
         const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="dbExport()">${DB_ICON_DOWN}Export</button><span class="db-asof" id="db-asof">${dbEsc(dbAsOf())}</span><button type="button" class="btn btn-outline" onclick="dbLoad(true)">${DB_ICON_REFRESH}Refresh data</button><button type="button" class="btn btn-outline" onclick="dbOpenClassic()">Classic dashboard</button>`;
+        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="dbExport()">${DB_ICON_DOWN}Export</button>`;
     };
 }
 if (typeof updatePageBand === 'function') {

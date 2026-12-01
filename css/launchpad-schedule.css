@@ -759,3 +759,24 @@ html body #schedule-view .cell-row .status-cell[data-badge]:not([data-lp-ready])
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
+/* Frozen bars on every module (product owner, 2026-12-01): pinned flush to
+   the top of the scrolling area at every width, with a solid background so
+   rows never show through, and a solid strip above so nothing shows in the
+   gap between the page band and the bar. */
+html body .lp-ds .filter-dock,
+html body #sched-dock.filter-dock {
+  top: 0 !important;
+  background: #f3f2ee !important;
+  box-shadow: 0 -16px 0 0 #f3f2ee, 0 6px 10px -8px rgba(20, 23, 24, .25) !important;
+}
+html body #schedule-view .frozen-bar { box-shadow: -1px 0 0 #f3f2ee, 1px 0 0 #f3f2ee; }
+body.dark-mode .lp-ds .filter-dock,
+body.dark-mode #sched-dock.filter-dock {
+  background: #141718 !important;
+  border-bottom-color: #2a2e31 !important;
+  box-shadow: 0 -16px 0 0 #141718, 0 6px 10px -8px rgba(0, 0, 0, .6) !important;
+}
+/* Stat card notes wrap inside the card instead of being cut off. */
+html body .lp-ds .stats-grid .al-stat__source { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+html body .lp-ds .stats-grid .al-card, html body .lp-ds .kcol .al-card, html body .lp-ds .rec { min-width: 0; overflow-wrap: break-word; }

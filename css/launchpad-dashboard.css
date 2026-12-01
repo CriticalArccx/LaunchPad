@@ -26,7 +26,10 @@
 /* ---------- Filters (canvas 1796130077-6475: Filters button, panel of multi-select dropdowns) ---------- */
 #db-ds .filter-dock { display: flex !important; top: 0 !important; }
 .db-ds .db-dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.db-ds .db-fsum { margin-left: auto; }
+.db-ds .db-fsum { margin-left: 4px; }
+.db-ds .db-dock-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.db-ds .db-asof { font-size: 12px; line-height: 1.5; color: #6a675f; }
+body.dark-mode .db-ds .db-asof { color: #b2aea4; }
 .db-ds .fpanel-foot .cap-s { min-width: 0; }
 .db-ds .dd-back { position: fixed; inset: 0; z-index: 50; background: transparent; border: 0; padding: 0; cursor: default; }
 .db-ds .dfp-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
@@ -187,6 +190,7 @@
   .db-ds .dfp-btn { min-width: 0; max-width: none; width: 100%; }
   .db-ds .dfp-pop { width: 100%; }
   .db-ds .db-fsum { margin-left: 0; flex: 1 1 100%; }
+  .db-ds .db-dock-end { margin-left: 0; }
   .db-ds .ov-card { padding: 16px; }
   .db-ds .ov-card > h3 { font-size: 17px; }
   .db-ds .db-tabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -245,3 +249,12 @@ body.dark-mode .db-ds .db-range input { accent-color: #4ebd4f; }
 body.dark-mode #page-band-actions .db-asof { color: #b2aea4; }
 body.dark-mode .db-ds .al-card, body.dark-mode .db-ds .db-num, body.dark-mode .db-ds .db-bar-l, body.dark-mode .db-ds .db-legend > span,
 body.dark-mode .db-ds .db-drow, body.dark-mode .db-ds .db-huge, body.dark-mode .db-ds .db-big, body.dark-mode .db-ds .db-heat-u, body.dark-mode .db-ds .db-cap { color: #f3f2ee !important; }
+
+/* Card contents fit their cards (product owner, 2026-12-01): mini stats are
+   at least wide enough for their longest label word, wrapping to a new row
+   rather than spilling out; labels never split mid-word. */
+.db-ds .db-minis { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); }
+.db-ds .db-mini .lbl { letter-spacing: .02em; overflow-wrap: break-word; hyphens: manual; }
+.db-ds .db-mini, .db-ds .ov-card, .db-ds .db-items li { min-width: 0; }
+/* Four mini stats: four across when there's room, else two by two. */
+.db-ds .db-minis:has(> :nth-child(4)) { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }

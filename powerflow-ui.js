@@ -105,9 +105,14 @@ function pfBadge(state, label, size) {
     return ArcLab.createStatusBadge(state, { label, size: size || 'compact' }).outerHTML;
 }
 
+const PF_COLS = [
+    ['type', 'Type', n => n.type], ['fed', 'Fed from', n => n.fed || 'No source'], ['match', 'Match-up', n => n.match],
+    ['src', 'Source', n => n.t && n.t.row && n.t.row.source]
+];
 function pfFiltered() {
     const q = pfUI.q.trim().toLowerCase();
-    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) && (!pfUI.status || n.status === pfUI.status) &&
+    pfUI.cf = pfUI.cf || {};
+    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) && (!pfUI.status || n.status === pfUI.status) && lpColPass(PF_COLS, pfUI.cf, n) &&
         (!q || [n.tag, n.title, n.type, n.section, n.fed, n.assetName, n.statusLabel, n.match].some(v => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -158,7 +163,8 @@ function pfAssetsHtml() {
     const needs = pfUI.tags.filter(t => t.statusLabel === 'Needs decision').length;
     const sections = [...new Set(all.map(n => n.section))].sort();
     const imp = pfUI.imp;
-    const nF = (pfUI.status ? 1 : 0) + (pfUI.section ? 1 : 0);
+    pfUI.cf = pfUI.cf || {};
+    const nF = (pfUI.status ? 1 : 0) + (pfUI.section ? 1 : 0) + lpColCount(pfUI.cf);
     const impText = imp ? `Drawing imported ${schedFmtDate(new Date(imp.created_at))} · ${all.length} assets · newest import wins` : '';
     let body;
     if (!list.length) body = '<div class="lp-empty">Nothing matches this search or filter.</div>';
@@ -188,7 +194,7 @@ function pfAssetsHtml() {
       </div>
       ${pfUI.filtersOpen ? lpFilterPanel('pf', `<label class="fl"><span class="lbl">Cx level</span><select id="pf-status" class="input" style="width: auto; min-width: 200px;"><option value="">All levels</option>${PF_STATE_ORDER.map(k => `<option value="${k}"${pfUI.status === k ? ' selected' : ''}>${PF_STATE_LABELS[k]}</option>`).join('')}</select></label>
         <label class="fl"><span class="lbl">Section</span><select id="pf-section" class="input" style="width: auto; min-width: 180px;"><option value="">All sections</option>${sections.map(s => `<option${pfUI.section === s ? ' selected' : ''}>${pfEsc(s)}</option>`).join('')}</select></label>
-        ${pfUI.view === 'diagram' ? `<div class="fl"><span class="lbl">Colour by</span>${pfSeg('Colour by', [['status', 'Commissioning status'], ['sched', 'Scheduled activities']], pfUI.colour, 'data-pfcolour')}</div>` : ''}`, nF, `${list.length} of ${all.length} assets`) : ''}
+        ${pfUI.view === 'diagram' ? `<div class="fl"><span class="lbl">Colour by</span>${pfSeg('Colour by', [['status', 'Commissioning status'], ['sched', 'Scheduled activities']], pfUI.colour, 'data-pfcolour')}</div>` : ''}` + lpColFields('pf', PF_COLS, all, pfUI.cf), nF, `${list.length} of ${all.length} assets`) : ''}
       </div>
       ${body}
       ${pfUI.view === 'diagram' ? `<div class="pf-legend"><span class="lbl">Levels</span>${PF_STATE_ORDER.map(k => pfBadge(k, PF_STATE_LABELS[k])).join('')}<span class="lp-muted" style="margin-left: auto;">${pfEsc(impText)}</span></div>` : ''}`;
@@ -255,7 +261,7 @@ function pfWire(box) {
         const mv = t.closest('[data-pfmview]'); if (mv) { pfUI.mview = mv.dataset.pfmview; pfRender(); return; }
         const c = t.closest('[data-pfcolour]'); if (c) { pfUI.colour = c.dataset.pfcolour; pfRender(); return; }
         if (t.closest('[data-pffilters]')) { pfUI.filtersOpen = !pfUI.filtersOpen; pfRender(); return; }
-        if (t.closest('[data-pfclear]')) { if (pfUI.tab === 'matchup') pfUI.mstatus = ''; else { pfUI.status = ''; pfUI.section = ''; } pfRender(); return; }
+        if (t.closest('[data-pfclear]')) { if (pfUI.tab === 'matchup') pfUI.mstatus = ''; else { pfUI.status = ''; pfUI.section = ''; pfUI.cf = {}; } pfRender(); return; }
         const s = t.closest('[data-pf]'); if (s) { pfUI.sel = s.dataset.pf; pfRender(); pfOpenNode(pfUI.sel); }
     };
     const q = box.querySelector('#pf-search');
@@ -263,6 +269,7 @@ function pfWire(box) {
     const sec = box.querySelector('#pf-section'); if (sec) sec.onchange = () => { pfUI.section = sec.value; pfRender(); };
     const st = box.querySelector('#pf-status'); if (st) st.onchange = () => { pfUI.status = st.value; pfRender(); };
     const ms = box.querySelector('#pf-mstatus'); if (ms) ms.onchange = () => { pfUI.mstatus = ms.value; pfRender(); };
+    box.onchange = e => { pfUI.cf = pfUI.cf || {}; const k = lpColChange('pf', e, pfUI.cf); if (k) { pfRender(); lpColRefocus('#pf-ds', 'pf', k); } };
 }
 
 function pfOpenNode(id) {
@@ -353,7 +360,7 @@ if (typeof openSettingsForCurrentView === 'function') {
     openSettingsForCurrentView = function () {
         const v = window.__currentView;
         if (v === 'powerflow') { pfOpenTools('matchup'); return _lpSettings(); }
-        if (v === 'tamperseals' && typeof tsOpenTools === 'function') tsOpenTools();
+        if (v === 'tamperseals' && typeof tsOpenTools === 'function') tsOpenTools(true);
         if (v === 'equipment' && typeof eqOpenSystemConfig === 'function') { const host = document.getElementById('equipment-tracker-view'); if (host) host.classList.add('eq-classic'); }
         return _lpSettings();
     };
