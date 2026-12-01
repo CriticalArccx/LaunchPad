@@ -34,8 +34,10 @@ Power Flow "Setup and match-up", Dashboard "Classic dashboard".
   recommendation fields, plus append-only status and vote tables. Feedback
   still lists and sends without it.
 - `sync/trainings.sql`: the trainings table, seeded with the Scribes from
-  the old help windows. Needs `sync/new_project.sql` (platform owners).
-  The help panel shows the same Scribes until it is run.
+  the old help windows. Also sets up the platform owners list and
+  `lp_is_platform_owner()` the same way `sync/new_project.sql` does, so it
+  doesn't depend on that script. The help panel shows the same Scribes until
+  it is run.
 
 ## Deviations (flag to Arc Lab)
 

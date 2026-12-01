@@ -1,5 +1,8 @@
--- Trainings (ArcLab redesign, ARC-532). Run once in the Supabase SQL editor
--- AFTER sync/new_project.sql (it uses lp_is_platform_owner()); safe to re-run.
+-- Trainings (ArcLab redesign, ARC-532). Run once in the Supabase SQL editor;
+-- safe to re-run. It sets up launchpad_platform_owners and
+-- lp_is_platform_owner() exactly as sync/new_project.sql does, so it works
+-- whether or not that script has been run, and that script can still be run
+-- afterwards.
 --
 -- One list of Scribe trainings for every project. Each training belongs to a
 -- screen (and optionally a section of it) and has an audience; the "?" help
@@ -11,6 +14,33 @@
 -- archiving and restoring all insert a new version with supersedes_id set to
 -- the row it replaces; the current version of a training is the row nothing
 -- supersedes. History is every version in the chain.
+
+-- Platform owners (same definitions as sync/new_project.sql) ----------------
+create table if not exists public.launchpad_platform_owners (
+    email    text primary key check (email = lower(email)),
+    added_at timestamptz not null default now()
+);
+alter table public.launchpad_platform_owners enable row level security;
+-- No policies: only lp_is_platform_owner() reads it.
+
+insert into public.launchpad_platform_owners (email)
+values ('cbaldwin@criticalarccx.com')
+on conflict (email) do nothing;
+
+create or replace function public.lp_is_platform_owner()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select exists (select 1 from launchpad_platform_owners
+                    where email = lower(coalesce(auth.email(), '')))
+$$;
+revoke all on function public.lp_is_platform_owner() from public;
+grant execute on function public.lp_is_platform_owner() to authenticated;
+
+-- Trainings ------------------------------------------------------------------
 
 create table if not exists public.launchpad_trainings (
     id             bigint generated always as identity primary key,
