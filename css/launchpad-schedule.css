@@ -392,3 +392,52 @@ html body #schedule-view .cell-row select[data-col-index="7"][data-badge] {
 }
 /* Lines are added from the toolbar's Add line menu in the redesign. */
 html body #schedule-view .add-rows-btn { display: none !important; }
+
+/* ======================================================================
+   Stage 4: the line side panel (canvas .drawer, ArcLab.Card inside).
+   ====================================================================== */
+@keyframes lp-drawer-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+#sched-drawer.drawer {
+  position: fixed;
+  top: calc(var(--lp-header-h, 64px) + 16px);
+  right: 16px;
+  bottom: 16px;
+  width: 420px;
+  max-width: calc(100% - 96px);
+  z-index: 1600;
+  overflow-y: auto;
+  border-radius: 12px;
+  box-shadow: 0 14px 36px rgba(20, 23, 24, .24);
+  animation: lp-drawer-in .16s ease;
+  font-family: 'Roboto', sans-serif;
+  color: #141718;
+}
+#sched-drawer[hidden] { display: none; }
+#sched-drawer .lp-drawer-card { display: flex; flex-direction: column; gap: 16px; min-height: 100%; box-sizing: border-box; border-radius: 12px; }
+#sched-drawer .lp-drawer-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px -8px 0 0; }
+#sched-drawer .detail-band { display: flex; flex-direction: column; gap: 4px; margin: 0 -20px; padding: 16px 20px; background: #eaf6ea; border-radius: 8px; }
+#sched-drawer .detail-band h2 { margin: 0; font: 600 20px/1.5 'Roboto', sans-serif; }
+#sched-drawer .lp-drawer-ref { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; color: var(--lp-ink, #358537); }
+#sched-drawer .lp-drawer-badge { padding-top: 4px; }
+#sched-drawer .lp-drawer-badge:empty, #sched-drawer .lp-drawer-bullets:empty { display: none; }
+#sched-drawer .lp-drawer-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 0; padding-top: 16px; border-top: 1px solid #e7e5df; }
+#sched-drawer .lp-drawer-fields > div { min-width: 0; }
+#sched-drawer .lp-drawer-fields dt { font-size: 12px; line-height: 1.5; color: #6a675f; }
+#sched-drawer .lp-drawer-fields dd { margin: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+#sched-drawer .lp-drawer-asset { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 8px; background: #f3f2ee; }
+#sched-drawer .lp-drawer-asset-t { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+#sched-drawer .lp-drawer-asset-tag { font: 600 14px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+#sched-drawer .lp-drawer-sec { display: flex; flex-direction: column; gap: 8px; padding-top: 16px; border-top: 1px solid #e7e5df; }
+#sched-drawer .lp-drawer-sec p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-wrap; }
+#sched-drawer .lp-hist { display: flex; flex-direction: column; }
+#sched-drawer .lp-hist > span:first-child { font-size: 14px; line-height: 1.5; }
+#sched-drawer .lp-hist .lp-muted { font-size: 12px; }
+#sched-drawer .lp-drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid #e7e5df; margin-top: auto; }
+#sched-drawer .lp-drawer-open { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1.5px solid #d6d3cb; background: #ffffff; }
+#sched-drawer .lp-drawer-open[hidden] { display: none; }
+#sched-drawer .lbl { font: 600 11px/1.5 'Roboto', sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #6a675f; }
+@media (max-width: 1100px) { #sched-drawer.drawer { width: 400px; } }
+@media (max-width: 768px) {
+  #sched-drawer.drawer { top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none; border-radius: 0; z-index: 2000; }
+  #sched-drawer .lp-drawer-card { border-radius: 0; border: 0; }
+}
