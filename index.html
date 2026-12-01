@@ -2750,6 +2750,19 @@ function badgeFromColor(hex) {
     if (h < 260) return 'partial';
     return 'draft';
 }
+// The badge a Status / Result value shows: the first Status badges rule
+// (Settings) whose keyword it contains. '' when it shows no badge. The
+// Schedule's stat cards, status bar, Cards view and Present count each
+// line's Result by this same badge, so they always match the list.
+function scheduleValueBadge(text) {
+    const v = String(text == null ? '' : text).trim();
+    const lower = v.toLowerCase();
+    if (!v || lower === 'select...' || lower === '...' || lower === 'na' || lower.includes('no rule matched')) return '';
+    const matched = statusColorRules.find(r => r.id !== 'default' && (r.keywords || []).some(kw => kw && lower.includes(kw.toLowerCase())));
+    const rule = matched || statusColorRules.find(r => r.id === 'default') || defaultStatusColorRules[defaultStatusColorRules.length - 1];
+    return statusRuleBadge(rule);
+}
+
 function statusRuleBadge(rule) {
     if (!rule) return '';
     if (typeof rule.badge === 'string') return rule.badge;
@@ -9004,9 +9017,7 @@ function applyCellColor(element, value) {
     // Status badges) whose keywords substring-match wins; 'default' has
     // no keywords and never matches here, so it's really just whatever
     // the loop falls through to below.
-    const matched = statusColorRules.find(r => r.id !== 'default' && (r.keywords || []).some(kw => kw && lowerVal.includes(kw.toLowerCase())));
-    const rule = matched || statusColorRules.find(r => r.id === 'default') || defaultStatusColorRules[defaultStatusColorRules.length - 1];
-    const badge = statusRuleBadge(rule);
+    const badge = scheduleValueBadge(cleanVal);
     if (badge) element.setAttribute('data-badge', badge); else element.removeAttribute('data-badge');
 }
 
@@ -10536,6 +10547,14 @@ function patchScheduleCacheRow(row) {
     else __lastScheduleData.push(row);
     scheduleWeekCalendarRender();
     scheduleDayLineCountRefresh();
+    scheduleTopRefreshSoon();
+}
+
+// Stat cards and status bar follow every save, delete and realtime change.
+let __schedTopTimer = null;
+function scheduleTopRefreshSoon() {
+    clearTimeout(__schedTopTimer);
+    __schedTopTimer = setTimeout(() => { if (typeof schedRefreshTop === 'function') schedRefreshTop(); }, 120);
 }
 
 function removeScheduleCacheRow(id) {
@@ -10543,6 +10562,7 @@ function removeScheduleCacheRow(id) {
     __lastScheduleData = __lastScheduleData.filter(r => String(r.id) !== String(id));
     scheduleWeekCalendarRender();
     scheduleDayLineCountRefresh();
+    scheduleTopRefreshSoon();
 }
 
 function setScheduleCalendarMode(on) {

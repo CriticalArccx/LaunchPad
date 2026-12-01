@@ -139,6 +139,10 @@ removed in the second review.)
   database permission.
 - **Seal Form dark mode.** In LaunchPad it follows Dark mode; the public
   form follows the device setting and has a Dark mode / Light mode button.
+- **Schedule Result and the stat cards agree.** Each line is counted by the
+  badge its Result shows (the Status badges rules in Settings): green
+  Complete, yellow In progress, red Failed, blue Partial. A Result with no
+  badge counts by its Status. The cards update after every save.
 - **Header:** "LaunchPad" is centred in the header and larger (28px); on
   phones it stays beside the logo.
 - **No settings buttons inside modules.** Equipment's "System config" button

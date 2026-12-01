@@ -26,9 +26,17 @@ const SCHED_STATE_LABELS = {
 };
 const SCHED_STATE_ORDER = ['notStarted', 'inProgress', 'success', 'partial', 'failure', 'closed'];
 
+// A line's state. A Result counts as the badge it shows in the list (the
+// Status badges rules in Settings), so the stat cards, status bar and
+// Cards view always agree with the Result column (product owner,
+// 2026-12-01). A Result with no badge counts by its Status, like a blank one.
+const SCHED_BADGE_STATE = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', notStarted: 'notStarted', closed: 'closed', draft: 'notStarted', removed: 'closed' };
 function schedStateFrom(resultText, statusText) {
     const r = String(resultText || '').trim().toLowerCase();
-    if (r) {
+    if (r && typeof scheduleValueBadge === 'function' && typeof statusColorRules !== 'undefined') {
+        const st = SCHED_BADGE_STATE[scheduleValueBadge(resultText)];
+        if (st) return st;
+    } else if (r) {
         if (/^(pass|passed|complete|completed|done)\b/.test(r)) return 'success';
         if (/^partial/.test(r)) return 'partial';
         if (/^(fail|failed|reschedule)/.test(r)) return 'failure';
