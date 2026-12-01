@@ -35,7 +35,8 @@ const DB_LABELS = {
 const DB_ICON_DOWN = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const DB_ICON_REFRESH = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5V5h-2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-const dbUI = { key: null, loading: false, error: '', data: null, syncedAt: null, snaps: [], tab: 'overview', f: {}, showAll: {}, more: {}, q: {}, thresh: 30, eqB: '', eqF: '', eqS: '', eqInc: false, sel: null, recs: {}, classic: false };
+const dbUI = { key: null, loading: false, error: '', data: null, syncedAt: null, snaps: [], tab: 'overview', f: {}, more: {}, q: {}, thresh: 30, eqB: '', eqF: '', eqS: '', eqInc: false, sel: null, recs: {}, classic: false, fOpen: false, pop: null, ovMore: null, ovLists: {} };
+const DB_OV_LIM = 3; // items shown in each Overview card list; "+ N more" opens the rest
 const dbEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const dbIsBad = v => v === null || v === undefined || ['', 'nan', 'none', '0'].includes(String(v).trim().toLowerCase());
 const dbUniq = a => [...new Set(a)];
@@ -223,7 +224,7 @@ function dbDonut(parts, center, sub, aria) {
     }).join('');
     const say = aria + ': ' + parts.map(p => `${p[0]} ${p[1]}`).join(', ');
     return {
-        svg: `<svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="${dbEsc(say)}" class="db-donut"><circle cx="80" cy="80" r="60" fill="none" stroke="#f3f2ee" stroke-width="18"></circle>${segs}<text x="80" y="78" text-anchor="middle" font-size="26" font-weight="600" fill="#141718">${dbEsc(center)}</text><text x="80" y="98" text-anchor="middle" font-size="12" fill="#6a675f">${dbEsc(sub)}</text></svg>`,
+        svg: `<svg width="160" height="160" viewBox="0 0 160 160" role="img" aria-label="${dbEsc(say)}" class="db-donut"><circle class="db-track" cx="80" cy="80" r="60" fill="none" stroke="#f3f2ee" stroke-width="18"></circle>${segs}<text class="db-tstrong" x="80" y="78" text-anchor="middle" font-size="26" font-weight="600" fill="#141718">${dbEsc(center)}</text><text x="80" y="98" text-anchor="middle" font-size="12" fill="#6a675f">${dbEsc(sub)}</text></svg>`,
         rows: `<div class="db-drows">${parts.map(p => `<span class="db-drow"><span class="dot tone-${p[2]}"></span><span class="db-drow-l">${dbEsc(p[0])}</span><span class="db-num">${p[1]}</span><span class="db-drow-p">${Math.round(p[1] / tot * 100)}%</span></span>`).join('')}</div>`
     };
 }
@@ -233,9 +234,8 @@ function dbAxis(max, h) {
     return { Y, grid: [0, 1, 2, 3, 4].map(i => `<line x1="48" x2="784" y1="${Y(i * step).toFixed(1)}" y2="${Y(i * step).toFixed(1)}" stroke="#e7e5df" stroke-width="1"></line><text x="40" y="${(Y(i * step) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#6a675f">${i * step}</text>`).join('') };
 }
 function dbItems(list, empty, max) {
-    max = max || 6;
-    const shown = list.slice(0, max);
-    return `<div class="db-items">${shown.map(it => `<div class="db-item"><span class="ref-pill">${dbEsc(it.ref || '—')}</span><span class="db-item-t"><span class="db-item-title">${dbEsc(it.title)}</span><span class="lp-muted">${dbEsc(it.sub)}</span></span>${dbBadge(it.state, it.label)}</div>`).join('')}${list.length > max ? `<span class="lp-muted db-item-more">and ${list.length - max} more</span>` : ''}${list.length ? '' : `<span class="lp-muted db-item-more">${empty}</span>`}</div>`;
+    const shown = max ? list.slice(0, max) : list;
+    return `<div class="db-items">${shown.map(it => `<div class="db-item"><span class="ref-pill" title="${dbEsc(it.ref || '')}">${dbEsc(it.ref || '—')}</span><span class="db-item-t"><span class="db-item-title" title="${dbEsc(it.title)}">${dbEsc(it.title)}</span><span class="lp-muted">${dbEsc(it.sub)}</span></span>${dbBadge(it.state, it.label)}</div>`).join('')}${list.length ? '' : `<span class="lp-muted db-item-more">${empty}</span>`}</div>`;
 }
 // Rows shown so far for a paged table, and its "Show more" button.
 function dbPage(key, rows, size) {
@@ -310,22 +310,31 @@ function dbFilterHtml(m) {
     const statusOf = { issues: dbOrderVals(d.issues.map(i => i.status), DB_ISSUE_STATUS_ORDER), checklists: dbOrderVals(d.checklists.map(c => c.status), ['Not Started', 'In Progress', 'GC to Verify', 'Checklist Complete', 'Verified', 'Verified - Not Included in Sampling', 'Finished']), tests: dbOrderVals(d.tests.map(t => t.status), DB_TEST_PASS_STATUSES.concat(DB_TEST_FAIL_STATUSES)), equipment: dbOrderVals(d.equipment.map(e => e.status), ['Released', 'Delivered', 'Installation in Progress']) };
     const statLabel = { issues: 'Issue status', checklists: 'Checklist status', tests: 'Test status', equipment: 'Equipment status' };
     const phases = dbUniq(d.equipment.map(e => e.building_phase)).filter(x => x && x !== 'Unknown').sort().concat(['Unknown']);
-    const row = (key, label, values) => {
+    // Multi-select dropdown (canvas .dfp-*): "All", the one value, or "N selected".
+    const pop = (key, label, values) => {
         if (!values.length) return '';
-        const cur = f[key] || [];
-        const cap = 14; const open = dbUI.showAll[key] || values.length <= cap;
-        const shown = open ? values : values.filter((v, i) => i < cap || cur.includes(v));
-        return `<div class="db-frow" role="group" aria-label="${label}"><span class="lbl db-flabel">${label}</span>${shown.map(v => `<button type="button" class="btn btn-outline toggle db-chip${cur.includes(v) ? ' on' : ''}" aria-pressed="${cur.includes(v)}" data-dbchip="${key}" data-v="${dbEsc(v)}">${dbEsc(v)}</button>`).join('')}${values.length > cap ? `<button type="button" class="db-link" data-dbshowall="${key}">${open ? 'Show fewer' : `Show all ${values.length}`}</button>` : ''}</div>`;
+        const cur = (f[key] || []).filter(v => values.includes(v));
+        const open = dbUI.pop === key;
+        const text = !cur.length ? 'All' : cur.length === 1 ? cur[0] : cur.length + ' selected';
+        const id = 'db-pop-' + key.replace(/[^a-z0-9_]/gi, '');
+        return `<span class="dfp-wrap"><span class="lbl dfp-lab" id="${id}-l">${label}</span><button type="button" class="dfp-btn${cur.length ? ' has' : ''}" aria-haspopup="listbox" aria-expanded="${open}" aria-labelledby="${id}-l ${id}-v" data-dbpop="${key}"><span class="dfp-val" id="${id}-v">${dbEsc(text)}</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>` +
+            (open ? `<button type="button" class="dd-back" aria-label="Close menu" data-dbpopclose="1"></button><div class="dfp-pop" role="listbox" aria-multiselectable="true" aria-label="${label}">${values.map(v => `<button type="button" class="dfp-opt${cur.includes(v) ? ' on' : ''}" role="option" aria-selected="${cur.includes(v)}" data-dbchip="${key}" data-v="${dbEsc(v)}"><span class="dfp-box" aria-hidden="true"></span><span>${dbEsc(v)}</span></button>`).join('')}<div class="dfp-foot"><button type="button" class="dfp-link" data-dbpopclear="${key}">Clear</button><button type="button" class="btn btn-primary" style="min-height: 30px; padding: 0 12px;" data-dbpopclose="1">Done</button></div></div>` : '') + '</span>';
     };
-    const on = Object.keys(f).some(k => f[k] && f[k].length);
-    const hint = tab === 'overview' ? 'Pick any to filter. Status filters change with each tab.' : `Pick any to filter. None picked means all. Filters here match the ${DB_TABS.find(t => t[0] === tab)[1].toLowerCase()} tab.`;
-    return `<div class="al-card db-filters" role="group" aria-label="Dashboard filters">
-      <div class="db-fhead"><span class="db-ftitle">Filters</span><span class="lp-muted">${hint}</span>${on ? '<button type="button" class="btn btn-outline db-clear" data-dbclear="1">Clear filters</button>' : ''}</div>
-      ${row('disc', 'Division / discipline', dbUniq(all.map(r => r.discipline)).filter(x => !dbIsBad(x)).sort())}
-      ${tab !== 'equipment' ? row('con', 'Contractor / assigned to', cons) : ''}
-      ${tab !== 'overview' ? row('stat_' + tab, statLabel[tab], statusOf[tab]) : ''}
-      ${tab === 'checklists' ? row('level', 'Checklist level', dbOrderVals(m.chkAll.map(c => c.level), DB_LEVEL_ORDER)) : ''}
-      ${row('phase', 'Building phase', phases)}
+    const n = Object.keys(f).reduce((a, k) => a + (f[k] || []).length, 0);
+    const count = { issues: [m.iss.length, d.issues.length, 'issues'], checklists: [m.chk.length, d.checklists.length, 'checklists'], tests: [m.tst.length, d.tests.length, 'tests'], equipment: [m.eq.length, d.equipment.length, 'equipment'] }[tab];
+    const summary = n ? `${dbPlural(n, 'filter')} on` + (count ? ` · ${count[0]} of ${count[1]} ${count[2]}` : '') : 'No filters on';
+    return `<div class="filter-dock db-dock" role="region" aria-label="Filters">
+      <div class="db-dock-row"><button type="button" class="btn btn-outline fbtn${n ? ' on' : ''}" aria-expanded="${dbUI.fOpen}" aria-controls="db-fpanel" data-dbfilters="1">Filters${n ? `<span class="fbadge">${n}</span>` : ''}</button>${n ? '<button type="button" class="fclear" data-dbclear="1">Clear all</button>' : ''}<span class="cap-s db-fsum">${summary}</span></div>
+      ${dbUI.fOpen ? `<div id="db-fpanel" class="fpanel" role="group" aria-label="All filters">
+        <div class="dfp-row">
+          ${pop('disc', 'Division / discipline', dbUniq(all.map(r => r.discipline)).filter(x => !dbIsBad(x)).sort())}
+          ${tab !== 'equipment' ? pop('con', 'Contractor / assigned to', cons) : ''}
+          ${tab !== 'overview' ? pop('stat_' + tab, statLabel[tab], statusOf[tab]) : ''}
+          ${tab === 'checklists' ? pop('level', 'Checklist level', dbOrderVals(m.chkAll.map(c => c.level), DB_LEVEL_ORDER)) : ''}
+          ${pop('phase', 'Building phase', phases)}
+        </div>
+        <div class="fpanel-foot"><span class="cap-s">${summary}${tab === 'overview' ? ' · Status filters change with each tab.' : ''}</span><button type="button" class="btn btn-primary" style="min-height: 34px;" data-dbfilters="1">Done</button></div>
+      </div>` : ''}
     </div>`;
 }
 const dbTabsHtml = () => `<div class="db-tabs" role="tablist" aria-label="Dashboard sections">${DB_TABS.map(t => `<button type="button" role="tab" id="db-tab-${t[0]}" class="db-tab${dbUI.tab === t[0] ? ' on' : ''}" aria-selected="${dbUI.tab === t[0]}" aria-controls="db-panel" tabindex="${dbUI.tab === t[0] ? 0 : -1}" data-dbtab="${t[0]}">${t[1]}</button>`).join('')}</div>`;
@@ -361,8 +370,29 @@ function dbSealsNow() {
     if (typeof tsUI === 'undefined' || typeof tsState !== 'function' || tsUI.key !== key || tsUI.loading || tsUI.error) return null;
     return tsUI.rows || [];
 }
-const dbOpenBtn = (view, label) => `<button type="button" class="btn btn-secondary db-open" data-dbnav="${view}">${label}</button>`;
-const dbCardHead = (title, btn) => `<div class="db-chead"><h3>${title}</h3>${btn}</div>`;
+// Overview card lists show DB_OV_LIM items; the full list is kept for the "+ N more" dialog.
+const DB_OV_MORE = {
+    today: ['Schedule · this week', 'Today’s lines', 'data-dbnav="schedule"', 'Open Schedule'],
+    blocked: ['The Bridge', 'Blocked or at risk', 'data-dbnav="bridge"', 'Open The Bridge'],
+    broken: ['Tamper seals', 'Broken seals to re-seal', 'data-dbnav="tamperseals"', 'Open Tamper Seals'],
+    issues: ['Issues', 'Open issues, oldest high priority first', 'data-dbtab="issues"', 'Open Issue tracking']
+};
+function dbOvList(key, list, empty) { dbUI.ovLists[key] = list; return dbItems(list, empty, DB_OV_LIM); }
+function dbOvCard(title, body, moreKey, openAttr, openLabel) {
+    const extra = moreKey && body.includes('db-items') ? (dbUI.ovLists[moreKey] || []).length - DB_OV_LIM : 0;
+    return `<section class="ov-card"><h3>${title}</h3><div class="ov-body">${body}</div><div class="ov-foot">${extra > 0 ? `<button type="button" class="ov-more" data-dbovmore="${moreKey}" aria-haspopup="dialog">+ ${extra} more</button>` : ''}<span class="ov-gap"></span><button type="button" class="ov-open" ${openAttr}>${openLabel} →</button></div></section>`;
+}
+function dbOvModal() {
+    const k = dbUI.ovMore; const mm = DB_OV_MORE[k];
+    if (!mm) return '';
+    const list = dbUI.ovLists[k] || [];
+    return `<button type="button" class="ov-back" aria-label="Close" data-dbmoreclose="1"></button>
+      <section class="ov-modal" role="dialog" aria-modal="true" aria-labelledby="db-ovm-t">
+        <div class="ov-mhead"><div class="ov-mtitle"><span class="lbl">${mm[0]}</span><h3 id="db-ovm-t">${mm[1]} (${list.length})</h3></div><button type="button" class="ov-x" aria-label="Close" data-dbmoreclose="1">×</button></div>
+        <div class="ov-mbody">${dbItems(list, 'Nothing here.')}</div>
+        <div class="ov-mfoot"><button type="button" class="btn btn-secondary" style="min-height: 36px;" data-dbmoreclose="1">Close</button><button type="button" class="btn btn-primary" style="min-height: 36px;" ${mm[2]}>${mm[3]} →</button></div>
+      </section>`;
+}
 
 function dbOverview(m) {
     const { iss, chk, tst, eq } = m;
@@ -392,7 +422,7 @@ function dbOverview(m) {
     else {
         const w = sched.week; const n = k => w.filter(r => r._st === k).length;
         schedHtml = dbMinis([['Lines', w.length, `${dbFmt(sched.from)} – ${dbFmt(sched.to)}`], ['Complete', n('success'), ''], ['In progress', n('inProgress'), ''], ['Failed or partial', n('failure') + n('partial'), 'May need a reschedule']]) +
-            `<span class="lbl">Today’s lines</span>` + dbItems(sched.today.map(r => ({ ref: r.time || '—', title: [r.activity, r.asset].filter(Boolean).join(' · '), sub: r.place || '', state: r._st, label: SL[r._st] })), 'Nothing scheduled today.');
+            `<span class="lbl">Today’s lines</span>` + dbOvList('today', sched.today.map(r => ({ ref: r.time || '—', title: [r.activity, r.asset].filter(Boolean).join(' · '), sub: r.place || '', state: r._st, label: SL[r._st] })), 'Nothing scheduled today.');
     }
     // The Bridge.
     let brHtml, brTitle = 'The Bridge readiness';
@@ -407,7 +437,7 @@ function dbOverview(m) {
         brHtml = `<div class="db-ms"><div class="db-ms-n"><span class="db-big">${p}%</span><span class="lp-muted">${done} of ${br.req.length} lines done${br.ms ? ' · ' + dbFmt(new Date(br.ms.t), true) + ' · ' + daysTo(br.ms.t) : ''}</span></div>
             <div class="db-ms-bar"><div class="db-seg" role="img" aria-label="${dbEsc(order.filter(cnt).map(k => BRL[k] + ' ' + cnt(k)).join(', ') || 'No lines')}">${order.filter(cnt).map(k => `<span class="tone-${k}" style="flex: ${cnt(k)} 1 0;" title="${BRL[k]}: ${cnt(k)}"></span>`).join('')}</div>${dbLegend(order.filter(cnt).map(k => [BRL[k] + ' ' + cnt(k), 'tone-' + k]))}</div></div>` +
             dbMinis([['Ready to start', br.live.filter(x => x.status === 'partial').length, ''], ['Blocked', br.live.filter(x => x.status === 'failure').length, ''], ['Critical, not done', br.live.filter(x => x.critical && x.status !== 'success').length, 'On the critical path']]) +
-            `<span class="lbl">Blocked or at risk</span>` + dbItems(risk.map(x => ({ ref: x.asset, title: x.title + (x.contractor ? ' · ' + x.contractor : ''), sub: 'Starts ' + dbFmt(new Date(x.start)) + (x.critical ? ' · Critical path' : ''), state: x.status, label: BRL[x.status] })), 'Nothing blocked.');
+            `<span class="lbl">Blocked or at risk</span>` + dbOvList('blocked', risk.map(x => ({ ref: x.asset, title: x.title + (x.contractor ? ' · ' + x.contractor : ''), sub: 'Starts ' + dbFmt(new Date(x.start)) + (x.critical ? ' · Critical path' : ''), state: x.status, label: BRL[x.status] })), 'Nothing blocked.');
     }
     // Tamper seals.
     let tsHtml;
@@ -416,14 +446,14 @@ function dbOverview(m) {
         const n = k => seals.filter(s => tsState(s.status) === k).length;
         const broken = seals.filter(s => tsState(s.status) === 'failure');
         tsHtml = dbMinis([['Applied', n('success'), ''], ['Broken', n('failure'), ''], ['Re-inspection due', n('inProgress'), ''], ['Requested', n('notStarted'), 'Waiting on CCM']]) +
-            `<span class="lbl">Broken seals to re-seal</span>` + dbItems(broken.map(s => ({ ref: '#' + (s.seal_number || ''), title: [s.asset_name, s.sub_area].filter(Boolean).join(' · '), sub: (s.break_date ? 'Broken ' + dbFmt(dbDay(s.break_date)) : 'Broken') + (s.break_reason ? ' · ' + s.break_reason : ''), state: 'failure', label: s.status || 'Broken' })), 'No broken seals.');
+            `<span class="lbl">Broken seals to re-seal</span>` + dbOvList('broken', broken.map(s => ({ ref: '#' + (s.seal_number || ''), title: [s.asset_name, s.sub_area].filter(Boolean).join(' · '), sub: (s.break_date ? 'Broken ' + dbFmt(dbDay(s.break_date)) : 'Broken') + (s.break_reason ? ' · ' + s.break_reason : ''), state: 'failure', label: s.status || 'Broken' })), 'No broken seals.');
     }
     // Issues.
     const bands = [['Under 30 days', 0, 30], ['30–60 days', 31, 60], ['60–90 days', 61, 90], ['Over 90 days', 91, Infinity]];
-    const top = open.slice().sort((a, b) => dbSev(a.priority) - dbSev(b.priority) || dbDaysOpen(b) - dbDaysOpen(a)).slice(0, 4);
+    const top = open.slice().sort((a, b) => dbSev(a.priority) - dbSev(b.priority) || dbDaysOpen(b) - dbDaysOpen(a));
     const issHtml = dbMinis([['Open', open.length, ''], ['High priority', high, 'Open'], ['Over 60 days', open.filter(i => dbDaysOpen(i) > 60).length, 'Escalate']]) +
         dbBars(bands.map(b => [b[0], open.filter(i => dbDaysOpen(i) >= b[1] && dbDaysOpen(i) <= b[2]).length]), 'tone-petrol', 'open issues', 110) +
-        `<span class="lbl">Oldest open, high priority first</span>` + dbItems(top.map(i => ({ ref: i.name, title: i.description || i.name, sub: [m.assetOf(i), dbPlural(dbDaysOpen(i), 'day'), i.priority].filter(Boolean).join(' · '), state: dbIssueState(i.status), label: i.status })), 'No open issues.');
+        `<span class="lbl">Oldest open, high priority first</span>` + dbOvList('issues', top.map(i => ({ ref: i.name, title: i.description || i.name, sub: [m.assetOf(i), dbPlural(dbDaysOpen(i), 'day'), i.priority].filter(Boolean).join(' · '), state: dbIssueState(i.status), label: i.status })), 'No open issues.');
     // Checklists.
     const pre = chk.filter(c => c.type_name === 'Pre-Functional'); const pv = pre.filter(dbIsVerified).length;
     let target = null; try { target = dbDay(localStorage.getItem(dbPaceKey())); } catch (e) { target = null; }
@@ -447,13 +477,13 @@ function dbOverview(m) {
 
     return dbH2('Project at a glance', 'The most important numbers from every module, as of today, ' + dbFmt(dbToday()) + ', ' + dbToday().getFullYear() + '.') + dbStats(kpis) +
         `<div class="db-grid db-grid-ov">
-          ${dbCard('', dbCardHead('Schedule · this week', dbOpenBtn('schedule', 'Open Schedule')) + schedHtml)}
-          ${dbCard('', dbCardHead(brTitle, dbOpenBtn('bridge', 'Open The Bridge')) + brHtml)}
-          ${dbCard('', dbCardHead('Tamper seals', dbOpenBtn('tamperseals', 'Open Tamper Seals')) + tsHtml)}
-          ${dbCard('', dbCardHead('Issues', '<button type="button" class="btn btn-secondary db-open" data-dbtab="issues">Open Issue tracking</button>') + issHtml)}
-          ${dbCard('', dbCardHead('Checklists', '<button type="button" class="btn btn-secondary db-open" data-dbtab="checklists">Open Checklists</button>') + chkHtml)}
-          ${dbCard('', dbCardHead('Functional tests and equipment', '<button type="button" class="btn btn-secondary db-open" data-dbtab="tests">Open Functional tests</button>') + teHtml)}
-        </div>`;
+          ${dbOvCard('Schedule · this week', schedHtml, 'today', 'data-dbnav="schedule"', 'Open Schedule')}
+          ${dbOvCard(brTitle, brHtml, 'blocked', 'data-dbnav="bridge"', 'Open The Bridge')}
+          ${dbOvCard('Tamper seals', tsHtml, 'broken', 'data-dbnav="tamperseals"', 'Open Tamper Seals')}
+          ${dbOvCard('Issues', issHtml, 'issues', 'data-dbtab="issues"', 'Open Issue tracking')}
+          ${dbOvCard('Checklists', chkHtml, '', 'data-dbtab="checklists"', 'Open Checklists')}
+          ${dbOvCard('Functional tests and equipment', teHtml, '', 'data-dbtab="tests"', 'Open Functional tests')}
+        </div>` + dbOvModal();
 }
 
 // ---------- Issue tracking ----------
@@ -564,7 +594,7 @@ function dbPace(m) {
     const xl = [0, 1, 2, 3, 4].map(i => { const ms = x0 + (x1 - x0) * i / 4; return `<text x="${X(ms)}" y="252" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" font-size="11" fill="#6a675f">${dbFmt(new Date(ms))}</text>`; }).join('');
     const reqLine = target && weeksLeft > 0 && rem > 0 ? `<line x1="${X(today.getTime())}" y1="${ax.Y(v).toFixed(1)}" x2="${X(target.getTime())}" y2="${ax.Y(total).toFixed(1)}" stroke="#6a675f" stroke-width="1.5" stroke-dasharray="5 4"><title>Required pace: ${reqVal} a week</title></line>` : '';
     const svg = `<div class="db-chart"><svg viewBox="0 0 800 260" width="100%" role="img" aria-label="Verified checklists by Friday snapshot, then today: ${v} of ${total} verified.${hist.length ? ` ${hist.length} snapshots, the last ${hist[hist.length - 1][1]} on ${dbFmt(hist[hist.length - 1][0])}.` : ' No snapshots yet.'}${reqLine ? ` Required pace ${reqVal} a week to ${dbFmt(target)}.` : ''}">${ax.grid}${xl}${reqLine}` +
-        `<line x1="48" x2="784" y1="${ax.Y(total).toFixed(1)}" y2="${ax.Y(total).toFixed(1)}" stroke="#141718" stroke-width="1" stroke-dasharray="2 3"></line><text x="784" y="${(ax.Y(total) - 6).toFixed(1)}" text-anchor="end" font-size="11" fill="#141718">Total ${total}</text>` +
+        `<line x1="48" x2="784" y1="${ax.Y(total).toFixed(1)}" y2="${ax.Y(total).toFixed(1)}" stroke="#141718" stroke-width="1" stroke-dasharray="2 3"></line><text x="784" y="${(ax.Y(total) - 6).toFixed(1)}" class="db-tstrong" text-anchor="end" font-size="11" fill="#141718">Total ${total}</text>` +
         `<polyline points="${pts.map(p => p[0] + ',' + p[1]).join(' ')}" fill="none" stroke="#358537" stroke-width="2" stroke-linejoin="round"></polyline>` +
         pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${p[2]}" fill="#358537" stroke="#ffffff" stroke-width="2"><title>${p[3]}</title></circle>`).join('') + '</svg></div>';
     const notes = ['History comes from the Friday snapshots; the last point is today\'s live count.'];
@@ -641,7 +671,7 @@ function dbTestsTab(m) {
         const z = units.map(u => atts.map(a => tst.filter(t => dbUnitOf(t.asset_name) === u && (+t.attempt_count || 0) === a).length));
         const zmax = Math.max(1, ...[].concat(...z));
         heat = `<div class="db-chart db-heat-wrap"><div class="db-heat" role="table" aria-label="Tests per unit by attempt count" style="grid-template-columns: 110px repeat(${atts.length}, minmax(72px, 1fr));"><div role="row" class="db-heat-row"><span role="columnheader"></span>${atts.map(a => `<span role="columnheader" class="lbl">${dbPlural(a, 'attempt')}</span>`).join('')}</div>` +
-            units.map((u, i) => `<div role="row" class="db-heat-row"><span role="rowheader" class="db-heat-u">${dbEsc(u)}</span>${atts.map((a, j) => { const n = z[i][j]; const al = n ? 0.15 + 0.85 * n / zmax : 0; return `<span role="cell" class="db-heat-c" title="${dbEsc(`Unit ${u} · ${dbPlural(a, 'attempt')} · ${dbPlural(n, 'test')}`)}" style="background: ${n ? `rgba(78, 189, 79, ${al.toFixed(2)})` : '#f3f2ee'}; color: ${al > 0.5 ? '#ffffff' : '#141718'};">${n || '<span class="lp-sr">0</span>'}</span>`; }).join('')}</div>`).join('') +
+            units.map((u, i) => `<div role="row" class="db-heat-row"><span role="rowheader" class="db-heat-u">${dbEsc(u)}</span>${atts.map((a, j) => { const n = z[i][j]; const al = n ? 0.15 + 0.85 * n / zmax : 0; return `<span role="cell" class="db-heat-c${n ? '' : ' db-heat-0'}${al > 0.5 ? ' db-heat-dk' : ''}" title="${dbEsc(`Unit ${u} · ${dbPlural(a, 'attempt')} · ${dbPlural(n, 'test')}`)}"${n ? ` style="background: rgba(78, 189, 79, ${al.toFixed(2)});"` : ''}>${n || '<span class="lp-sr">0</span>'}</span>`; }).join('')}</div>`).join('') +
             '</div></div><span class="lp-muted">Scale: lighter is fewer tests, darker is more. Counts are written in each cell.</span>';
     }
     // Open issues on equipment at each attempt level (Issue status filter ignored).
@@ -723,7 +753,7 @@ function dbRender() {
         return;
     }
     const m = dbModel();
-    dbUI.recs = {};
+    dbUI.recs = {}; dbUI.ovLists = {};
     const body = { overview: dbOverview, issues: dbIssuesTab, checklists: dbChecklistsTab, tests: dbTestsTab, equipment: dbEquipmentTab }[dbUI.tab](m);
     box.innerHTML = dbFilterHtml(m) + dbTabsHtml() + `<div class="db-panel" id="db-panel" role="tabpanel" aria-labelledby="db-tab-${dbUI.tab}">${body}</div>`;
     dbWire(box);
@@ -732,23 +762,39 @@ function dbRefocus(id) {
     const n = document.getElementById(id);
     if (n) { n.focus(); try { n.setSelectionRange(n.value.length, n.value.length); } catch (e) { /* not a text input */ } }
 }
+// Escape closes the open dropdown, then the "+ more" dialog, then the filter panel.
+function dbEscape(e) {
+    if (e.key !== 'Escape' || !(dbUI.pop || dbUI.ovMore || dbUI.fOpen)) return;
+    const host = document.getElementById('dashboard-view');
+    if (!host || host.style.display === 'none' || host.classList.contains('db-classic')) return;
+    e.preventDefault();
+    if (dbUI.pop) { const k = dbUI.pop; dbUI.pop = null; dbRender(); dbFocus(`#db-ds [data-dbpop="${k}"]`); }
+    else if (dbUI.ovMore) { const k = dbUI.ovMore; dbUI.ovMore = null; dbRender(); dbFocus(`#db-ds [data-dbovmore="${k}"]`); }
+    else { dbUI.fOpen = false; dbRender(); dbFocus('#db-ds [data-dbfilters].fbtn'); }
+}
+function dbFocus(sel) { const n = document.querySelector(sel); if (n) n.focus({ preventScroll: true }); }
 function dbWire(box) {
     box.onclick = e => {
         const t = e.target;
         const tb = t.closest('[data-dbtab]');
-        if (tb) { dbUI.tab = tb.dataset.dbtab; dbUI.sel = null; dbRender(); const n = document.getElementById('db-tab-' + dbUI.tab); if (n && tb.getAttribute('role') === 'tab') { if (e.detail === 0) n.focus(); } else { const host = document.getElementById('dashboard-view'); if (host) host.scrollTop = 0; } return; }
+        if (tb) { dbUI.tab = tb.dataset.dbtab; dbUI.sel = null; dbUI.ovMore = null; dbUI.pop = null; dbRender(); const n = document.getElementById('db-tab-' + dbUI.tab); if (n && tb.getAttribute('role') === 'tab') { if (e.detail === 0) n.focus(); } else { const host = document.getElementById('dashboard-view'); if (host) host.scrollTop = 0; } return; }
         const ch = t.closest('[data-dbchip]');
         if (ch) {
             const k = ch.dataset.dbchip; const v = ch.dataset.v; const cur = (dbUI.f[k] || []).slice(); const i = cur.indexOf(v);
             if (i >= 0) cur.splice(i, 1); else cur.push(v);
             dbUI.f[k] = cur; dbUI.more = {}; dbRender();
-            const again = [...document.querySelectorAll('#db-ds [data-dbchip]')].find(b => b.dataset.dbchip === k && b.dataset.v === v); if (again) again.focus();
+            const again = [...document.querySelectorAll('#db-ds .dfp-pop [data-dbchip]')].find(b => b.dataset.dbchip === k && b.dataset.v === v); if (again) again.focus();
             return;
         }
         if (t.closest('[data-dbclear]')) { dbUI.f = {}; dbUI.more = {}; dbRender(); return; }
-        const sa = t.closest('[data-dbshowall]'); if (sa) { dbUI.showAll[sa.dataset.dbshowall] = !dbUI.showAll[sa.dataset.dbshowall]; dbRender(); return; }
+        const fb = t.closest('[data-dbfilters]'); if (fb) { dbUI.fOpen = !dbUI.fOpen; dbUI.pop = null; dbRender(); dbFocus('#db-ds [data-dbfilters].fbtn'); return; }
+        const pp = t.closest('[data-dbpop]'); if (pp) { const k = pp.dataset.dbpop; dbUI.pop = dbUI.pop === k ? null : k; dbRender(); dbFocus(dbUI.pop ? '#db-ds .dfp-pop .dfp-opt' : `#db-ds [data-dbpop="${k}"]`); return; }
+        if (t.closest('[data-dbpopclose]')) { const k = dbUI.pop; dbUI.pop = null; dbRender(); if (k) dbFocus(`#db-ds [data-dbpop="${k}"]`); return; }
+        const pc = t.closest('[data-dbpopclear]'); if (pc) { dbUI.f[pc.dataset.dbpopclear] = []; dbUI.more = {}; dbRender(); dbFocus('#db-ds .dfp-pop .dfp-opt'); return; }
+        const om = t.closest('[data-dbovmore]'); if (om) { dbUI.ovMore = om.dataset.dbovmore; dbRender(); dbFocus('#db-ds .ov-modal .ov-x'); return; }
+        if (t.closest('[data-dbmoreclose]')) { const k = dbUI.ovMore; dbUI.ovMore = null; dbRender(); if (k) dbFocus(`#db-ds [data-dbovmore="${k}"]`); return; }
         const mo = t.closest('[data-dbmore]'); if (mo) { const k = mo.dataset.dbmore; dbUI.more[k] = (dbUI.more[k] || +mo.dataset.dbsize) + +mo.dataset.dbsize; dbRender(); return; }
-        const nv = t.closest('[data-dbnav]'); if (nv) { const b = document.querySelector(`.nav-item[onclick*="'${nv.dataset.dbnav}'"]`); if (b) b.click(); return; }
+        const nv = t.closest('[data-dbnav]'); if (nv) { dbUI.ovMore = null; const b = document.querySelector(`.nav-item[onclick*="'${nv.dataset.dbnav}'"]`); if (b) b.click(); return; }
         if (t.closest('[data-dbinc]')) { dbUI.eqInc = !dbUI.eqInc; dbUI.more.eqcl = 0; dbRender(); return; }
         const rec = t.closest('[data-dbrec]'); if (rec) dbOpenRec(rec.dataset.dbrec);
     };
@@ -849,6 +895,7 @@ function dbEnsureMount() {
     wrap.id = 'db-ds-wrap';
     wrap.innerHTML = '<div class="eq-classic-bar db-classic-bar lp-ds"><span>Classic dashboard: the previous charts, kept while the new screen settles in.</span><button type="button" class="btn btn-primary" onclick="dbCloseClassic()">Back to Dashboard</button></div><div id="db-ds" class="lp-ds eq-ds db-ds"></div>';
     host.insertBefore(wrap, host.firstChild);
+    document.addEventListener('keydown', dbEscape);
 }
 
 if (typeof schedBandActions === 'function') {
