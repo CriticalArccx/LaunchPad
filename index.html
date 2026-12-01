@@ -2185,7 +2185,9 @@ body.help-docked #loading-overlay {
             </div>
             <div class="lp-empty" id="sched-empty" hidden>Nothing matches this search or filter.</div>
         </div>
-<!-- Canvas note above the editable list. -->
+<!-- Cards / Calendar / Gantt views (schedule-views.js). -->
+        <div id="sched-alt" class="lp-ds" hidden></div>
+        <!-- Canvas note above the editable list. -->
         <div class="lp-ds lp-list-banner"><div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><path d="M11.2 2.8a1.6 1.6 0 0 1 2.3 2.3L6 12.6l-3 .7.7-3 7.5-7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>Every cell is editable. Pick from the project's dropdown lists; Trade partners and People take several. Picking an Asset fills its Place.</span></div></div>
 <div class="frozen-bar">
     <div class="frozen-grid" id="dynamic-frozen-grid">
@@ -13561,5 +13563,6 @@ function filterBatchList(listId, query) {
 <!-- Schedule screen controls (ArcLab redesign, ARC-532). -->
 <script src="schedule-ui.js"></script>
 <script src="schedule-drawer.js"></script>
+<script src="schedule-views.js"></script>
 </body>
 </html>

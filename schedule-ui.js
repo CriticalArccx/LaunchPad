@@ -204,9 +204,10 @@ function schedSetView(view) {
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
+    // The old week calendar (calendar mode) is replaced by the month
+    // Calendar view in schedule-views.js, so it stays off.
     const cb = document.getElementById('calendar-view-checkbox');
-    if (cb) cb.checked = view === 'calendar';
-    if (typeof setScheduleCalendarMode === 'function') setScheduleCalendarMode(view === 'calendar');
+    if (cb && cb.checked) { cb.checked = false; if (typeof setScheduleCalendarMode === 'function') setScheduleCalendarMode(false); }
     if (typeof schedRenderAltView === 'function') schedRenderAltView(view);
 }
 
