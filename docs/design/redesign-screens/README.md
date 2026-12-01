@@ -1,0 +1,94 @@
+# ArcLab redesign: The Bridge, Dashboard, Feedback, Power Flow, Settings, Trainings
+
+Source: the "LaunchPad — ArcLab redesign" design canvas
+(https://claude.ai/artifact/BBJM4MfhUEZhsarcnNEWn3), canvas version
+1796083323-0d31: the Bridge, Dashboard, Feedback, PowerFlow, Settings and
+Trainings artboards, plus the help panel that appears on every artboard.
+The shell, Schedule, sign-in, picker, Equipment, Tamper Seals and Seal Form
+stages are described in `docs/design/redesign-shell/README.md` and the PR.
+
+## How these screens are built
+Each screen is a script that draws the canvas layout from real data, plus a
+CSS file scoped to the screen. They load at the end of `index.html`, after
+the Schedule scripts, and hook into the shell through `updatePageBand`,
+`schedBandActions` and `switchMainView`.
+
+| Screen | Script | CSS | Data (read) |
+|---|---|---|---|
+| The Bridge | `bridge-ui.js` | `css/launchpad-equipment.css` | the existing `<bridge-view>` element's plan, critical path and milestones, plus each line's Result from `{prefix}BackEndData` |
+| Dashboard | `dashboard-ui.js` | `css/launchpad-dashboard.css` | `launchpad_dashboard_data`, `launchpad_checklist_snapshots` |
+| Feedback | `feedback-ui.js` | `css/launchpad-feedback.css` | `launchpad_feedback`, `launchpad_feedback_status`, `launchpad_feedback_votes` |
+| Power Flow | `powerflow-ui.js` | `css/launchpad-equipment.css` | the existing `<powerflow-view>` element's model (import, decisions, tracker rows, LP status, seals, schedule) |
+| Settings | `settings-page.js` | `css/launchpad-settings.css` | `launchpad_schedule_config.readiness_rules`, `launchpad_equipment_tracker_data.phase_rules` |
+| Trainings and help | `trainings-ui.js` | `css/launchpad-trainings.css` | `launchpad_trainings` |
+
+Where a screen needs to change data owned by another system, or uses an
+older tool that still works, that tool stays reachable from the page band
+("classic" mode) rather than being rebuilt: The Bridge "Planning tools",
+Power Flow "Setup and match-up", Dashboard "Classic dashboard".
+
+## SQL to run (Supabase SQL editor, once each)
+- `sync/readiness_rules.sql`: adds `readiness_rules` to
+  `launchpad_schedule_config` (Schedule open item rules, Settings).
+- `sync/feedback_redesign.sql`: Feedback's Cx phase, asset, impact and
+  recommendation fields, plus append-only status and vote tables. Feedback
+  still lists and sends without it.
+- `sync/trainings.sql`: the trainings table, seeded with the Scribes from
+  the old help windows. Needs `sync/new_project.sql` (platform owners).
+  The help panel shows the same Scribes until it is run.
+
+## Deviations (flag to Arc Lab)
+
+### The Bridge
+- **Read-only screen.** Dragging, adding, linking, baselines, publishing and
+  editing milestones stay in the existing planner, opened from "Planning
+  tools" and "Add activity".
+- **No BR- item numbers.** Pull plan activities have no reference numbers,
+  so the asset tag is shown where the canvas shows the item number.
+- **Status.** Done / In progress come from the line's Schedule Result,
+  Ready / Blocked from the open item rules, Superseded when the activity was
+  replaced; otherwise Planned.
+- **Milestones view** needs milestones turned on for the project (Settings,
+  The Bridge); otherwise it says so.
+
+### Dashboard
+- **Export is CSV only.** No PDF and no column or section pickers.
+- **"All …" record lists are tables only** (no card view), and the All
+  checklists table has no checklist number (the synced rows have none).
+- **No advance actions** (close issue, verify, record pass) in the record
+  panel: those records live in CxAlloy.
+- **Overview cards for The Bridge and Tamper Seals** show numbers once those
+  screens have loaded in the session; until then they link to them.
+- **Plotly is no longer loaded** unless "Classic dashboard" is opened.
+
+### Feedback
+- **No "Type" field.** The canvas form has no bug/idea/question choice; new
+  posts are saved as type "Other". Older posts keep their type.
+- **Status** is set by the project's admins from the post's panel (the
+  canvas "Mark planned" action becomes a status picker).
+
+### Power Flow
+- **Read-only screen.** Importing a drawing, the match-up rules and
+  decisions stay in "Setup and match-up" (admins). The Match-up tab lists
+  every tag and links to the tools; "Accept suggestion" is done there.
+- **Diagram tiers** are worked out from each tag's fed-from chain, one
+  column per source path. Assets with no source path get their own column.
+- **"Needs a match-up decision"** counts include assets that are in the
+  asset list but on no drawing.
+
+### Settings
+_Filled in when the Settings page lands._
+
+### Trainings and help
+- **One help button.** The four hard-coded help windows (sign-in, Schedule,
+  Equipment, Dashboard) are replaced by one panel driven by the trainings
+  list.
+- **Who can edit trainings:** LaunchPad platform owners
+  (`launchpad_platform_owners`), not project admins.
+- **Audiences.** "Critical Arc staff" means a signed-in
+  `@criticalarccx.com` email; "Editors and admins" and "Admins only" use
+  the person's role on the open project.
+- **Re-ordering** is with up/down buttons (the canvas also shows a drag
+  grip); each move saves new versions of the rows whose order changed.
+- **Docked panel** sits over the right of the page and can be resized; the
+  page underneath stays usable.
