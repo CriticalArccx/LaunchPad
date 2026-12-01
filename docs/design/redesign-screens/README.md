@@ -139,6 +139,10 @@ removed in the second review.)
   database permission.
 - **Seal Form dark mode.** In LaunchPad it follows Dark mode; the public
   form follows the device setting and has a Dark mode / Light mode button.
+- **Header:** "LaunchPad" is centred in the header and larger (28px); on
+  phones it stays beside the logo.
+- **No settings buttons inside modules.** Equipment's "System config" button
+  is gone; module settings open only from the Settings page.
 - **Dashboard:** no "Classic dashboard" button; Refresh data and the data
   date sit in the filter bar.
 

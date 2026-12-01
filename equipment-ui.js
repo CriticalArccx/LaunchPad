@@ -362,7 +362,9 @@ function eqExport() {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
 }
 
-// System config: the old tracker's settings, until the Settings page has them.
+// System config: the old tracker's settings. Opened only from the Settings
+// page (Module settings), never from inside the module (product owner,
+// 2026-12-01).
 function eqOpenSystemConfig() {
     const host = document.getElementById('equipment-tracker-view');
     if (host) host.classList.add('eq-classic');
@@ -393,8 +395,7 @@ if (typeof schedBandActions === 'function') {
         if (viewType !== 'equipment') return;
         const box = document.getElementById('page-band-actions');
         if (!box) return;
-        box.innerHTML = `<button type="button" class="btn btn-outline" onclick="eqExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>` +
-            (window.isAdmin ? `<button type="button" class="btn btn-outline" onclick="eqOpenSystemConfig()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1 4.7 4.7"/></svg>System config</button>` : '');
+        box.innerHTML = `<button type="button" class="btn btn-outline" onclick="eqExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>`;
     };
 }
 

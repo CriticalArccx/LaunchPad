@@ -346,3 +346,19 @@ body.chrome-dark .lp-band-desc { color: #c9c6bd; }
   #app-body,
   #sidebar:hover ~ #app-body { width: calc(100% - var(--lp-nav-w)) !important; }
 }
+
+/* "LaunchPad" sits in the middle of the header, a little larger
+   (product owner, 2026-12-01). It stays part of the brand button. */
+.header { position: relative; }
+.header .header-left, .header .lp-brand { position: static !important; }
+.header .lp-brand-name {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 28px;
+  line-height: 1.2;
+  pointer-events: auto;
+}
+/* Phones: no room to centre it beside the logos, so it stays next to the logo. */
+@media (max-width: 768px) { .header .lp-brand-name { position: static; transform: none; font-size: 22px; } .header .lp-brand { max-width: 100%; } .header .lp-brand img { max-width: min(200px, 55vw) !important; } }
