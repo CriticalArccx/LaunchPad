@@ -2231,25 +2231,17 @@ body.help-docked #loading-overlay {
     <p id="grant-status" style="margin-top: 15px; font-size: 14px; display: none;"></p>
 </div>
 
-<div id="project-picker" style="display: none; flex-direction: column; text-align: center; background: white; padding: 0; border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.2); color: var(--neutrals-lightmode-light-mode-Textprimary, #141718); max-width: 600px; max-height: 88vh; margin: 0 20px; width: 100%; overflow: hidden;">
-    <div style="position: relative; background: var(--lp-action, #2f7a31); padding: 34px 28px 28px; display: flex; align-items: center; justify-content: space-between; gap: 12px; overflow: hidden;">
-        <img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); height: 260%; width: auto; opacity: 0.14; filter: brightness(0) invert(1); pointer-events: none;">
-        <!-- Always visible regardless of how many projects are in the
-             scrollable list below — someone who doesn't want any of the
-             listed projects (wrong account, needs to sign in as someone
-             else, etc.) previously had no way out of this screen at all. -->
-        <button onclick="logout()" style="position: absolute; top: 12px; right: 14px; background: rgba(0,0,0,0.18); color: rgba(255,255,255,0.9); border: 1px solid rgba(255,255,255,0.35); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 5px;"
-            onmouseover="this.style.background='rgba(0,0,0,0.32)'; this.style.color='white';"
-            onmouseout="this.style.background='rgba(0,0,0,0.18)'; this.style.color='rgba(255,255,255,0.9)';">
-            <span>🚪</span> Log Out
-        </button>
-        <span style="position: relative; font-size: 46px; flex-shrink: 0;" title="LaunchPad">📡</span>
-        <div style="position: relative; flex: 1; min-width: 0;">
-            <h2 style="margin: 0; color: white; font-size: 27px; letter-spacing: -0.3px;">Select a Project</h2>
-            <p style="color: rgba(255,255,255,0.85); font-size: 15px; margin: 7px 0 0;">Your account has access to more than one LaunchPad project.</p>
+<div id="project-picker" class="lp-pp" style="display: none;">
+    <header class="pp-head">
+        <div class="pp-head-row">
+            <span class="pp-logo"><img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc"></span>
+            <button type="button" class="btn btn-ghost-light" onclick="logout()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H4v14h4M13 6l4 4-4 4M17 10H8"/></svg>Log out</button>
         </div>
-        <span style="position: relative; font-size: 46px; flex-shrink: 0; display: inline-block; transform: rotate(-45deg);" title="LaunchPad">🚀</span>
-    </div>
+        <div class="pp-title">
+            <h1>Select a project</h1>
+            <p id="pp-subtitle">Choose the LaunchPad project to open.</p>
+        </div>
+    </header>
     <div id="project-picker-list" style="padding: 28px 30px 20px; flex: 1; min-height: 80px; overflow-y: auto; background: linear-gradient(rgba(255,255,255,0.85), rgba(255,255,255,0.85)), url('https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG') center/70% no-repeat;"></div>
     <!-- Sticky footer, outside the scrollable list above — "Request access
          to another project" used to be the last thing in that scrollable
@@ -7347,6 +7339,7 @@ async function applyProjectConfig(projectKey) {
         dashboardDisplayName: project.dashboard_display_name || null
     };
     localStorage.setItem('launchpad_project', projectKey);
+    try { localStorage.setItem('launchpad_opened_' + projectKey, String(Date.now())); } catch (e) {}
     updateHeaderProject();
 
     // Swap the main app header's logo to this project's own logo_url,
@@ -7444,88 +7437,99 @@ function renderProjectPicker(projects, opts) {
     const list = document.getElementById('project-picker-list');
     window.__pickerAllowCancel = !!opts.allowCancel;
 
-    // Group by client so multiple projects under one client sit together
-    // under a shared header. Every client gets a header now, even ones
-    // with just one project — client_name is purely an organizing label,
-    // separate from each project's own name.
-    const groups = {};
-    projects.forEach(p => {
-        const key = p.client_name || 'Other';
-        (groups[key] = groups[key] || []).push(p);
-    });
-
-    const projectButton = (p) => `
-        <button class="tool-btn" style="display:flex; align-items:stretch; gap:0; width:100%; margin-bottom:0; padding:0; font-size:15px; text-align:left; border:1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius:10px; background:#fafafa; overflow:hidden; transition: background 0.15s, border-color 0.15s;"
-            onmouseover="this.style.background='var(--lp-action-tint, #eaf6ea)'; this.style.borderColor='var(--lp-action, #2f7a31)';"
-            onmouseout="this.style.background='#fafafa'; this.style.borderColor='var(--neutrals-lightmode-light-mode-Border, #d6d3cb)';"
-            onclick="chooseProject('${p.project_key}')">
-            <span style="font-weight:600; color:#1b1b1b; padding: 10px 14px; display:flex; align-items:center; flex:1; min-width:0;">${p.project_name || p.project_key}: <span id="access-code-display-${p.project_key}" style="letter-spacing:1px; margin-left:5px;">${p.access_code || '——————'}</span></span>
-            ${p.logo_url ? `<img src="${p.logo_url}" style="align-self:stretch; width:300px; object-fit:cover; flex-shrink:0; display:block;">` : '<span style="font-size:22px; flex-shrink:0; display:flex; align-items:center; padding-right:14px;">📁</span>'}
-        </button>
-        <div style="margin-bottom:8px;"></div>
-    `;
+    // Canvas project picker (ARC-532): a grid of project cards with each
+    // project's logo (CriticalArc's when it has none), key, name and client,
+    // a search box, and the request-access form in the footer.
+    const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const current = localStorage.getItem('launchpad_project');
+    const lastOpened = key => { try { const t = localStorage.getItem('launchpad_opened_' + key); return t ? 'Opened ' + new Date(Number(t)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; } catch (e) { return ''; } };
+    const projectCard = (p) => `
+        <button type="button" role="listitem" class="proj${p.project_key === current ? ' current' : ''}" data-search="${esc([p.project_key, p.project_name, p.client_name].join(' ').toLowerCase())}" onclick="chooseProject('${p.project_key}')" aria-label="Open ${esc(p.project_key)}, ${esc(p.project_name || '')}">
+            <span class="logo-frame">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="${esc(p.project_key)} site logo">` : '<img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc logo">'}</span>
+            <span class="proj-main">
+                <span class="proj-top"><span class="proj-key">${esc(p.project_key)}</span><span class="chip proj-role" data-role-for="${esc(p.project_key)}" hidden></span></span>
+                <span class="proj-name">${esc(p.project_name || p.project_key)}</span>
+                <span class="proj-sub">${esc([p.client_name, lastOpened(p.project_key)].filter(Boolean).join(' · '))}</span>
+            </span>
+        </button>`;
 
     const projectsHtml = projects.length
-        ? Object.entries(groups).map(([clientName, group], idx) => `
-            <div style="text-align:left; font-size:13px; font-weight:700; letter-spacing:0.4px; text-transform:uppercase; color:var(--lp-action, #2f7a31); margin: ${idx === 0 ? '0' : '18px'} 0 10px; padding-top: ${idx === 0 ? '0' : '10px'}; border-top: ${idx === 0 ? 'none' : '1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df)'};">${clientName}</div>
-            ${group.map(projectButton).join('')}
-        `).join('')
-        : `<p style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:14px; text-align:left; margin: 4px 0 8px;">Enter the access code your admin gave you to request access to a project.</p>`;
+        ? `<div class="pp-tools">
+               <div class="pp-search"><label for="pp-search" class="lp-sr">Search projects</label><input id="pp-search" class="input" type="search" placeholder="Search by project key or name" oninput="filterPickerProjects(this.value)"></div>
+               <div id="picker-owner-actions"></div>
+           </div>
+           <span class="pp-note">Each project shows its own site logo from Project settings. Projects without one show the CriticalArc logo.</span>
+           <div id="picker-access-requests"></div>
+           <div class="pp-grid" role="list" aria-label="Projects">${projects.map(projectCard).join('')}</div>
+           <span class="pp-empty" id="pp-empty" hidden>No projects match that search.</span>`
+        : `<div id="picker-owner-actions"></div><p class="pp-note">You don't have access to any LaunchPad project yet. Enter the access code your admin gave you to request access.</p>`;
 
     const emailFieldHtml = opts.currentUserEmail
-        ? `<p style="font-size:13px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin:0 0 10px; text-align:left;">Requesting as <strong>${opts.currentUserEmail}</strong></p>
-           <input type="hidden" id="access-request-email" value="${opts.currentUserEmail}">`
-        : `<input type="email" id="access-request-email" placeholder="Email address" style="padding:12px; width:100%; border-radius:6px; border:2px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); margin-bottom:10px; box-sizing:border-box; font-size:15px;">`;
+        ? `<p class="pp-as">Requesting as <strong>${esc(opts.currentUserEmail)}</strong></p>
+           <input type="hidden" id="access-request-email" value="${esc(opts.currentUserEmail)}">`
+        : `<label class="pp-f"><span>Email address</span><input type="email" id="access-request-email" class="input" placeholder="name@company.com"></label>`;
 
     const requestAccessSection = opts.showRequestAccess === false ? '' : `
-        <div style="text-align:left;">
-            <a href="javascript:void(0)" onclick="toggleAccessRequestForm()" id="access-request-toggle" style="color:var(--lp-action, #2f7a31); font-weight:600; font-size:14px; text-decoration:none;">${projects.length ? '+ Request access to another project' : '+ Enter access code'}</a>
-            <div id="access-request-form" style="display:${projects.length ? 'none' : 'block'}; margin-top:14px;">
-                <input type="text" id="access-code-input" placeholder="6-digit access code" maxlength="6" inputmode="numeric" oninput="handleAccessCodeInput()" style="padding:12px; width:100%; border-radius:6px; border:2px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); margin-bottom:6px; box-sizing:border-box; font-size:15px; text-align:center; letter-spacing:3px;">
-                <p id="access-code-status" style="font-size:12.5px; margin:0 0 10px; min-height:16px;"></p>
-                ${emailFieldHtml}
-                <input type="text" id="access-request-name" placeholder="Your full name" autocomplete="name" value="${String(localStorage.getItem('launchpad_name') || (opts.currentUserEmail && window.lpNames[opts.currentUserEmail.toLowerCase()]) || '').replace(/"/g, '&quot;')}" style="padding:12px; width:100%; border-radius:6px; border:2px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); margin-bottom:10px; box-sizing:border-box; font-size:15px;">
-                <select id="access-request-company" disabled onchange="handleCompanySelectChange()" style="padding:12px; width:100%; border-radius:6px; border:2px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); margin-bottom:10px; box-sizing:border-box; font-size:15px; background-color:white; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">
-                    <option value="">Enter a valid code to load the company list...</option>
-                </select>
-                <input type="text" id="access-request-new-company" placeholder="Enter your company name" style="display:none; padding:12px; width:100%; border-radius:6px; border:2px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); margin-bottom:14px; box-sizing:border-box; font-size:15px;">
-                <div style="text-align:left; margin-bottom:14px; font-size:14px; color:var(--neutrals-lightmode-light-mode-Textprimary, #141718);">
-                    <div style="font-weight:600; margin-bottom:6px;">Access level requested:</div>
-                    <label style="margin-right:20px; cursor:pointer;"><input type="radio" name="access-request-role" value="viewer" checked style="margin-right:5px;">Viewer <span style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:12px;">(view only)</span></label>
-                    <label style="cursor:pointer;"><input type="radio" name="access-request-role" value="editor" style="margin-right:5px;">Editor <span style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:12px;">(can edit)</span></label>
-                </div>
-                <button id="access-request-submit-btn" onclick="submitAccessRequest()" style="background:var(--lp-action, #2f7a31); color:white; border:none; padding:12px; border-radius:6px; cursor:pointer; width:100%; font-weight:bold; font-size:15px;">Submit Request</button>
-                <p id="access-request-error" style="color:#d32f2f; display:none; font-size:13px; margin-top:10px; font-weight:600;"></p>
-                <p id="access-request-success" style="color:var(--lp-action, #2f7a31); display:none; font-size:13px; margin-top:10px; font-weight:600;"></p>
+        <div class="pp-req-row" id="access-request-row"${projects.length ? '' : ' hidden'}>
+            <span>Don't see the project you need?</span>
+            <button type="button" class="btn btn-secondary" onclick="toggleAccessRequestForm()" id="access-request-toggle">Request access to another project</button>
+        </div>
+        <div id="access-request-form" class="pp-req-form" style="display:${projects.length ? 'none' : 'grid'};">
+            <h2>Request access</h2>
+            <label class="pp-f"><span>Access code</span><input type="text" id="access-code-input" class="input" placeholder="6-digit access code" maxlength="6" inputmode="numeric" oninput="handleAccessCodeInput()"></label>
+            <p id="access-code-status" class="pp-status"></p>
+            ${emailFieldHtml}
+            <label class="pp-f"><span>Full name</span><input type="text" id="access-request-name" class="input" placeholder="First and last name" autocomplete="name" value="${esc(localStorage.getItem('launchpad_name') || '')}"></label>
+            <label class="pp-f"><span>Company</span><select id="access-request-company" class="input" disabled onchange="handleCompanySelectChange()"><option value="">Enter a valid code to load the company list…</option></select></label>
+            <input type="text" id="access-request-new-company" class="input" placeholder="Enter your company name" style="display:none;">
+            <fieldset class="pp-roles"><legend>Access needed</legend>
+                <label><input type="radio" name="access-request-role" value="viewer" checked> Viewer</label>
+                <label><input type="radio" name="access-request-role" value="editor"> Editor</label>
+            </fieldset>
+            <div class="pp-req-actions">
+                <button type="button" id="access-request-submit-btn" class="btn btn-primary" onclick="submitAccessRequest()">Send request</button>
+                ${projects.length ? '<button type="button" class="btn btn-secondary" onclick="toggleAccessRequestForm()">Cancel</button>' : ''}
             </div>
+            <p id="access-request-error" class="pp-err" style="display:none;"></p>
+            <p id="access-request-success" class="pp-ok" style="display:none;"></p>
         </div>
     `;
 
     const cancelLink = window.__pickerAllowCancel
-        ? `<div style="margin-top:12px; text-align:center;"><a href="javascript:void(0)" onclick="switchToLoginView()" style="font-size:13px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); text-decoration:none;">Back to Sign In</a></div>`
+        ? '<div class="pp-cancel"><button type="button" class="link-btn" onclick="switchToLoginView()">Back to sign in</button></div>'
         : '';
 
-    // Placeholder for loadPickerAccessRequests(). It stays empty (no header)
-    // unless the person turns out to be an admin somewhere with at least
-    // one pending request, so non-admins never see anything here.
-    const requestsSlot = projects.length
-        ? '<div id="picker-access-requests"></div>'
-        : '';
+    const who = (window.lpNames && opts.currentUserEmail && window.lpNames[String(opts.currentUserEmail).toLowerCase()]) || localStorage.getItem('launchpad_name') || opts.currentUserEmail || '';
+    const sub = document.getElementById('pp-subtitle');
+    if (sub) sub.textContent = projects.length
+        ? `${who ? 'Signed in as ' + who + '. ' : ''}Your account has access to ${projects.length} LaunchPad project${projects.length === 1 ? '' : 's'}.`
+        : `${who ? 'Signed in as ' + who + '. ' : ''}Request access to a project to get started.`;
 
-    // "+ Add new project" (ARC-307): filled in only for the platform owner.
-    list.innerHTML = '<div id="picker-owner-actions"></div>' + requestsSlot + projectsHtml;
+    list.innerHTML = projectsHtml;
     if (window.LPProjectSetup) LPProjectSetup.mountPicker(_supabase, document.getElementById('picker-owner-actions'), opts.currentUserEmail);
-    // Rendered in the sticky footer outside the scrollable list (see the
-    // #project-picker-footer markup) instead of appended after the
-    // projects, so "Request access to another project" is always visible
-    // instead of requiring a scroll past a long project list to find it.
     document.getElementById('project-picker-footer').innerHTML = requestAccessSection + cancelLink;
     picker.style.display = 'flex';
 }
 
 function toggleAccessRequestForm() {
     const form = document.getElementById('access-request-form');
-    form.style.display = form.style.display === 'none' ? 'block' : 'none';
+    const open = form.style.display === 'none';
+    form.style.display = open ? 'grid' : 'none';
+    const row = document.getElementById('access-request-row');
+    if (row) row.hidden = open;
+}
+
+// Picker search: by project key, name or client.
+function filterPickerProjects(q) {
+    const term = String(q || '').trim().toLowerCase();
+    let shown = 0;
+    document.querySelectorAll('#project-picker .proj').forEach(c => {
+        const on = !term || (c.dataset.search || '').includes(term);
+        c.hidden = !on;
+        if (on) shown++;
+    });
+    const empty = document.getElementById('pp-empty');
+    if (empty) empty.hidden = shown > 0;
 }
 
 // Pending access requests across every project this person administers,
@@ -7548,6 +7552,13 @@ async function resolvePickerAdminProjects(projects, email) {
             .eq('email', email.toLowerCase())
             .maybeSingle();
         if (error) console.error('Picker: could not check admin role for', p.project_key, error);
+        // Role chip on the project's card (redesign picker).
+        const chip = document.querySelector(`#project-picker [data-role-for="${p.project_key}"]`);
+        if (chip && !error && data) {
+            const r = editorRole(data);
+            chip.textContent = r.charAt(0).toUpperCase() + r.slice(1);
+            chip.hidden = false;
+        }
         return !error && !!data && editorRole(data) === 'admin';
     }));
     return projects.filter((_, i) => isAdmin[i]);
