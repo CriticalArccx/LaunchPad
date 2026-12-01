@@ -1,0 +1,94 @@
+/* Equipment Tracker (ArcLab redesign, ARC-532). Rules copied from the
+ * design canvas Equipment artboard (version 1796083323-0d31), scoped to
+ * .eq-ds; the screen itself is drawn by equipment-ui.js. */
+.eq-ds .mx{display:flex;flex-direction:column;min-width:max-content;font:430 13px/1.5 'Roboto',sans-serif}
+.eq-ds .mx-line{display:grid;align-items:stretch;border-bottom:1px solid #e7e5df}
+.eq-ds .mx-headrow{background:#f3f2ee}
+.eq-ds .mx-subrow{background:#ffffff}
+.eq-ds .mx-cell{padding:8px 10px;display:flex;align-items:center;white-space:nowrap;min-width:0;box-sizing:border-box}
+.eq-ds .mx-cell.num{justify-content:flex-end}
+.eq-ds .mx-row{cursor:pointer}
+.eq-ds .mx-row:hover{background:#f8f7f4}
+.eq-ds .mx-row.sel{background:#eaf6ea;box-shadow:inset 3px 0 0 #4ebd4f}
+.eq-ds .mx-headrow{position:sticky;top:0;z-index:2}
+.eq-ds .mx-subrow{position:sticky;top:37px;z-index:2;box-shadow:0 1px 0 #d6d3cb}
+.eq-ds .mx-line > .mx-cell:first-child{position:sticky;left:0;z-index:1;background:inherit}
+.eq-ds .mx-row{background:#ffffff}
+.eq-ds .mx-gap{border-left:6px solid #f3f2ee}
+.eq-ds .mx-tag{all:unset;cursor:pointer;font-family:ui-monospace,'Roboto Mono',Menlo,monospace;font-size:13px;font-weight:600;color:#141718}
+.eq-ds .mx-tag:focus-visible{outline:2px solid #4ebd4f;outline-offset:2px}
+.eq-ds .mx-head{background:#eaf6ea !important;color:#358537}
+.eq-ds .ck{min-width:max-content;font-size:12px}
+.eq-ds .ck-line{display:grid;align-items:stretch;border-bottom:1px solid #e7e5df}
+.eq-ds .ck-headrow{background:#1c1f21;color:#fff;border-bottom:0}
+.eq-ds .ck-subrow{background:#f3f2ee}
+.eq-ds .ck-h{padding:8px 6px;font-weight:600;font-size:11.5px;letter-spacing:.03em;display:flex;align-items:center;justify-content:center;text-align:center}
+.eq-ds .ck-headrow .ck-h{font-size:12.5px;letter-spacing:0}
+.eq-ds .ck-subrow .ck-h{color:#6a675f;text-transform:uppercase;font-size:10.5px}
+.eq-ds .ck-grp{border-left:4px solid #fff;gap:8px;justify-content:flex-start;padding-left:8px}
+.eq-ds .ck-exp{width:24px;height:24px;flex:none;border-radius:6px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;font:700 15px/1 Roboto,sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.eq-ds .ck-exp:hover{background:rgba(255,255,255,.26)}
+.eq-ds .ck-gl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eq-ds .ck-frz{position:sticky;left:0;z-index:2;justify-content:flex-start;background:inherit}
+.eq-ds .ck-frz2{position:sticky;left:130px;z-index:2;justify-content:flex-start;background:inherit;border-right:1px solid #d6d3cb}
+.eq-ds .ck-headrow .ck-frz,.eq-ds .ck-headrow .ck-frz2{background:#1c1f21}
+.eq-ds .ck-subrow .ck-frz,.eq-ds .ck-subrow .ck-frz2{background:#f3f2ee}
+.eq-ds .ck-row{background:#fff;cursor:default}
+.eq-ds .ck-row:hover,.eq-ds .ck-row:hover .ck-frz,.eq-ds .ck-row:hover .ck-frz2{background:#f5faf5}
+.eq-ds .ck-row.sel,.eq-ds .ck-row.sel .ck-frz,.eq-ds .ck-row.sel .ck-frz2{background:#eaf6ea}
+.eq-ds .ck-row .ck-frz,.eq-ds .ck-row .ck-frz2{background:#fff}
+.eq-ds .ck-c{padding:5px 3px;display:flex;align-items:center;justify-content:center;min-width:0}
+.eq-ds .ck-c.ck-frz,.eq-ds .ck-c.ck-frz2{justify-content:flex-start;padding:5px 8px}
+.eq-ds .ck-area{font-size:12.5px;color:#3d3a34;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eq-ds .ck-gap{border-left:4px solid #e7e5df}
+.eq-ds .ck-tile{display:flex;flex-direction:column;width:100%;border:1px solid #d6d3cb;border-radius:6px;overflow:hidden;background:#fff}
+.eq-ds .ck-id{padding:3px 4px;font-family:ui-monospace,'Roboto Mono',Menlo,monospace;font-size:11px;font-weight:600;text-align:center;background:#f3f2ee;border-bottom:1px solid #e7e5df;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eq-ds .ck-st{padding:3px 4px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.02em;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.eq-ds .ck-sum{width:100%;align-self:stretch;display:flex;align-items:center;justify-content:center;text-align:center;border-radius:6px;font-size:11.5px;font-weight:600;padding:4px}
+.eq-ds .ck-blank{color:#c9c6bd;font-size:14px}
+.eq-ds .ck-sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+.eq-ds .ck-ok{background:#dcefe2;color:#1f5c33}.eq-ds .ck-warn{background:#fbecc8;color:#7a5600}.eq-ds .ck-bad{background:#f8dcd5;color:#8f2a17}.eq-ds .ck-none{background:#ecebe6;color:#55524b}.eq-ds .ck-info{background:#dceaf5;color:#1d4d73}
+
+/* ---------- LaunchPad glue ---------- */
+#equipment-tracker-view { display: flex; flex-direction: column; overflow-y: auto; }
+#eq-ds-wrap { flex: none; }
+.eq-ds { display: flex; flex-direction: column; gap: 14px; padding: 8px 24px 24px; font-family: 'Roboto', sans-serif; color: #141718; }
+/* The old tracker element is only shown for System config. */
+#equipment-tracker-view:not(.eq-classic) #equipment-tracker-view-container,
+#equipment-tracker-view:not(.eq-classic) #equipment-tracker-iframe-loading { display: none !important; }
+#equipment-tracker-view.eq-classic #eq-ds { display: none; }
+.eq-classic-bar { display: none; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 24px; padding: 10px 16px; border-radius: 8px; background: #eaf6ea; color: #358537; font: 430 14px/1.5 'Roboto', sans-serif; }
+#equipment-tracker-view.eq-classic .eq-classic-bar { display: flex; }
+#equipment-tracker-view.eq-classic #equipment-tracker-view-container { flex: 1 1 auto; min-height: 600px; }
+.eq-ds .filter-dock { position: sticky; top: 0; z-index: 30; margin: 0 -24px; padding: 10px 24px; }
+.eq-ds .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.eq-ds .view-box { background: #ffffff; border: 1px solid #d6d3cb; border-radius: 12px; overflow: auto; max-height: 70vh; }
+.eq-ds .eq-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.eq-ds .eq-groups .lbl { display: inline-flex; align-items: center; min-height: 36px; margin-right: 4px; }
+.eq-ds .eq-groups .btn { min-height: 36px; }
+.eq-ds .eq-legend { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: 12px; line-height: 1.5; color: #6a675f; }
+.eq-ds .eq-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.eq-ds .eq-mono { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+.eq-ds .eq-ell { overflow: hidden; text-overflow: ellipsis; }
+.eq-ds .eq-na { font-size: 12px; color: #6a675f; }
+.eq-ds .eq-ref { font: 600 14px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; color: var(--lp-ink, #358537); }
+.eq-ds .eq-lvs { display: flex; flex-direction: column; gap: 6px; }
+.eq-ds .eq-lv { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12px; font-weight: 600; }
+.eq-ds .eq-iss { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid #e7e5df; }
+.eq-ds .cnt-chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 4px; background: #f3f2ee; color: #4e4c46; font: 600 12px/1 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+.eq-ds .cnt-chip.alert { background: #fce4e4; color: #a32a2a; }
+/* List view: DataTable. */
+.eq-ds .eq-table { width: 100%; border-collapse: collapse; font: 430 14px/1.5 'Roboto', sans-serif; }
+.eq-ds .eq-table th { position: sticky; top: 0; z-index: 1; background: #f3f2ee; color: #6a675f; font: 600 11px/1.5 'Roboto', sans-serif; letter-spacing: .04em; text-transform: uppercase; text-align: left; padding: 10px 12px; border-bottom: 1px solid #d6d3cb; white-space: nowrap; }
+.eq-ds .eq-table td { padding: 10px 12px; border-bottom: 1px solid #e7e5df; vertical-align: middle; }
+.eq-ds .eq-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.eq-ds .eq-table tbody tr { cursor: pointer; }
+.eq-ds .eq-table tbody tr:hover { background: #f8f7f4; }
+.eq-ds .eq-table tbody tr.sel { background: #eaf6ea; box-shadow: inset 3px 0 0 #4ebd4f; }
+@media (max-width: 1100px) { .eq-ds { padding: 8px 20px 20px; } .eq-ds .filter-dock { margin: 0 -20px; padding: 10px 20px; } .eq-ds .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 768px) {
+  .eq-ds { padding: 8px 16px 16px; }
+  .eq-ds .filter-dock { margin: 0 -16px; padding: 8px 16px; }
+  .eq-ds .kanban { flex-direction: column; min-width: 0; }
+  .eq-ds .kcol { flex: 1 1 auto; max-width: none; width: 100%; }
+}

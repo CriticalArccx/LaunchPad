@@ -2,7 +2,7 @@
    panel on the left (Arc Green ink fill), the form card on the right.
    Markup: #auth-prompt in index.html. */
 
-#loading-overlay:has(> #auth-prompt[style*="block"]) { display: block !important; overflow: auto; }
+#loading-overlay:not(.hidden):not([style*="display: none"]):has(> #auth-prompt[style*="block"]) { display: block !important; overflow: auto; }
 #auth-prompt.lp-si {
   position: absolute;
   inset: 0;
@@ -65,7 +65,7 @@
 }
 
 /* Project picker (ArcLab redesign, ARC-532): the canvas's card. */
-#loading-overlay:has(> #project-picker[style*="flex"]) { display: block !important; overflow: auto; padding: 48px 24px; box-sizing: border-box; }
+#loading-overlay:not(.hidden):not([style*="display: none"]):has(> #project-picker[style*="flex"]) { display: block !important; overflow: auto; padding: 48px 24px; box-sizing: border-box; }
 #project-picker.lp-pp {
   width: 100% !important;
   max-width: 880px !important;
@@ -140,7 +140,7 @@
 .lp-pp .pp-cancel { text-align: center; }
 .lp-pp .link-btn { all: unset; cursor: pointer; font: 600 14px/1.5 'Roboto', sans-serif; color: var(--lp-ink, #358537); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 768px) {
-  #loading-overlay:has(> #project-picker[style*="flex"]) { padding: 0; }
+  #loading-overlay:not(.hidden):not([style*="display: none"]):has(> #project-picker[style*="flex"]) { padding: 0; }
   #project-picker.lp-pp { border-radius: 0 !important; }
   .lp-pp .pp-head, #project-picker-list, #project-picker-footer { padding: 16px !important; }
 }

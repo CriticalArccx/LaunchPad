@@ -1,0 +1,367 @@
+// Equipment Tracker screen (ArcLab redesign, ARC-532).
+//
+// Reads the same data the tracker always has, read-only:
+//   launchpad_equipment_tracker_data (Sheet sync: per-asset gate / support
+//   checklists as "ID - Status", L2/L3/L4 overall status, issues, area)
+//   launchpad_equipment_tracker_config (status lists set in System config)
+//   launchpad_dashboard_data.equipment (CxAlloy: type, status, phase)
+// and draws the canvas screen: stat cards, status bar, toolbar, and the
+// List, Cards, Checklists and Matrix views. Clicking an asset opens the
+// asset panel. The Sheet and CxAlloy stay the systems of record.
+//
+// The old tracker element stays mounted for System config (its settings),
+// shown only while that is open.
+
+const EQ_STATE_LABELS = { notStarted: 'Not delivered', partial: 'Delivered', inProgress: 'Installation in progress', success: 'Released', failure: 'On hold' };
+const EQ_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure'];
+const EQ_TONE_LABEL = { ok: 'Complete / closed', warn: 'Open', bad: 'Failed or blocking', info: 'Other status', none: 'None' };
+const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, view: 'checklists', q: '', status: '', area: '', incOnly: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
+
+const eqNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
+const eqEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function eqLoad(force) {
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || eqUI.loading || (eqUI.key === key && !force)) return;
+    eqUI.loading = true;
+    eqUI.key = key;
+    eqUI.error = '';
+    try {
+        const [dataRes, cfgRes, dashRes] = await Promise.all([
+            _supabase.from('launchpad_equipment_tracker_data').select('data, phase_rules, checklist_types_by_phase, synced_at').eq('project_key', key).maybeSingle(),
+            _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle(),
+            _supabase.from('launchpad_dashboard_data').select('data').eq('project_key', key).maybeSingle()
+        ]);
+        if (dataRes.error) throw dataRes.error;
+        eqUI.rows = (dataRes.data && dataRes.data.data) || [];
+        eqUI.syncedAt = dataRes.data && dataRes.data.synced_at;
+        eqUI.cfg = Object.assign({}, (cfgRes.data && cfgRes.data.config) || {}, {
+            phaseRules: (dataRes.data && dataRes.data.phase_rules) || [],
+            checklistTypesByPhase: (dataRes.data && dataRes.data.checklist_types_by_phase) || {}
+        });
+        eqUI.eqByNorm = new Map();
+        (((dashRes.data && dashRes.data.data) || {}).equipment || []).forEach(e => {
+            [e.name, e.equipment_id, e.tag].forEach(n => { if (n) eqUI.eqByNorm.set(eqNorm(n), e); });
+        });
+    } catch (e) {
+        console.warn('Equipment data could not be loaded', e);
+        eqUI.error = 'The equipment data could not be loaded. Check your connection and refresh.';
+    } finally {
+        eqUI.loading = false;
+        eqRender();
+    }
+}
+
+// ---------- Status words -> tones and states ----------
+function eqListNames(k) { return (eqUI.cfg[k] || []).map(s => String((s && s.name) || s).toLowerCase().trim()).filter(Boolean); }
+function eqTone(value, type) {
+    const v = String(value == null ? '' : value).toLowerCase().trim();
+    if (!v || v === 'n/a' || v === 'clear' || v === '-' || /no (cl|l3|l4)/.test(v)) return 'none';
+    if (!isNaN(v)) return Number(v) === 0 ? 'ok' : 'bad';
+    const rule = (eqUI.cfg.phaseRules || []).find(r => r.resultingStatus && v === String(r.resultingStatus).toLowerCase().trim());
+    if (rule && rule.color && typeof badgeFromColor === 'function') {
+        const st = badgeFromColor(rule.color);
+        return { success: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', notStarted: 'none', closed: 'ok' }[st] || 'info';
+    }
+    const done = type === 'test' ? eqListNames('testClosedStatuses') : eqListNames('cxCompleteStatuses').concat(eqListNames('closedStatuses'));
+    const open = type === 'test' ? eqListNames('testOpenStatuses') : eqListNames('openStatuses');
+    if (/not (yet )?started|^new$|^not scheduled/.test(v)) return 'none';
+    if (/fail|reject|hold|block/.test(v)) return 'bad';
+    if (done.some(n => v === n || v.includes(n)) || /complete|verified|closed|passed|finished|done/.test(v)) return 'ok';
+    if (open.some(n => v === n || v.includes(n)) || /open|progress|started|pending|review|scheduled/.test(v)) return 'warn';
+    return 'info';
+}
+const eqToneState = { ok: 'success', warn: 'inProgress', bad: 'failure', info: 'partial', none: 'notStarted' };
+
+function eqAssetState(row) {
+    const e = eqUI.eqByNorm.get(eqNorm(row.Asset));
+    const s = String((e && e.status) || '').toLowerCase();
+    if (/hold|block/.test(s)) return 'failure';
+    if (/release|turn ?over|accepted|complete/.test(s)) return 'success';
+    if (/install|set in place|energi|start/.test(s)) return 'inProgress';
+    if (/deliver|on ?site|received/.test(s)) return 'partial';
+    if (s) return 'notStarted';
+    // No CxAlloy status: infer from the levels.
+    const t = ['L4', 'L3', 'L2'].map(l => eqTone(row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist'));
+    if (t[0] === 'ok') return 'success';
+    if (t.includes('bad')) return 'failure';
+    if (t.includes('ok') || t.includes('warn')) return 'inProgress';
+    return 'notStarted';
+}
+
+function eqSplit(val) {
+    const s = String(val == null ? '' : val).trim();
+    if (!s || s === 'N/A' || s === '-') return null;
+    const m = s.match(/^(.+?)\s+-\s+(.+)$/);
+    return m ? { id: m[1].trim(), text: m[2].trim() } : { id: '', text: s };
+}
+function eqGateLabel(l) { return ((eqUI.cfg.gateLabelByPhase || {})[l]) || 'Gate'; }
+function eqGates(row, l) {
+    const out = [];
+    for (let i = 1; i <= 12; i++) {
+        const g = eqGateLabel(l);
+        const v = row[`${l} ${g} CL ${i}`] || row[`${l} ${g} ${i}`] || row[`${l} ${g} CL${i}`];
+        if (v === undefined) { if (i > 1) break; continue; }
+        const sp = eqSplit(v);
+        if (sp) out.push(sp);
+    }
+    return out;
+}
+function eqSupports(row, l) {
+    const types = ((eqUI.cfg.supportTypesByPhase || {})[l]) || ((eqUI.cfg.checklistTypesByPhase || {})[l]) || [];
+    const out = [];
+    types.forEach(t => {
+        const label = (t && t.name) || t;
+        for (let i = 1; i <= 12; i++) {
+            const v = row[`${l} ${label} CL ${i}`];
+            if (v === undefined) break;
+            const sp = eqSplit(v);
+            if (sp) out.push(Object.assign({ type: label }, sp));
+        }
+    });
+    return out;
+}
+function eqIssues(row) {
+    const out = [];
+    for (let i = 1; i <= 60; i++) {
+        const v = row[`Issue ${i}`];
+        if (v === undefined) break;
+        const sp = eqSplit(v);
+        if (sp) out.push(sp);
+    }
+    return out;
+}
+function eqGating(txt) {
+    const t = String(txt || '').toLowerCase();
+    const g = eqListNames('gatingIssues');
+    return g.length ? g.some(n => t.includes(n)) : /high|critical|gating/.test(t);
+}
+
+function eqRecord(row) {
+    const e = eqUI.eqByNorm.get(eqNorm(row.Asset)) || {};
+    const issues = eqIssues(row).filter(i => eqTone(i.text, 'issue') !== 'ok');
+    const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + eqGates(row, l).concat(eqSupports(row, l)).filter(c => eqTone(c.text) !== 'ok').length, 0);
+    const lines = ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || [])
+        .filter(r => eqNorm(r.asset) === eqNorm(row.Asset) && r.day_label >= schedDayKey(new Date()) && (!r.line_status || r.line_status === 'live'))
+        .sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)));
+    return {
+        row, ref: String(row.Asset || 'N/A'), link: row.Asset_Link || '', area: String(row.Area || ''),
+        title: e.type || e.name || '', phase: e.building_phase || '', state: eqAssetState(row),
+        l2: row['L2 Overall Status'] || '', l3: row['L3 Overall Status'] || '', l4: row['L4 Overall Status'] || '',
+        openChk, gating: issues.filter(i => eqGating(i.text)).length, nonGating: issues.filter(i => !eqGating(i.text)).length,
+        next: lines[0] ? `${schedFmtDate(new Date(lines[0].day_label + 'T00:00:00'))} · ${lines[0].activity || ''}` : ''
+    };
+}
+
+function eqIncomplete(r) { return ['l2', 'l3', 'l4'].some(k => eqTone(r[k], k === 'l4' ? 'test' : 'checklist') !== 'ok'); }
+
+function eqFiltered() {
+    const q = eqUI.q.trim().toLowerCase();
+    return eqUI.rows.map(eqRecord).filter(r =>
+        (!eqUI.status || r.state === eqUI.status) &&
+        (!eqUI.area || r.area === eqUI.area) &&
+        (!eqUI.incOnly || eqIncomplete(r)) &&
+        (!q || [r.ref, r.area, r.title, r.l2, r.l3, r.l4].some(v => String(v).toLowerCase().includes(q)) ||
+            Object.values(r.row).some(v => String(v).toLowerCase().includes(q))));
+}
+
+// ---------- Render ----------
+function eqBadge(state, label, size) {
+    if (!(window.ArcLab && ArcLab.createStatusBadge)) return eqEsc(label);
+    return ArcLab.createStatusBadge(state, { label, size: size || 'compact' }).outerHTML;
+}
+function eqLvBadge(text, type) {
+    if (!text || String(text).trim() === 'N/A') return '<span class="eq-na">N/A</span>';
+    return eqBadge(eqToneState[eqTone(text, type)], String(text));
+}
+
+function eqRender() {
+    const box = document.getElementById('eq-ds');
+    if (!box) return;
+    if (eqUI.loading && !eqUI.rows.length) { box.innerHTML = '<div class="lp-empty">Loading equipment…</div>'; return; }
+    if (eqUI.error) { box.innerHTML = `<div class="lp-empty">${eqEsc(eqUI.error)}</div>`; return; }
+    const all = eqUI.rows.map(eqRecord);
+    const list = eqFiltered();
+    const by = {}; all.forEach(r => { by[r.state] = (by[r.state] || 0) + 1; });
+    const n = k => by[k] || 0;
+    const stats = [['Assets tracked', all.length, ''], ['Released', n('success'), ''], ['Installation in progress', n('inProgress'), ''], ['On hold', n('failure'), 'Blocked by gating issues']];
+    const areas = [...new Set(all.map(r => r.area).filter(Boolean))].sort();
+    const synced = eqUI.syncedAt ? `Synced ${schedFmtDate(new Date(eqUI.syncedAt))}, ${new Date(eqUI.syncedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
+    const views = [['list', 'List'], ['card', 'Cards'], ['checklists', 'Checklists'], ['matrix', 'Matrix']];
+    box.innerHTML = `
+      <div class="stats-grid">${stats.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${eqEsc(s[0])}</div><div class="al-stat__value">${s[1]}</div>${s[2] ? `<div class="al-stat__source">${eqEsc(s[2])}</div>` : ''}</div>`).join('')}</div>
+      <div class="lp-dist">
+        <div class="lp-dist-bar" role="img" aria-label="Status breakdown">${EQ_STATE_ORDER.filter(k => n(k)).map(k => `<span class="tone-${k}" style="width: ${(n(k) / Math.max(1, all.length) * 100).toFixed(2)}%;" title="${EQ_STATE_LABELS[k]}: ${n(k)}"></span>`).join('')}</div>
+        <div class="lp-dist-legend">${EQ_STATE_ORDER.map(k => `<span><span class="dot tone-${k}"></span>${EQ_STATE_LABELS[k]} <strong>${n(k)}</strong></span>`).join('')}</div>
+      </div>
+      <div class="filter-dock eq-dock">
+        <div class="lp-tb-row">
+          <div class="seg" role="group" aria-label="View">${views.map(v => `<button type="button" class="seg-btn${eqUI.view === v[0] ? ' on' : ''}" aria-pressed="${eqUI.view === v[0]}" data-eqview="${v[0]}">${v[1]}</button>`).join('')}</div>
+          <div style="flex: 1 1 220px; max-width: 360px;"><label for="eq-search" class="lp-sr">Search equipment</label><input id="eq-search" class="input" type="search" placeholder="Search" value="${eqEsc(eqUI.q)}"></div>
+          <label class="lp-sr" for="eq-status">Status</label>
+          <select id="eq-status" class="input" style="width: auto; min-width: 190px;"><option value="">All statuses (${all.length})</option>${EQ_STATE_ORDER.map(k => `<option value="${k}"${eqUI.status === k ? ' selected' : ''}>${EQ_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select>
+          <label class="lp-sr" for="eq-area">Area</label>
+          <select id="eq-area" class="input" style="width: auto; min-width: 160px;"><option value="">All areas</option>${areas.map(a => `<option${eqUI.area === a ? ' selected' : ''}>${eqEsc(a)}</option>`).join('')}</select>
+          <button type="button" class="btn btn-outline toggle${eqUI.incOnly ? ' on' : ''}" aria-pressed="${eqUI.incOnly}" data-eqinc="1">Incomplete only</button>
+          <span class="lp-muted lp-count">${list.length} of ${all.length} assets${synced ? ' · ' + eqEsc(synced) : ''}</span>
+        </div>
+      </div>
+      <div class="eq-view">${list.length ? eqViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
+    eqWire(box);
+}
+
+function eqViewHtml(list) {
+    if (eqUI.view === 'list') {
+        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Area</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating issues</th><th class="num">Non-gating</th><th>Next activity</th></tr></thead><tbody>
+          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td><td>${eqLvBadge(r.l2)}</td><td>${eqLvBadge(r.l3)}</td><td>${eqLvBadge(r.l4, 'test')}</td><td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+    if (eqUI.view === 'card') {
+        const groups = {}; EQ_STATE_ORDER.forEach(k => { groups[k] = []; });
+        list.forEach(r => groups[r.state].push(r));
+        return `<div style="overflow-x: auto; padding-bottom: 4px;"><div class="kanban">${EQ_STATE_ORDER.map(k => `
+          <section class="kcol${k === 'success' ? ' done' : ''}" aria-label="${EQ_STATE_LABELS[k]}">
+            <div class="kcol-head"><span class="dot tone-${k}"></span><h3>${EQ_STATE_LABELS[k]}</h3><span class="kcol-n">${groups[k].length}</span></div>
+            <div class="kcol-body">${groups[k].length ? groups[k].map(r => `
+              <div class="cardwrap${eqUI.sel === r.ref ? ' sel' : ''}"><div class="al-card"><button type="button" class="rec" data-asset="${eqEsc(r.ref)}">
+                <span class="rec-top"><span class="eq-ref">${eqEsc(r.ref)}</span><span class="rec-sub">${eqEsc(r.area)}</span></span>
+                <span class="eq-lvs">${['l2', 'l3', 'l4'].map((lk, i) => `<span class="eq-lv"><span>L${i + 2}</span>${eqLvBadge(r[lk], lk === 'l4' ? 'test' : 'checklist')}</span>`).join('')}</span>
+                <span class="eq-iss"><span class="cnt-chip${r.gating ? ' alert' : ''}">${r.gating} gating</span><span class="cnt-chip">${r.nonGating} non-gating</span><span class="rec-sub">open issues</span></span>
+              </button></div></div>`).join('') : '<span class="kcol-empty">Nothing here.</span>'}</div>
+          </section>`).join('')}</div></div>`;
+    }
+    if (eqUI.view === 'matrix') {
+        const lv = ['L2', 'L3', 'L4'].filter(l => eqUI.groups[l]);
+        const cols = ['140px', '160px'].concat(lv.flatMap(() => ['120px', '170px'])).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
+        return `${eqGroupToggles()}<div class="view-box eq-mx-box"><div class="mx" role="table" aria-label="Equipment status matrix">
+          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">Area</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${l}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">Issues</span>' : ''}</div>
+          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateLabel(l))} CL</span><span class="mx-cell lbl">Overall</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating</span><span class="mx-cell lbl">Non-gating</span>' : ''}</div>
+          ${list.map(r => `<div class="mx-line mx-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}">
+            <span class="mx-cell"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></span><span class="mx-cell eq-ell">${eqEsc(r.area)}</span>
+            ${lv.map(l => { const g = eqGates(r.row, l)[0]; return `<span class="mx-cell mx-gap eq-mono">${g ? eqEsc(g.id || g.text) : '–'}</span><span class="mx-cell">${eqLvBadge(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>`; }).join('')}
+            ${eqUI.groups.ISS ? `<span class="mx-cell mx-gap eq-mono">${r.gating}</span><span class="mx-cell eq-mono">${r.nonGating}</span>` : ''}
+          </div>`).join('')}
+        </div></div><span class="lp-muted">Gate CL is the checklist that gates each level. Status words come from the project sheet.</span>`;
+    }
+    // Checklists (default): gate tiles and overall status per level; a level
+    // opens to its support checklists; issues as tiles.
+    const lv = ['L2', 'L3', 'L4'].filter(l => eqUI.groups[l]);
+    const maxG = l => Math.max(1, ...list.map(r => eqGates(r.row, l).length));
+    const maxS = l => eqUI.open[l] ? Math.max(1, ...list.map(r => eqSupports(r.row, l).length)) : 0;
+    const maxI = eqUI.groups.ISS && eqUI.open.ISS ? Math.max(1, ...list.map(r => eqIssues(r.row).length)) : 0;
+    const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
+    const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
+    const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(c.text)}</span></span>`; };
+    const sum = (v, type) => `<span class="ck-sum ck-${eqTone(v, type)}">${eqEsc(v || '–')}</span>`;
+    const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">Area</span>
+      ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};"><button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>${l}</span>`).join('')}
+      ${eqUI.groups.ISS ? `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${1 + maxI};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}">${eqUI.open.ISS ? '−' : '+'}</button>Issues</span>` : ''}</div>`;
+    const sub = `<div class="ck-line ck-subrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz"></span><span class="ck-h ck-frz2"></span>
+      ${lv.map(l => `<span class="ck-h ck-gap" style="grid-column: span ${maxG(l)};">${eqEsc(eqGateLabel(l))} CL</span><span class="ck-h">Overall status</span>${maxS(l) ? `<span class="ck-h" style="grid-column: span ${maxS(l)};">Support checklists</span>` : ''}`).join('')}
+      ${eqUI.groups.ISS ? `<span class="ck-h ck-gap">Open</span>${maxI ? `<span class="ck-h" style="grid-column: span ${maxI};">Issues</span>` : ''}` : ''}</div>`;
+    const rows = list.map(r => {
+        const cells = lv.map(l => {
+            const g = eqGates(r.row, l), s = eqSupports(r.row, l);
+            return Array.from({ length: maxG(l) }, (_, i) => `<span class="ck-c${i === 0 ? ' ck-gap' : ''}">${tile(g[i], l === 'L4' ? 'test' : 'checklist')}</span>`).join('') +
+                `<span class="ck-c">${sum(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>` +
+                Array.from({ length: maxS(l) }, (_, i) => `<span class="ck-c">${tile(s[i])}</span>`).join('');
+        }).join('');
+        const iss = eqIssues(r.row);
+        const issCells = eqUI.groups.ISS ? `<span class="ck-c ck-gap"><span class="ck-sum ck-${r.gating + r.nonGating ? 'bad' : 'ok'}">${r.gating + r.nonGating}</span></span>` + Array.from({ length: maxI }, (_, i) => `<span class="ck-c">${tile(iss[i], 'issue')}</span>`).join('') : '';
+        return `<div class="ck-line ck-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};"><span class="ck-c ck-frz"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></span><span class="ck-c ck-frz2 ck-area">${eqEsc(r.area)}</span>${cells}${issCells}</div>`;
+    }).join('');
+    return `${eqGroupToggles(true)}<div class="view-box eq-ck-box"><div class="ck" role="table" aria-label="Checklists by asset">${head}${sub}${rows}</div></div>
+      <span class="lp-muted">Each level shows its gate checklist and overall status; press + on a level to open its support checklists (or issues), and − to close it. Pick an asset to see it on the right.</span>`;
+}
+
+function eqGroupToggles(withExpand) {
+    const allOpen = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]);
+    return `<div class="eq-groups" role="group" aria-label="Show column groups"><span class="lbl">Show</span>
+      ${[['L2', 'L2'], ['L3', 'L3'], ['L4', 'L4'], ['ISS', 'Issues']].map(g => `<button type="button" class="btn btn-outline toggle${eqUI.groups[g[0]] ? ' on' : ''}" aria-pressed="${eqUI.groups[g[0]]}" data-eqgroup="${g[0]}">${g[1]}</button>`).join('')}
+      ${withExpand ? `<button type="button" class="btn btn-outline" data-eqexpand="1">${allOpen ? 'Close all levels' : 'Open all levels'}</button>
+        <span class="eq-legend">${['ok', 'warn', 'bad', 'info', 'none'].map(t => `<span><span class="ck-sw ck-${t}"></span>${EQ_TONE_LABEL[t]}</span>`).join('')}</span>` : ''}
+    </div>`;
+}
+
+function eqWire(box) {
+    box.onclick = e => {
+        const t = e.target;
+        const v = t.closest('[data-eqview]'); if (v) { eqUI.view = v.dataset.eqview; eqRender(); return; }
+        if (t.closest('[data-eqinc]')) { eqUI.incOnly = !eqUI.incOnly; eqRender(); return; }
+        const g = t.closest('[data-eqgroup]'); if (g) { eqUI.groups[g.dataset.eqgroup] = !eqUI.groups[g.dataset.eqgroup]; eqRender(); return; }
+        const o = t.closest('[data-eqopen]'); if (o) { eqUI.open[o.dataset.eqopen] = !eqUI.open[o.dataset.eqopen]; eqRender(); return; }
+        if (t.closest('[data-eqexpand]')) { const all = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]); ['L2', 'L3', 'L4', 'ISS'].forEach(k => { eqUI.open[k] = !all; }); eqRender(); return; }
+        const a = t.closest('[data-asset]');
+        if (a) { eqUI.sel = a.dataset.asset; eqRender(); eqOpenAsset(a.dataset.asset); }
+    };
+    const q = box.querySelector('#eq-search');
+    if (q) q.oninput = () => { eqUI.q = q.value; clearTimeout(eqUI._t); eqUI._t = setTimeout(() => { eqRender(); const n = document.getElementById('eq-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+    const st = box.querySelector('#eq-status'); if (st) st.onchange = () => { eqUI.status = st.value; eqRender(); };
+    const ar = box.querySelector('#eq-area'); if (ar) ar.onchange = () => { eqUI.area = ar.value; eqRender(); };
+}
+
+function eqOpenAsset(tag) {
+    if (typeof schedOpenAssetPanel !== 'function') return;
+    const go = () => { schedDrawerRowId = null; schedOpenAssetPanel(tag); };
+    if (typeof schedReady !== 'undefined' && !schedReady.loaded && typeof schedReadinessLoad === 'function') {
+        schedReadinessLoad().then(go);
+    } else go();
+}
+
+// CSV export of the filtered assets (page band Export).
+function eqExport() {
+    const list = eqFiltered();
+    const cols = [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open gating issues'], ['nonGating', 'Open non-gating issues'], ['next', 'Next activity']];
+    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const text = '﻿' + [cols.map(c => esc(c[1])).join(',')].concat(list.map(r => cols.map(c => esc(c[0] === 'state' ? EQ_STATE_LABELS[r.state] : r[c[0]])).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = `launchpad-${String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'project').toLowerCase()}-equipment-${schedDayKey(new Date())}.csv`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+
+// System config: the old tracker's settings, until the Settings page has them.
+function eqOpenSystemConfig() {
+    const host = document.getElementById('equipment-tracker-view');
+    if (host) host.classList.add('eq-classic');
+    const el = document.querySelector('#equipment-tracker-view-container equipment-tracker-view');
+    if (el && typeof el.openSettingsModal === 'function') el.openSettingsModal();
+}
+function eqCloseClassic() {
+    const host = document.getElementById('equipment-tracker-view');
+    if (host) host.classList.remove('eq-classic');
+    eqLoad(true);
+}
+
+// Mount: the new screen sits above the old element inside the view.
+function eqEnsureMount() {
+    const host = document.getElementById('equipment-tracker-view');
+    if (!host || document.getElementById('eq-ds')) return;
+    const wrap = document.createElement('div');
+    wrap.id = 'eq-ds-wrap';
+    wrap.innerHTML = '<div class="eq-classic-bar lp-ds"><span>System config (the tracker\'s settings) is open below.</span><button type="button" class="btn btn-primary" onclick="eqCloseClassic()">Back to Equipment</button></div><div id="eq-ds" class="lp-ds eq-ds"></div>';
+    host.insertBefore(wrap, host.firstChild);
+}
+
+// Page band buttons for Equipment.
+if (typeof schedBandActions === 'function') {
+    const _bandBase = schedBandActions;
+    schedBandActions = function (viewType) {
+        _bandBase(viewType);
+        if (viewType !== 'equipment') return;
+        const box = document.getElementById('page-band-actions');
+        if (!box) return;
+        box.innerHTML = `<button type="button" class="btn btn-outline" onclick="eqExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>` +
+            (window.isAdmin ? `<button type="button" class="btn btn-outline" onclick="eqOpenSystemConfig()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1 4.7 4.7"/></svg>System config</button>` : '');
+    };
+}
+
+// Open Equipment: mount and load (switchMainView -> updatePageBand).
+if (typeof updatePageBand === 'function') {
+    const _bandUpd = updatePageBand;
+    updatePageBand = function (viewType, navBtn) {
+        _bandUpd(viewType, navBtn);
+        if (viewType === 'equipment') { eqEnsureMount(); eqRender(); eqLoad(); }
+    };
+}
