@@ -2953,7 +2953,7 @@ const PAGE_BANDS = {
     attributes: { title: 'Asset Attributes', desc: 'Attributes recorded for each asset on this project.' },
     dashboard: { title: 'Dashboard', desc: 'Commissioning progress by issues, checklists, functional tests and equipment.' },
     feedback: { title: 'Feedback', desc: 'Bugs, ideas and questions about LaunchPad, tied to a Cx phase, asset and module.' },
-    powerflow: { title: 'Power Flow', desc: 'Drawing assets by source path, each marked with its commissioning level.' }
+    powerflow: { title: 'Power Flow', desc: 'Drawing assets by source path, each marked with its commissioning level. Off by default; turned on for this project in Settings.' }
 };
 
 function updatePageBand(viewType, navBtn) {
@@ -13572,5 +13572,6 @@ function filterBatchList(listId, query) {
 <script src="tamperseals-ui.js"></script>
 <script src="bridge-ui.js"></script>
 <script src="feedback-ui.js"></script>
+<script src="powerflow-ui.js"></script>
 </body>
 </html>

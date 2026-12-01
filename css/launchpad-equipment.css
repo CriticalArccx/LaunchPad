@@ -182,3 +182,50 @@
 .br-ds .br-tl-body { padding: 8px; display: flex; flex-direction: column; gap: 4px; }
 .br-ds .br-h2 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.5; }
 @media (max-width: 768px) { .br-ds .br-ms-side { max-width: none; } }
+
+/* ---------- Power Flow (ArcLab redesign, ARC-532) ----------
+ * Drawn by powerflow-ui.js; node rules copied from the canvas Power Flow
+ * artboard. */
+#powerflow-view { display: flex !important; flex-direction: column; overflow-y: auto; }
+#powerflow-view[style*="display: none"] { display: none !important; }
+#pf-ds-wrap { flex: none; }
+#powerflow-view:not(.pf-classic) #powerflow-view-container,
+#powerflow-view:not(.pf-classic) #powerflow-iframe-loading { display: none !important; }
+#powerflow-view.pf-classic #pf-ds { display: none; }
+#powerflow-view.pf-classic .pf-classic-bar { display: flex; }
+#powerflow-view.pf-classic #powerflow-view-container { flex: 1 1 auto; min-height: 640px; height: auto !important; }
+.pf-ds .pf-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid #d6d3cb; }
+.pf-ds .tab { all: unset; box-sizing: border-box; padding: 10px 16px; min-height: 44px; font: 600 14px/1.5 'Roboto', sans-serif; color: #4e4c46; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.pf-ds .tab:hover { color: #141718; }
+.pf-ds .tab.on { color: #141718; border-bottom-color: #4ebd4f; }
+.pf-ds .tab:focus-visible { outline: 2px solid #4ebd4f; outline-offset: -2px; }
+.pf-ds .pf-mono { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+.pf-ds .ctr { text-align: center; }
+.pf-ds .pf-diagram { background: #fff; border: 1px solid #d6d3cb; border-radius: 12px; padding: 24px; overflow: auto; }
+.pf-ds .pf-cols { display: flex; gap: 48px; justify-content: center; min-width: max-content; }
+.pf-ds .pf-col { display: flex; flex-direction: column; align-items: center; }
+.pf-ds .pf-col > .chip { margin-bottom: 16px; display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 9999px; background: #eaf6ea; color: #22663b; font: 600 13px/1.5 'Roboto', sans-serif; }
+.pf-ds .pf-tier { display: flex; flex-direction: column; align-items: center; }
+.pf-ds .pf-tier-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-width: 920px; }
+.pf-ds .conn { width: 2px; height: 20px; background: #b2aea4; }
+.pf-ds .pf-node { all: unset; box-sizing: border-box; width: 212px; padding: 12px; background: #fff; border: 1px solid #d6d3cb; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; font-family: 'Roboto', sans-serif; color: #141718; }
+.pf-ds .pf-node:hover { border-color: #b2aea4; }
+.pf-ds .pf-node.sel { border-color: #4ebd4f; box-shadow: 0 0 0 2px #4ebd4f; }
+.pf-ds .pf-node:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
+.pf-ds .pf-node-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.pf-ds .pf-node-meta { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.5; color: #6a675f; }
+.pf-ds .pf-node-meta > span { display: inline-flex; align-items: center; gap: 3px; }
+.pf-ds .pf-next { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; line-height: 1.5; }
+.pf-ds .pf-needs { font-size: 12px; font-weight: 600; line-height: 1.5; color: #7a5600; }
+.pf-ds .pf-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
+.pf-ds .pf-rec { cursor: default; }
+.pf-ds .pf-ph { padding: 48px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; background: #fff; border: 1px dashed #b2aea4; border-radius: 12px; }
+.pf-ds .pf-ph-t { font-size: 20px; font-weight: 600; line-height: 1.5; }
+.pf-ds .pf-ph-s { max-width: 520px; font-size: 16px; line-height: 1.5; color: #6a675f; }
+.pf-ds .banner .btn { flex: none; }
+#sched-drawer .pf-lv { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+#sched-drawer .pf-lv th, #sched-drawer .pf-lv td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e7e5df; }
+#sched-drawer .pf-lv thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6a675f; }
+#sched-drawer .pf-seals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+#sched-drawer .pf-mono { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+@media (max-width: 768px) { .pf-ds .pf-diagram { padding: 16px; } .pf-ds .pf-cols { gap: 24px; } }
