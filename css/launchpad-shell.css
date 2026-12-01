@@ -1,0 +1,339 @@
+/* LaunchPad shell: header, nav rail and page band (ArcLab redesign, PR 1).
+ * Design: "LaunchPad — ArcLab redesign" canvas, Schedule artboard (.app-header,
+ * .app-nav, .page-band). See docs/design/redesign-shell/README.md.
+ *
+ * Loaded after index.html's <style> block and before the phone layout
+ * (css/launchpad-mobile.css), so the older rules it replaces need
+ * !important in places. Only the shell is restyled here; each module gets
+ * its own redesign PR.
+ *
+ * Colours come from css/launchpad-theme.css: --lp-ds-action (Arc Green
+ * buttons, dark text), --lp-ink (green text and links). The older
+ * --lp-action stays for modules that haven't been redesigned yet. */
+
+:root {
+  --lp-header-h: 64px;
+  --lp-nav-w: 64px;
+  --lp-nav-open-w: 248px;
+}
+
+/* ---------- Header ---------- */
+.header {
+  height: var(--lp-header-h) !important;
+  min-height: var(--lp-header-h);
+  box-sizing: border-box;
+  padding: 8px 24px !important;
+  gap: 16px;
+  background: var(--neutrals-lightmode-light-mode-Surface, #ffffff) !important;
+  border-bottom: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb) !important;
+  box-shadow: none !important;
+  color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);
+  font-family: 'Roboto', sans-serif;
+}
+.header-left { flex: 0 1 auto !important; gap: 16px !important; padding-right: 0 !important; overflow: visible !important; min-width: 0; }
+.header-right { flex: 1 1 auto !important; gap: 12px; }
+
+.lp-brand {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+}
+.lp-brand:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
+.header-left img#main-header-logo,
+.lp-brand img {
+  height: 36px !important;
+  width: auto;
+  max-width: 160px;
+  object-fit: contain;
+}
+.lp-brand-name { font: 600 20px/1.5 'Roboto', sans-serif; color: inherit; white-space: nowrap; }
+
+.lp-proj { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; }
+.lp-proj[hidden] { display: none; }
+.lp-proj-key { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; white-space: nowrap; }
+.lp-hdr-sub { font: 430 14px/1.5 'Roboto', sans-serif; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The CriticalArc logo sits in the header on every module. */
+#alternate-header-img { display: block !important; height: 36px !important; margin-left: 0 !important; }
+
+.lp-icon-btn {
+  all: unset;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);
+  cursor: pointer;
+  flex: none;
+}
+.lp-icon-btn:hover { background: var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); color: var(--neutrals-lightmode-light-mode-Textprimary, #141718); }
+.lp-icon-btn:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
+#dark-mode-toggle { margin: 0 !important; font-size: 0 !important; }
+#dark-mode-toggle .lp-sun { display: none; }
+body.chrome-dark #dark-mode-toggle .lp-moon { display: none; }
+body.chrome-dark #dark-mode-toggle .lp-sun { display: inline; }
+
+.lp-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--Arc-Green-tint, #eaf6ea);
+  color: var(--lp-ink, #358537);
+  font: 600 13px/1 'Roboto', sans-serif;
+}
+.lp-avatar[hidden] { display: none; }
+
+/* Look-ahead switch: a segmented control until the Schedule redesign
+   moves it onto the Schedule page itself. */
+#schedule-header-controls {
+  padding: 4px;
+  gap: 4px !important;
+  background: var(--neutrals-lightmode-light-mode-Subtle, #e7e5df);
+  border-radius: 6px;
+}
+#schedule-header-controls .view-btn {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--neutrals-lightmode-light-mode-Textsecondary, #4e4c46);
+  font: 600 14px/1.5 'Roboto', sans-serif;
+  white-space: nowrap;
+}
+#schedule-header-controls .view-btn:hover { color: var(--neutrals-lightmode-light-mode-Textprimary, #141718); }
+#schedule-header-controls .view-btn.active {
+  background: var(--lp-ds-action, #4ebd4f);
+  color: var(--lp-ds-on-action, #141718);
+  border: 0 !important;
+}
+#schedule-header-controls .view-btn:focus-visible { outline: 2px solid var(--neutrals-lightmode-light-mode-Textprimary, #141718); outline-offset: 2px; }
+
+/* ---------- Nav rail ---------- */
+#sidebar {
+  top: var(--lp-header-h) !important;
+  height: calc(100vh - var(--lp-header-h)) !important;
+  box-sizing: border-box;
+  background: var(--neutrals-lightmode-light-mode-Surface, #ffffff) !important;
+  border-right: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb) !important;
+  box-shadow: none !important;
+  font-family: 'Roboto', sans-serif;
+}
+.lp-nav-lbl {
+  display: block;
+  padding: 0 12px 8px;
+  font: 600 11px/1.5 'Roboto', sans-serif;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+#sidebar .nav-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);
+  font: 600 14px/1.5 'Roboto', sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+#sidebar .nav-item:hover { background: var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); color: var(--neutrals-lightmode-light-mode-Textprimary, #141718); }
+#sidebar .nav-item.active {
+  background: var(--Arc-Green-tint, #eaf6ea);
+  color: var(--lp-ink, #358537);
+  box-shadow: inset 3px 0 0 var(--Arc-Green, #4ebd4f);
+}
+#sidebar .nav-item:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: -2px; }
+#sidebar .nav-icon {
+  font-size: 0 !important;
+  min-width: 20px;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: inherit !important;
+}
+#sidebar .nav-icon svg { width: 20px; height: 20px; }
+#sidebar .nav-text { margin-left: 0 !important; font: inherit; color: inherit !important; }
+#sidebar .lp-nav-foot {
+  border-top: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df);
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+@media (min-width: 769px) {
+  /* 64px icon rail that opens to 248px over the page on hover or focus,
+     without pushing the page across. */
+  #sidebar {
+    width: var(--lp-nav-w) !important;
+    padding: 16px 10px;
+    gap: 4px;
+    transition: width .16s ease, box-shadow .16s ease !important;
+  }
+  #sidebar .nav-item { width: 100%; }
+  #sidebar:hover,
+  #sidebar:focus-within {
+    width: var(--lp-nav-open-w) !important;
+    box-shadow: 6px 0 18px rgba(20, 23, 24, .22) !important;
+  }
+  #sidebar .nav-text,
+  #sidebar .lp-nav-lbl { opacity: 0; transition: opacity .12s ease; }
+  #sidebar:hover .nav-text,
+  #sidebar:focus-within .nav-text,
+  #sidebar:hover .lp-nav-lbl,
+  #sidebar:focus-within .lp-nav-lbl { opacity: 1; }
+  #sidebar:hover .nav-item { padding-left: 12px !important; justify-content: flex-start; }
+
+  #app-body,
+  #sidebar:hover ~ #app-body {
+    margin-left: var(--lp-nav-w) !important;
+    width: calc(100% - var(--lp-nav-w) - 36px) !important;
+    height: calc(100vh - var(--lp-header-h)) !important;
+  }
+  #filter-sidebar {
+    top: var(--lp-header-h) !important;
+    height: calc(100vh - var(--lp-header-h)) !important;
+  }
+}
+
+/* Tablet widths (as the design's ≤1100px rules): bigger nav targets, and
+   the project name gives way to the logos. */
+@media (min-width: 769px) and (max-width: 1100px) {
+  #sidebar .nav-item { min-height: 48px; }
+  .lp-hdr-sub { display: none; }
+  .lp-page-band { margin: 12px 20px 8px; }
+}
+
+/* ---------- Page band ---------- */
+#app-body { display: flex; flex-direction: column; }
+#app-body > [id$="-view"] { flex: 1 1 0; min-height: 0; height: auto !important; }
+.lp-page-band {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 24px 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--neutrals-lightmode-light-mode-Surface, #ffffff);
+  border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);
+  box-shadow: inset 0 -3px 0 var(--Arc-Green, #4ebd4f);
+  color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);
+  font-family: 'Roboto', sans-serif;
+}
+.lp-page-band[hidden] { display: none; }
+.lp-band-main { display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 900px; }
+.lp-mod-tile {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lp-ds-action, #4ebd4f);
+  color: var(--lp-ds-on-action, #141718);
+}
+.lp-mod-tile svg { width: 20px; height: 20px; }
+.lp-band-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lp-page-band h1 { margin: 0; font: 600 20px/1.3 'Roboto', sans-serif; }
+.lp-band-desc {
+  margin: 0;
+  font: 430 12.5px/1.4 'Roboto', sans-serif;
+  color: var(--workflow-draft-badgetext, #4e4c46);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 760px;
+}
+.lp-band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lp-band-actions:empty { display: none; }
+
+/* ---------- Help button (one style on every screen) ---------- */
+#launchpad-help-btn,
+#schedule-help-btn,
+#equipment-help-btn,
+#dashboard-help-btn {
+  width: 52px !important;
+  height: 52px !important;
+  background: var(--lp-ds-action, #4ebd4f) !important;
+  color: var(--lp-ds-on-action, #141718) !important;
+  box-shadow: 0 6px 16px rgba(20, 23, 24, .24) !important;
+  transform: none !important;
+}
+#launchpad-help-btn:hover,
+#schedule-help-btn:hover,
+#equipment-help-btn:hover,
+#dashboard-help-btn:hover { filter: brightness(.86); }
+#launchpad-help-btn:focus-visible,
+#schedule-help-btn:focus-visible,
+#equipment-help-btn:focus-visible,
+#dashboard-help-btn:focus-visible { outline: 2px solid var(--neutrals-lightmode-light-mode-Textprimary, #141718); outline-offset: 3px; }
+#launchpad-help-tooltip,
+#schedule-help-tooltip,
+#equipment-help-tooltip,
+#dashboard-help-tooltip { background: #24272a !important; font-size: 12px !important; }
+/* Help modal title bars were blue; the design uses the charcoal bar. */
+.help-modal-panel > div:not(.help-dock-resize-handle):first-of-type,
+.help-modal-panel > .help-dock-resize-handle + div {
+  background: var(--neutrals-darkmode-Surface, #1c1f21) !important;
+}
+
+/* ---------- Dark header and nav (per user; the page stays light) ---------- */
+body.chrome-dark .header {
+  background: var(--neutrals-darkmode-Surface, #1c1f21) !important;
+  border-bottom-color: var(--neutrals-darkmode-Border, #35342f) !important;
+  color: #ffffff;
+}
+body.chrome-dark .lp-hdr-sub { color: var(--Arc-Green-tint, #eaf6ea); }
+body.chrome-dark .lp-icon-btn { color: var(--Arc-Green-tint, #eaf6ea); }
+body.chrome-dark .lp-icon-btn:hover { background: #24272a; color: #ffffff; }
+body.chrome-dark .lp-avatar { background: var(--Arc-Green, #4ebd4f); color: #141718; }
+body.chrome-dark #schedule-header-controls { background: #24272a; }
+body.chrome-dark #schedule-header-controls .view-btn { color: var(--Arc-Green-tint, #eaf6ea); }
+body.chrome-dark #schedule-header-controls .view-btn:hover { color: #ffffff; }
+body.chrome-dark #schedule-header-controls .view-btn.active { color: #141718; }
+body.chrome-dark #sidebar {
+  background: var(--neutrals-darkmode-Page, #141718) !important;
+  border-right-color: var(--neutrals-darkmode-Border, #35342f) !important;
+  border-top-color: var(--neutrals-darkmode-Border, #35342f) !important;
+}
+body.chrome-dark .lp-nav-lbl { color: var(--Arc-Green-tint, #eaf6ea); }
+body.chrome-dark #sidebar .nav-item { color: var(--Arc-Green-tint, #eaf6ea); }
+body.chrome-dark #sidebar .nav-item:hover { background: #24272a; color: #ffffff; }
+body.chrome-dark #sidebar .nav-item.active { background: #24272a; color: #ffffff; }
+body.chrome-dark #sidebar .lp-nav-foot { border-top-color: var(--neutrals-darkmode-Border, #35342f); }
+body.chrome-dark .lp-page-band {
+  background: var(--neutrals-darkmode-Surface, #1c1f21);
+  border-color: var(--neutrals-darkmode-Surface, #1c1f21);
+  color: #ffffff;
+}
+body.chrome-dark .lp-band-desc { color: #c9c6bd; }

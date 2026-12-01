@@ -96,7 +96,18 @@ body {
   border-top: 3px solid transparent !important;
   white-space: nowrap;
 }
-#sidebar .nav-item.active { border-top-color: var(--Arc-Green, #4ebd4f) !important; }
+#sidebar .nav-item.active { border-top-color: var(--Arc-Green, #4ebd4f) !important; box-shadow: none !important; }
+/* Redesign shell (css/launchpad-shell.css) on phones: a bottom tab bar
+   with a green top marker, no "Modules" label, a smaller page band. */
+#sidebar .lp-nav-lbl { display: none !important; }
+#sidebar .nav-item { min-width: 76px !important; min-height: 60px !important; border-radius: 0 !important; font-size: 11px !important; line-height: 1.2 !important; }
+#sidebar .nav-text { font-size: 11px !important; }
+.lp-page-band { margin: 8px 12px 4px !important; padding: 8px 12px !important; gap: 8px !important; }
+.lp-page-band h1 { font-size: 18px !important; }
+.lp-mod-tile { width: 32px !important; height: 32px !important; }
+.lp-band-desc { white-space: normal !important; }
+.lp-proj .lp-hdr-sub { display: none; }
+.lp-brand img { height: 30px !important; }
 #sidebar .nav-icon { font-size: 20px !important; margin: 0 !important; }
 #sidebar .nav-text {
   display: block !important;
