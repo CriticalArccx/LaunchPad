@@ -1,0 +1,34 @@
+/* Feedback (ArcLab redesign, ARC-532). Drawn by feedback-ui.js; vote and
+ * filter rules copied from the canvas Feedback artboard. */
+#feedback-view.fb-host { padding: 0 !important; display: flex; flex-direction: column; }
+#feedback-view[style*="display: none"] { display: none !important; }
+#feedback-view.fb-host > :not(#fb-ds) { display: none !important; }
+.fb-ds .vote { min-height: 36px; padding: 0 12px; border-radius: 9999px; border: 1px solid #b2aea4; background: #fff; color: #141718; font: 600 13px/1.5 'Roboto', sans-serif; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.fb-ds .vote.on, #sched-drawer .vote.on { background: #eaf6ea; border-color: var(--lp-ink, #358537); color: var(--lp-ink, #358537); }
+.fb-ds .vote:focus-visible, #sched-drawer .vote:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
+#sched-drawer .vote { min-height: 32px; padding: 0 12px; border-radius: 9999px; border: 1px solid #b2aea4; background: #fff; color: #141718; font: 600 13px/1.5 'Roboto', sans-serif; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; margin-left: 8px; }
+.fb-ds .fb-card { display: flex; flex-direction: column; }
+.fb-ds .fb-vote-row { display: flex; justify-content: flex-end; align-self: stretch; width: 100%; box-sizing: border-box; padding: 0 16px 14px; }
+.fb-ds .fb-mine { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; font: 600 14px/1.5 'Roboto', sans-serif; cursor: pointer; }
+.fb-ds .fb-mine input { width: 18px; height: 18px; accent-color: #4ebd4f; }
+.fb-ds .fb-list td.num, .fb-ds .fb-list th.num { text-align: right; }
+.fb-ds .fb-tcell { max-width: 360px; }
+.fb-ds .fb-mono { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+.fb-ds > .banner { margin: 0; }
+
+#sched-drawer .lp-form { display: flex; flex-direction: column; gap: 14px; }
+#sched-drawer .lp-field { display: flex; flex-direction: column; gap: 6px; }
+#sched-drawer .lp-field[hidden] { display: none; }
+#sched-drawer .lp-field .lbl { font: 600 14px/1.5 'Roboto', sans-serif; text-transform: none; letter-spacing: 0; color: #141718; }
+#sched-drawer .lp-field textarea.input { min-height: 80px; padding: 10px 12px; resize: vertical; font: 430 15px/1.5 'Roboto', sans-serif; }
+#sched-drawer .lp-help { font-size: 12px; line-height: 1.5; color: #6a675f; }
+#sched-drawer .fb-ro { font: 430 15px/1.5 'Roboto', sans-serif; padding: 8px 12px; border-radius: 6px; background: #f3f2ee; }
+#sched-drawer .fb-err { margin: 0; padding: 10px 12px; border-radius: 6px; background: #fbe9e5; color: #a8321f; font-size: 13.5px; line-height: 1.5; }
+#sched-drawer .fb-err[hidden] { display: none; }
+#sched-drawer .fb-status-row { display: flex; gap: 8px; flex-wrap: wrap; }
+#sched-drawer .fb-status-row .input { flex: 1 1 180px; width: auto; }
+#sched-drawer .fb-status-set { display: flex; flex-direction: column; gap: 6px; }
+#sched-drawer .lp-history { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#sched-drawer .lp-history li { display: flex; gap: 10px; font-size: 13px; line-height: 1.5; }
+#sched-drawer .lp-history-when { flex: none; width: 56px; color: #6a675f; }
+#sched-drawer .fb-archive { color: #a8321f; border-color: #e3b4aa; }
