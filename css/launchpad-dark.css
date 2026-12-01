@@ -1,0 +1,107 @@
+/* Dark mode for the whole screen (product owner, 2026-12-01). Loads last.
+ * body.dark-mode is set with body.chrome-dark by setChromeDark(). The older
+ * schedule-list rules live in index.html and css/launchpad-ds.css; these
+ * cover the redesigned screens (.lp-ds and the shared side panel).
+ * Status badges keep their own fills. */
+body.dark-mode {
+  --dk-page: #141718; --dk-surface: #1c1f21; --dk-raised: #24272a; --dk-border: #35342f; --dk-border2: #4a4842;
+  --dk-text: #f3f2ee; --dk-text2: #b2aea4; --dk-tint: #1d2e1f; --dk-ink: #7fd480;
+}
+body.dark-mode #app-body,
+body.dark-mode #schedule-view, body.dark-mode #equipment-tracker-view, body.dark-mode #tamperseals-view,
+body.dark-mode #bridge-view, body.dark-mode #dashboard-view, body.dark-mode #feedback-view, body.dark-mode #powerflow-view,
+body.dark-mode #sealform-view, body.dark-mode #attributes-view, body.dark-mode #trainings-view, body.dark-mode #settings-view,
+body.dark-mode #sched-top, body.dark-mode #sched-alt { background: var(--dk-page) !important; color: var(--dk-text); }
+
+/* Text */
+body.dark-mode .lp-ds, body.dark-mode #sched-drawer, body.dark-mode .lp-ds h1, body.dark-mode .lp-ds h2, body.dark-mode .lp-ds h3,
+body.dark-mode .lp-ds td, body.dark-mode .lp-ds dd, body.dark-mode .lp-ds .rec, body.dark-mode .lp-ds .rec-title,
+body.dark-mode .lp-ds .g-row, body.dark-mode .lp-ds .cal-num, body.dark-mode .lp-ds .cal-ev, body.dark-mode .lp-ds .dir-item,
+body.dark-mode .lp-ds .pf-node, body.dark-mode .lp-ds .tab.on, body.dark-mode .lp-ds .tr-grp-head, body.dark-mode .al-stat__value,
+body.dark-mode .lp-ds .lp-dist-legend, body.dark-mode #sched-drawer h2, body.dark-mode #sched-drawer dd, body.dark-mode #sched-drawer p { color: var(--dk-text) !important; }
+body.dark-mode .lp-ds .lp-muted, body.dark-mode .lp-ds .lbl, body.dark-mode .lp-ds th, body.dark-mode .lp-ds .rec-sub,
+body.dark-mode .lp-ds .rec-meta > span > span:first-child, body.dark-mode .lp-ds .g-lab2, body.dark-mode .lp-ds .g-legend,
+body.dark-mode .al-stat__label, body.dark-mode .al-stat__source, body.dark-mode #sched-drawer dt, body.dark-mode #sched-drawer .lbl,
+body.dark-mode #sched-drawer .lp-muted, body.dark-mode .lp-ds .tab, body.dark-mode .lp-ds .kcol-empty, body.dark-mode .lp-ds .cal-more { color: var(--dk-text2) !important; }
+
+/* Surfaces */
+body.dark-mode .al-card, body.dark-mode .lp-ds .view-box, body.dark-mode .lp-ds .lp-cal, body.dark-mode .lp-ds .lp-gantt,
+body.dark-mode .lp-ds .lp-empty, body.dark-mode .lp-ds .fpanel, body.dark-mode .lp-ds .br-list, body.dark-mode .lp-ds .br-tl,
+body.dark-mode .lp-ds .pf-diagram, body.dark-mode .lp-ds .pf-node, body.dark-mode .lp-ds .dir-item, body.dark-mode .lp-ds .pf-ph,
+body.dark-mode .lp-ds .cal-day, body.dark-mode .lp-ds .lp-cal-head, body.dark-mode .lp-ds .eq-table td, body.dark-mode .lp-ds .g-row,
+body.dark-mode .lp-ds .mx-row, body.dark-mode .lp-ds .ck-row, body.dark-mode .lp-ds .ck-row .ck-frz, body.dark-mode .lp-ds .ck-row .ck-frz2,
+body.dark-mode .lp-ds .ck-tile, body.dark-mode .lp-ds .mx-subrow, body.dark-mode #sched-drawer .al-card {
+  background: var(--dk-surface) !important; border-color: var(--dk-border) !important;
+}
+body.dark-mode .lp-ds .filter-dock, body.dark-mode .lp-ds .kcol, body.dark-mode .lp-ds .seg, body.dark-mode .lp-ds .eq-table th,
+body.dark-mode .lp-ds .g-head, body.dark-mode .lp-ds .lp-cal-dow, body.dark-mode .lp-ds .cal-day.out, body.dark-mode .lp-ds .cal-ev,
+body.dark-mode .lp-ds .br-tl-head, body.dark-mode .lp-ds .mx-headrow, body.dark-mode .lp-ds .ck-subrow, body.dark-mode .lp-ds .ck-subrow .ck-frz,
+body.dark-mode .lp-ds .ck-subrow .ck-frz2, body.dark-mode .lp-ds .ck-id, body.dark-mode .lp-ds .tr-grp-head, body.dark-mode .lp-ds .lp-dist-bar,
+body.dark-mode .lp-ds .br-msi-bar, body.dark-mode #sched-drawer .lp-drawer-asset, body.dark-mode #sched-drawer .fb-ro {
+  background: var(--dk-raised) !important; border-color: var(--dk-border) !important;
+}
+body.dark-mode .lp-ds .kcol-head, body.dark-mode .lp-ds .g-row, body.dark-mode .lp-ds .eq-table td, body.dark-mode .lp-ds .tr-row,
+body.dark-mode .lp-ds .tr-grp-head, body.dark-mode .lp-ds .mx-line, body.dark-mode .lp-ds .ck-line, body.dark-mode .lp-ds .pf-tabs { border-color: var(--dk-border) !important; }
+body.dark-mode .lp-ds .g-row:hover, body.dark-mode .lp-ds .eq-table tr:hover td, body.dark-mode .lp-ds .dir-item:hover, body.dark-mode .lp-ds .cal-ev:hover { background: #2c3033 !important; }
+body.dark-mode .lp-ds .g-row.sel, body.dark-mode .lp-ds tr.sel td, body.dark-mode .lp-ds .dir-item.sel, body.dark-mode .lp-ds .cal-ev.sel,
+body.dark-mode .lp-ds .cardwrap.sel .al-card, body.dark-mode .lp-ds .mx-row.sel, body.dark-mode .lp-ds .ck-row.sel { background: var(--dk-tint) !important; }
+
+/* Controls */
+body.dark-mode .lp-ds .input, body.dark-mode .lp-ds .sel, body.dark-mode #sched-drawer .input, body.dark-mode #sched-drawer select,
+body.dark-mode #sched-drawer textarea, body.dark-mode .lp-ds select, body.dark-mode .lp-ds input[type="search"] {
+  background: var(--dk-page) !important; color: var(--dk-text) !important; border-color: var(--dk-border2) !important;
+}
+body.dark-mode .lp-ds .btn-outline, body.dark-mode #sched-drawer .btn-outline, body.dark-mode #page-band-actions .btn-outline {
+  background: var(--dk-surface) !important; color: var(--dk-text) !important; border-color: var(--dk-border2) !important;
+}
+body.dark-mode .lp-ds .btn-outline:hover, body.dark-mode #page-band-actions .btn-outline:hover { background: var(--dk-raised) !important; }
+body.dark-mode .lp-ds .btn-secondary, body.dark-mode #sched-drawer .btn-secondary { background: var(--dk-tint) !important; color: var(--dk-ink) !important; }
+body.dark-mode .lp-ds .seg-btn { color: var(--dk-text2) !important; }
+body.dark-mode .lp-ds .seg-btn.on { color: #141718 !important; }
+body.dark-mode .lp-ds .icon-btn, body.dark-mode #sched-drawer .icon-btn { color: var(--dk-text2) !important; }
+
+/* Tinted bits */
+body.dark-mode .lp-ds .banner, body.dark-mode #sched-drawer .detail-band, body.dark-mode #sched-drawer .tr-note,
+body.dark-mode .lp-ds .ref-pill, body.dark-mode .lp-ds .ready-chip, body.dark-mode .eq-classic-bar { background: var(--dk-tint) !important; color: var(--dk-ink) !important; }
+body.dark-mode .lp-ds a, body.dark-mode #sched-drawer a, body.dark-mode .lp-brand-name { color: var(--dk-ink) !important; }
+
+/* Gantt, Power Flow, Feedback, Trainings details */
+body.dark-mode .lp-ds .g-link { stroke: #6f6b62; }
+body.dark-mode .lp-ds .g-link.crit, body.dark-mode .lp-ds .g-bar.crit { stroke: #f3f2ee; }
+body.dark-mode .lp-ds .g-bar.crit { box-shadow: inset 0 0 0 2px #f3f2ee; }
+body.dark-mode .lp-ds .g-arrow.crit { border-left-color: #f3f2ee; }
+body.dark-mode .lp-ds .br-ms-dia { background: #f3f2ee; }
+body.dark-mode .lp-ds .vote, body.dark-mode #sched-drawer .vote { background: var(--dk-surface); color: var(--dk-text); border-color: var(--dk-border2); }
+body.dark-mode .lp-ds .vote.on, body.dark-mode #sched-drawer .vote.on { background: var(--dk-tint); color: var(--dk-ink); border-color: var(--dk-ink); }
+
+/* Help panel */
+body.dark-mode .hw-panel, body.dark-mode .hw-guide { background: var(--dk-surface); color: var(--dk-text); border-color: var(--dk-border); }
+body.dark-mode .hw-desc { color: var(--dk-text); }
+body.dark-mode .hw-chip { background: var(--dk-tint); color: var(--dk-ink); }
+body.dark-mode .hw-chip.soft { background: var(--dk-raised); color: var(--dk-text2); border-color: var(--dk-border); }
+body.dark-mode .hw-guide:hover { background: #2c3033; }
+body.dark-mode .hw-foot { border-color: var(--dk-border); }
+
+/* Side panel */
+body.dark-mode #sched-drawer, body.dark-mode #sched-drawer .lp-drawer-card { background: var(--dk-surface) !important; border-color: var(--dk-border) !important; color: var(--dk-text); }
+body.dark-mode #sched-drawer .lp-drawer-sec, body.dark-mode #sched-drawer .lp-drawer-fields { border-color: var(--dk-border) !important; }
+
+/* Schedule list */
+body.dark-mode .lp-dist-legend > span { color: var(--dk-text) !important; }
+body.dark-mode #schedule-view .frozen-bar, body.dark-mode #schedule-view .date-header { background: var(--dk-raised) !important; border-color: var(--dk-border) !important; }
+body.dark-mode #schedule-view .header-cell, body.dark-mode #schedule-view .header-cell span { color: var(--dk-text2) !important; }
+body.dark-mode #schedule-view #main-content-area, body.dark-mode #schedule-view .week-container, body.dark-mode #schedule-view .week-content,
+body.dark-mode #schedule-view .rows-container, body.dark-mode #schedule-view .week-header { background: var(--dk-surface) !important; border-color: var(--dk-border) !important; }
+body.dark-mode #schedule-view .week-header:hover, body.dark-mode #schedule-view .date-header:hover { background: #2c3033 !important; }
+body.dark-mode #schedule-view .week-header, body.dark-mode #schedule-view .date-header, body.dark-mode #schedule-view .week-arrow, body.dark-mode #schedule-view .date-header .arrow { color: var(--dk-ink) !important; }
+body.dark-mode #schedule-view .lp-wk-count, body.dark-mode #schedule-view .date-header .day-line-count { color: var(--dk-text2) !important; background: transparent !important; }
+body.dark-mode #schedule-view .roll-i { background: var(--dk-raised); border-color: var(--dk-border); color: var(--dk-text2); }
+body.dark-mode #schedule-view .roll-i b { color: var(--dk-text); }
+body.dark-mode #schedule-view .cell-row select, body.dark-mode #schedule-view .cell-row textarea, body.dark-mode #schedule-view .cell-row input[type="text"],
+body.dark-mode #schedule-view .cell-row select[data-col-index="7"][data-badge] { background-color: var(--dk-page) !important; color: var(--dk-text) !important; border-color: var(--dk-border2) !important; }
+body.dark-mode .search-nav-btn, body.dark-mode .lp-ds .search-nav-btn { background: var(--dk-surface) !important; color: var(--dk-text) !important; border-color: var(--dk-border2) !important; }
+
+/* Equipment tables */
+body.dark-mode .eq-ds .ck-row .ck-frz, body.dark-mode .eq-ds .ck-row .ck-frz2, body.dark-mode .eq-ds .ck-area, body.dark-mode .eq-ds .mx-tag,
+body.dark-mode .eq-ds .mx-row .mx-cell, body.dark-mode .eq-ds .ck-c.ck-frz * { color: var(--dk-text) !important; }
+body.dark-mode .eq-ds .ck-gap, body.dark-mode .eq-ds .mx-gap { border-left-color: var(--dk-border) !important; }

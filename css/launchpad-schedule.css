@@ -188,7 +188,7 @@ html body #schedule-view .week-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(100%, 1180px);
+  max-width: none;
   min-height: 44px;
   margin: 6px 8px;
   padding: 6px 12px;
@@ -731,3 +731,31 @@ html body #schedule-view .cell-row .status-cell[data-lp-ready="nomatch"]::after 
 }
 
 .lp-ba .ba-head h2 { color: #ffffff !important; }
+
+/* ======================================================================
+   Full-width list (product owner, 2026-12-01): weeks, the column header
+   and every line run the whole width of the card. The older index.html
+   rules sized weeks at 95% and padded the header for a filter rail that
+   is gone. Header cells use the same spacing as the cells below them.
+   ====================================================================== */
+html body #schedule-view .week-container,
+html body #schedule-view .week-content,
+html body #schedule-view .rows-container { width: 100% !important; max-width: none !important; box-sizing: border-box; }
+html body #schedule-view .frozen-bar { padding: 0 !important; }
+html body #schedule-view #dynamic-frozen-grid { gap: 0 !important; width: 100% !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box; }
+html body #schedule-view #dynamic-frozen-grid > .header-cell { margin: 0 8px 0 0 !important; padding: 0 8px !important; }
+html body #schedule-view #dynamic-frozen-grid > .check-spacer + .header-cell { margin-left: 8px !important; }
+html body #schedule-view .cell-row { gap: 0 !important; width: 100% !important; box-sizing: border-box; }
+
+/* Status text stays inside its badge when it wraps: the icon gets padding,
+   not a first-line indent. */
+html body #schedule-view .cell-row .status-cell[data-badge]:not([data-lp-ready]) {
+  text-indent: 0 !important;
+  padding: 3px 10px 3px 24px !important;
+  border-radius: 14px !important;
+  background-position: 8px center !important;
+  line-height: 1.25 !important;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

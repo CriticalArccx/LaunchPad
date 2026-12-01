@@ -1,7 +1,8 @@
-// Schedule readiness (ArcLab redesign, ARC-532, stage 7).
+// Schedule readiness (ArcLab redesign, ARC-532, stage 7; rule trees in the
+// Settings page).
 //
-// Each activity can list the checks that must be clear on the line's
-// asset (launchpad_schedule_config.readiness_rules, sync/readiness_rules.sql).
+// Each activity has open item rules (launchpad_schedule_config.readiness_rules,
+// sync/readiness_rules.sql), edited in Settings > Schedule > Open item rules.
 // The Status column then shows "Ready" or the open items, and the line and
 // asset panels list them. Everything is worked out in the browser from data
 // LaunchPad already has:
@@ -9,7 +10,23 @@
 //     equipment, checklists, tests, issues, linked by asset_key = equipment_id
 //   - the project's tamper seal Assets table (asset_name, status)
 // CxAlloy and the Sheet stay the systems of record; nothing is written
-// except the rules themselves.
+// except the rules themselves (settings-page.js).
+//
+// readiness_rules formats:
+//   version 2 (Settings page):
+//     { version: 2,
+//       tree: [ { id, name: "<activity>", branches: [
+//                 { id, kind: "if"|"else"|"always", field: "Asset type"|"Asset phase"|"Area", op: "is", value,
+//                   leaves: [ { id, item: "checklist"|"test"|"issue"|"seal",
+//                               ctype, level, sev, state, out: "open"|"warn" } ] } ] } ],
+//       types: ["Gate (Tag)", ...],                  checklist types for the editor
+//       status: { "Open": [...], "Closed": [...], "Cx complete": [...] } }   checklist status buckets
+//   old (line panel "Choose checks"): { "<activity>": ["chkL2", "issGating", ...] }
+//     Read as one Always branch per activity with the same checks.
+// For a line, the first IF branch whose condition matches the asset is
+// followed (an Always branch is followed straight away), else the
+// Otherwise branch. Its checks with hits are open items, or warnings when
+// the check's outcome is "Warning" (listed, but the line stays Ready).
 
 const SCHED_RULE_CATS = [
     ['chkL2', 'L2 checklists open', 'Checklists'], ['chkL3', 'L3 checklists open', 'Checklists'], ['chkL4', 'L4 checklists open', 'Checklists'],
@@ -24,65 +41,151 @@ const SCHED_CAT_SHORT = {
     issGating: ['Gating issues', 'open'], issNon: ['Non-gating issues', 'open'],
     sealBroken: ['Tamper seals', 'broken'], sealNotApplied: ['Tamper seals', 'not applied'], sealReinspect: ['Tamper seals', 're-inspection due']
 };
+// Old check keys as tree leaves (back-compat).
+const SCHED_OLD_LEAVES = {
+    chkL2: [{ item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open' }],
+    chkL3: [{ item: 'checklist', ctype: 'Any type', level: 'L3', state: 'Open' }],
+    chkL4: [{ item: 'checklist', ctype: 'Any type', level: 'L4', state: 'Open' }],
+    tstL3: [{ item: 'test', level: 'L3', state: 'Not passed' }],
+    tstL4: [{ item: 'test', level: 'L4', state: 'Not passed' }],
+    tstFail: [{ item: 'test', level: 'L3', state: 'Failed' }, { item: 'test', level: 'L4', state: 'Failed' }],
+    issGating: [{ item: 'issue', sev: 'Gating', state: 'Open' }],
+    issNon: [{ item: 'issue', sev: 'Non-gating', state: 'Open' }],
+    sealBroken: [{ item: 'seal', state: 'Broken' }],
+    sealNotApplied: [{ item: 'seal', state: 'Not applied' }],
+    sealReinspect: [{ item: 'seal', state: 'Re-inspection due' }]
+};
+// Checklist statuses by bucket (case-insensitive). A status in none of
+// them counts as Open; is_verified counts as Cx complete.
+const SCHED_STATUS_DEFAULT = {
+    'Open': ['Not started', 'In progress', 'Returned', 'Open'],
+    'Closed': ['Checklist complete', 'Finished', 'Closed'],
+    'Cx complete': ['Verified', 'Verified - Not Included in Sampling', 'Cx complete']
+};
+const SCHED_GATE_TYPE = 'Gate (Tag)';
+// Branch condition fields, read from the asset's CxAlloy equipment record.
+const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 
-const schedReady = { key: null, loading: false, loaded: false, rules: {}, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null };
+const schedReady = { key: null, loading: false, loaded: false, promise: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
 
 const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
+const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
 
 // Completion vocabularies, as dashboard.js uses them.
 const SCHED_CL_DONE = ['finished', 'checklist complete', 'verified', 'verified - not included in sampling'];
 const SCHED_ISSUE_OPEN = ['open', 'in progress', 'pending review'];
 
-async function schedReadinessLoad() {
-    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
-    if (!key || typeof _supabase === 'undefined' || schedReady.loading || schedReady.key === key) return;
-    schedReady.loading = true;
-    schedReady.key = key;
-    try {
-        const [rulesRes, dashRes, sealRes] = await Promise.all([
-            _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
-            _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
-            LP_CONFIG.tablePrefix ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
-        ]);
-        schedReady.rulesColumn = !(rulesRes.error && rulesRes.error.code === '42703');
-        schedReady.rules = (rulesRes.data && rulesRes.data.readiness_rules) || {};
-        const d = (dashRes.data && dashRes.data.data) || {};
-        schedReady.syncedAt = (dashRes.data && dashRes.data.synced_at) || null;
-        const byKey = new Map();
-        (d.equipment || []).forEach(e => {
-            const rec = { eq: e, checklists: [], tests: [], issues: [] };
-            byKey.set(String(e.equipment_id), rec);
-            [e.name, e.equipment_id, e.tag].forEach(n => { if (n) schedReady.byNorm.set(schedNorm(n), rec); });
-        });
-        const attach = (list, field, nameField) => (list || []).forEach(x => {
-            let rec = byKey.get(String(x.asset_key));
-            if (!rec && x[nameField]) rec = schedReady.byNorm.get(schedNorm(x[nameField]));
-            if (rec) rec[field].push(x);
-        });
-        attach(d.checklists, 'checklists', 'asset_name');
-        attach(d.tests, 'tests', 'asset_name');
-        attach(d.issues, 'issues', 'asset_name');
-        schedReady.seals = new Map();
-        ((sealRes && sealRes.data) || []).forEach(s => {
-            const k = schedNorm(s.asset_name);
-            if (!k) return;
-            if (!schedReady.seals.has(k)) schedReady.seals.set(k, []);
-            schedReady.seals.get(k).push(s);
-        });
-        schedReady.loaded = true;
-    } catch (e) {
-        console.warn('Readiness data could not be loaded', e);
-    } finally {
-        schedReady.loading = false;
-        if (typeof autoCleanUI === 'function') autoCleanUI();
+let _schedNid = 0;
+const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
+
+// Any stored readiness_rules value -> { version: 2, tree, types, status }.
+function schedRulesToV2(raw) {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    if (r.version === 2 && Array.isArray(r.tree)) {
+        return {
+            version: 2,
+            tree: r.tree.filter(a => a && a.name).map(a => ({
+                id: a.id || schedNid('ac'), name: String(a.name),
+                branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
+                    id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
+                    field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
+                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' ? 'warn' : 'open' }))
+                }))
+            })),
+            types: Array.isArray(r.types) ? r.types.map(String) : null,
+            status: r.status && typeof r.status === 'object' ? r.status : null
+        };
     }
+    const tree = Object.keys(r).filter(k => Array.isArray(r[k])).map(name => {
+        const leaves = [];
+        r[name].forEach(c => (SCHED_OLD_LEAVES[c] || []).forEach(l => leaves.push(Object.assign({ id: schedNid('lf') }, l, { out: 'open' }))));
+        return { id: schedNid('ac'), name, branches: [{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', leaves }] };
+    });
+    return { version: 2, tree, types: null, status: null };
 }
 
-function schedRuleFor(activity) {
-    const a = String(activity || '').trim().toLowerCase();
+// Checklist types to offer: saved list, else the gate type plus the
+// project's own checklist type names.
+function schedDefaultTypes() {
+    const own = (schedReady.clTypes || []).filter(t => !/\b(tag|gate)\b/i.test(t));
+    return [SCHED_GATE_TYPE].concat(own);
+}
+
+async function schedReadinessLoad() {
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined') return;
+    if (schedReady.loading && schedReady.promise) return schedReady.promise;
+    if (schedReady.key === key) return;
+    schedReady.loading = true;
+    schedReady.key = key;
+    schedReady.promise = (async () => {
+        try {
+            const [rulesRes, dashRes, sealRes] = await Promise.all([
+                _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
+                _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
+                LP_CONFIG.tablePrefix ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
+            ]);
+            schedReady.rulesColumn = !(rulesRes.error && rulesRes.error.code === '42703');
+            schedSetRules((rulesRes.data && rulesRes.data.readiness_rules) || {});
+            const d = (dashRes.data && dashRes.data.data) || {};
+            schedReady.syncedAt = (dashRes.data && dashRes.data.synced_at) || null;
+            schedSetData(d, (sealRes && sealRes.data) || []);
+            schedReady.loaded = true;
+        } catch (e) {
+            console.warn('Readiness data could not be loaded', e);
+        } finally {
+            schedReady.loading = false;
+            if (typeof autoCleanUI === 'function') autoCleanUI();
+        }
+    })();
+    return schedReady.promise;
+}
+
+function schedSetRules(raw) {
+    schedReady.rules = raw || {};
+    schedReady.cfg = schedRulesToV2(schedReady.rules);
+}
+
+// Index the CxAlloy data by asset, plus the lists the rule editor offers.
+function schedSetData(d, sealRows) {
+    schedReady.byNorm = new Map();
+    const byKey = new Map();
+    const fv = { 'Asset type': new Set(), 'Asset phase': new Set(), 'Area': new Set() };
+    (d.equipment || []).forEach(e => {
+        const rec = { eq: e, checklists: [], tests: [], issues: [] };
+        byKey.set(String(e.equipment_id), rec);
+        [e.name, e.equipment_id, e.tag].forEach(n => { if (n) schedReady.byNorm.set(schedNorm(n), rec); });
+        Object.keys(fv).forEach(f => { const v = schedFieldValue(f, rec); if (v) fv[f].add(v); });
+    });
+    const attach = (list, field, nameField) => (list || []).forEach(x => {
+        let rec = byKey.get(String(x.asset_key));
+        if (!rec && x[nameField]) rec = schedReady.byNorm.get(schedNorm(x[nameField]));
+        if (rec) rec[field].push(x);
+    });
+    attach(d.checklists, 'checklists', 'asset_name');
+    attach(d.tests, 'tests', 'asset_name');
+    attach(d.issues, 'issues', 'asset_name');
+    const types = new Set();
+    (d.checklists || []).forEach(c => { const t = String(c.type_name || '').trim(); if (t) types.add(t); });
+    schedReady.clTypes = [...types].sort();
+    schedReady.fieldValues = {};
+    Object.keys(fv).forEach(f => { schedReady.fieldValues[f] = [...fv[f]].sort(); });
+    schedReady.seals = new Map();
+    (sealRows || []).forEach(s => {
+        const k = schedNorm(s.asset_name);
+        if (!k) return;
+        if (!schedReady.seals.has(k)) schedReady.seals.set(k, []);
+        schedReady.seals.get(k).push(s);
+    });
+}
+
+// The activity's rule (a tree node), or null.
+function schedRuleFor(activity, cfg) {
+    const a = schedLow(activity);
     if (!a) return null;
-    const k = Object.keys(schedReady.rules || {}).find(x => x.trim().toLowerCase() === a);
-    return k ? schedReady.rules[k] : null;
+    const c = cfg || schedReady.cfg || schedRulesToV2(schedReady.rules);
+    if (!cfg && !schedReady.cfg) schedReady.cfg = c;
+    return (c.tree || []).find(x => schedLow(x.name) === a) || null;
 }
 
 const schedLevelOf = x => {
@@ -90,7 +193,118 @@ const schedLevelOf = x => {
     return m ? m[1] : null;
 };
 
-// The open items behind each check, for one asset.
+function schedFieldValue(field, rec) {
+    const eq = (rec && rec.eq) || {};
+    const k = (SCHED_FIELD_KEYS[field] || []).find(x => eq[x] != null && String(eq[x]).trim() !== '');
+    return k ? String(eq[k]).trim() : '';
+}
+
+// The branch a line follows: Always straight away, else the first IF whose
+// field matches the asset, else Otherwise; null when none applies.
+function schedPickBranch(act, rec) {
+    for (const b of (act && act.branches) || []) {
+        if (b.kind === 'always') return b;
+        if (b.kind === 'if' && b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
+    }
+    return ((act && act.branches) || []).find(b => b.kind === 'else') || null;
+}
+
+function schedClBucket(c, status) {
+    if (c.is_verified === true) return 'Cx complete';
+    const s = schedLow(c.status);
+    const st = status || SCHED_STATUS_DEFAULT;
+    for (const b of ['Cx complete', 'Closed', 'Open']) if ((st[b] || []).some(x => schedLow(x) === s)) return b;
+    return 'Open';
+}
+
+function schedTypeMatch(ctype, c) {
+    if (!ctype || ctype === 'Any type') return true;
+    const t = schedLow(c.type_name || c.checklist_type);
+    if (ctype === SCHED_GATE_TYPE) return /\b(tag|gate)\b/.test(t);
+    return t === schedLow(ctype);
+}
+
+const SCHED_SEAL_RX = { 'Broken': /broken|non-approved|non approved/i, 'Not applied': /requested|ready for reseal|pending/i, 'Re-inspection due': /re-?inspect/i };
+const schedGatingIssue = i => /high|critical|gating|urgent|^1\b/i.test(i.priority || '');
+
+// What one check finds on an asset.
+function schedLeafHits(lf, rec, assetText, status) {
+    const cl = (rec && rec.checklists) || [];
+    const ts = (rec && rec.tests) || [];
+    const is = (rec && rec.issues) || [];
+    const lv = String(lf.level || '').replace(/\D/g, '');
+    if (lf.item === 'checklist') {
+        return cl.filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c) && (() => {
+            const b = schedClBucket(c, status);
+            return lf.state === 'Not Cx complete' ? b !== 'Cx complete' : b === 'Open';
+        })());
+    }
+    if (lf.item === 'test') {
+        return ts.filter(t => (schedLevelOf(t) || '3') === lv && (lf.state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
+    }
+    if (lf.item === 'issue') {
+        return is.filter(i => SCHED_ISSUE_OPEN.includes(schedLow(i.status)) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
+    }
+    if (lf.item === 'seal') {
+        const rx = SCHED_SEAL_RX[lf.state];
+        const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
+        return rx ? seals.filter(s => rx.test(s.status || '')) : [];
+    }
+    return [];
+}
+
+// "L2 checklists: 2 open", the Status column's wording.
+function schedLeafLabel(lf, n) {
+    if (lf.item === 'checklist') {
+        const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
+        const w = lf.state === 'Not Cx complete' ? 'not Cx complete' : (lf.state === 'Not closed' ? 'not closed' : 'open');
+        return `${lf.level} ${t}checklists: ${n} ${w}`;
+    }
+    if (lf.item === 'test') return `${lf.level} tests: ${n} ${lf.state === 'Failed' ? 'failed' : 'not passed'}`;
+    if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating issues' : lf.sev === 'Non-gating' ? 'Non-gating issues' : 'Issues'}: ${n} open`;
+    if (lf.item === 'seal') return `Tamper seals: ${n} ${String(lf.state || '').toLowerCase()}`;
+    return `${lf.item}: ${n}`;
+}
+
+// One line through an activity's rule: the branch followed and each check's hits.
+function schedEvalActivity(act, rec, assetText, cfg) {
+    const status = (cfg && cfg.status) || (schedReady.cfg && schedReady.cfg.status) || SCHED_STATUS_DEFAULT;
+    const branch = schedPickBranch(act, rec);
+    const hits = branch ? branch.leaves.map(lf => {
+        const list = schedLeafHits(lf, rec, assetText, status);
+        return { leaf: lf, list, warn: lf.out === 'warn', label: schedLeafLabel(lf, list.length) };
+    }) : [];
+    return { branch, hits };
+}
+
+// Readiness for a schedule line ({activity, asset}).
+//   null              no rule for this activity (keep the typed Status)
+//   {noMatch: true}   rule set, but the asset isn't in the CxAlloy data
+//   {ready, items[], warnings[], byCat, cats[], rec, branch, hits[]}
+//     items are open items ("L2 checklists: 2 open"); warnings are checks
+//     set to "Warning" that found something (the line stays Ready).
+//     byCat maps each check (cats = check ids) to what it found.
+function schedReadinessForLine(r) {
+    if (!schedReady.loaded) return null;
+    const act = schedRuleFor(r.activity);
+    if (!act) return null;
+    const cats = [];
+    act.branches.forEach(b => b.leaves.forEach(l => cats.push(l.id)));
+    const rec = schedReady.byNorm.get(schedNorm(r.asset));
+    if (!rec && !schedReady.seals.has(schedNorm(r.asset))) return { noMatch: true, items: [], warnings: [], cats };
+    const ev = schedEvalActivity(act, rec, r.asset);
+    const byCat = {};
+    ev.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
+    const items = ev.hits.filter(h => !h.warn && h.list.length).map(h => h.label);
+    const warnings = ev.hits.filter(h => h.warn && h.list.length).map(h => h.label);
+    return { ready: items.length === 0, items, warnings, byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
+}
+
+function schedReadinessForRow(row) {
+    return schedReadinessForLine({ activity: schedCellValue(row, 3), asset: schedCellValue(row, 4) });
+}
+
+// The open items behind each old check key, for one asset (asset panel).
 function schedOpenByCat(rec, assetText) {
     const out = {};
     const cl = (rec && rec.checklists) || [];
@@ -102,36 +316,13 @@ function schedOpenByCat(rec, assetText) {
     out.tstL3 = notPassed('3'); out.tstL4 = notPassed('4');
     out.tstFail = ts.filter(t => /fail/i.test(t.status || ''));
     const issOpen = is.filter(i => SCHED_ISSUE_OPEN.includes(String(i.status || '').toLowerCase()));
-    const gating = i => /high|critical|gating|urgent|^1\b/i.test(i.priority || '');
-    out.issGating = issOpen.filter(gating);
-    out.issNon = issOpen.filter(i => !gating(i));
+    out.issGating = issOpen.filter(schedGatingIssue);
+    out.issNon = issOpen.filter(i => !schedGatingIssue(i));
     const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
-    out.sealBroken = seals.filter(s => /broken|non-approved|non approved/i.test(s.status || ''));
-    out.sealNotApplied = seals.filter(s => /requested|ready for reseal|pending/i.test(s.status || ''));
-    out.sealReinspect = seals.filter(s => /re-?inspect/i.test(s.status || ''));
+    out.sealBroken = seals.filter(s => SCHED_SEAL_RX['Broken'].test(s.status || ''));
+    out.sealNotApplied = seals.filter(s => SCHED_SEAL_RX['Not applied'].test(s.status || ''));
+    out.sealReinspect = seals.filter(s => SCHED_SEAL_RX['Re-inspection due'].test(s.status || ''));
     return out;
-}
-
-// Readiness for a schedule line ({activity, asset}).
-//   null              no rule for this activity (keep the typed Status)
-//   {noMatch: true}   rule set, but the asset isn't in the CxAlloy data
-//   {ready, items[], byCat, cats[]}
-function schedReadinessForLine(r) {
-    if (!schedReady.loaded) return null;
-    const cats = schedRuleFor(r.activity);
-    if (!cats) return null;
-    const rec = schedReady.byNorm.get(schedNorm(r.asset));
-    if (!rec && !schedReady.seals.has(schedNorm(r.asset))) return { noMatch: true, items: [], cats };
-    const byCat = schedOpenByCat(rec, r.asset);
-    const items = cats.filter(c => byCat[c] && byCat[c].length).map(c => {
-        const s = SCHED_CAT_SHORT[c] || [c, 'open'];
-        return `${s[0]}: ${byCat[c].length} ${s[1]}`;
-    });
-    return { ready: items.length === 0, items, byCat, cats, rec };
-}
-
-function schedReadinessForRow(row) {
-    return schedReadinessForLine({ activity: schedCellValue(row, 3), asset: schedCellValue(row, 4) });
 }
 
 // ---------- Status column ----------
@@ -146,8 +337,11 @@ function schedPaintReadiness() {
         const res = isRowReallyBlank(row) ? null : schedReadinessForRow(row);
         if (!res) { cell.removeAttribute('data-lp-ready'); cell.removeAttribute('data-lp-text'); return; }
         if (res.noMatch) { cell.setAttribute('data-lp-ready', 'nomatch'); cell.setAttribute('data-lp-text', 'No CxAlloy match'); return; }
+        const w = res.warnings || [];
         cell.setAttribute('data-lp-ready', res.ready ? 'ready' : 'open');
-        cell.setAttribute('data-lp-text', res.ready ? 'Ready' : res.items.map(i => '• ' + i).join('\n'));
+        cell.setAttribute('data-lp-text', res.ready
+            ? 'Ready' + (w.length ? ` · ${w.length} warning${w.length === 1 ? '' : 's'}` : '')
+            : res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
     });
     // Week headers: "n with open items".
     document.querySelectorAll('#main-content-area .week-container').forEach(wk => {
@@ -193,10 +387,20 @@ schedRefreshTop = function () {
     if (b) { b.classList.toggle('on', schedReadyOnly); b.setAttribute('aria-pressed', schedReadyOnly ? 'true' : 'false'); }
 };
 
+
 // ---------- Line panel: open items ----------
-function schedItemLabel(cat, x) {
-    if (cat.startsWith('seal')) return { ref: x.seal_number ? '#' + x.seal_number : 'Seal', title: x.asset_name || '', status: x.status || '' };
-    return { ref: x.name || x.number || x.id || '', title: [x.level, x.type, x.assigned_company].filter(Boolean).join(' · '), status: x.status || x.priority || '' };
+function schedItemLabel(item, x) {
+    if (item === 'seal') return { ref: x.seal_number ? '#' + x.seal_number : 'Seal', title: x.asset_name || '', status: x.status || '' };
+    return { ref: x.name || x.number || x.id || '', title: [x.level, x.type_name || x.type, x.assigned_company].filter(Boolean).join(' · '), status: x.status || x.priority || '' };
+}
+
+const schedIsRulesAdmin = () => window.userRole === 'admin' || window.isAdmin === true;
+
+// "IF Asset type is UPS" / "Otherwise" / "Always", for the branch a line follows.
+function schedBranchText(b) {
+    if (!b) return 'No branch matched this asset';
+    if (b.kind === 'if') return `IF ${b.field.toLowerCase()} is ${b.value}`;
+    return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
 function schedRenderDrawerOpenItems(el, row) {
@@ -204,65 +408,35 @@ function schedRenderDrawerOpenItems(el, row) {
     if (!box) return;
     const activity = schedCellValue(row, 3);
     const res = schedReadinessForRow(row);
-    const isAdmin = !!window.isAdmin;
+    const isAdmin = schedIsRulesAdmin();
     if (!schedReady.loaded) { box.hidden = true; return; }
     box.hidden = false;
+    box.style.borderColor = '';
+    box.style.background = '';
     if (!res) {
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3></div>
-          <span class="lp-oi-sub">No checks are set for ${schedEsc(activity || 'this activity')} yet, so the Status column shows the typed status.</span>
-          ${isAdmin ? `<button type="button" class="btn btn-secondary lp-oi-edit">Choose checks</button>` : ''}`;
+          <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the Status column shows the typed status.</span>
+          ${isAdmin ? `<button type="button" class="btn btn-secondary lp-oi-edit">Add rules in Settings</button>` : ''}`;
     } else {
-        const all = [];
-        if (!res.noMatch) res.cats.forEach(c => (res.byCat[c] || []).forEach(x => all.push([c, x])));
+        const open = [], warn = [];
+        if (!res.noMatch) res.hits.forEach(h => h.list.forEach(x => (h.warn ? warn : open).push([h, x])));
         box.style.borderColor = res.noMatch ? '#d6d3cb' : (res.ready ? '#74c690' : '#ee8080');
         box.style.background = res.noMatch ? '#ffffff' : (res.ready ? '#f4faf6' : '#fff7f7');
-        box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${all.length ? ' alert' : ''}">${all.length}</span></div>
-          <span class="lp-oi-sub">Checks: ${res.cats.map(c => schedEsc((SCHED_RULE_CATS.find(x => x[0] === c) || [c, c])[1])).join(', ') || 'none'}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Change</button>' : ''}</span>
+        const rowHtml = ([h, x]) => {
+            const l = schedItemLabel(h.leaf.item, x);
+            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc(h.warn ? 'Warning · ' + h.label.split(':')[0] : h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
+        };
+        box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
+          <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
           ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked.</span>` :
-            res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` :
-            all.slice(0, 8).map(([c, x]) => { const l = schedItemLabel(c, x); return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((SCHED_CAT_SHORT[c] || [c])[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`; }).join('') +
-            (all.length > 8 ? `<span class="lp-oi-sub">and ${all.length - 8} more</span>` : '')}`;
+            (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
+            open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
+            (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '')}`;
     }
     const edit = box.querySelector('.lp-oi-edit');
-    if (edit) edit.onclick = () => schedEditRule(box, activity, row);
-}
-
-// Admin: pick the checks for an activity (saved per project).
-function schedEditRule(box, activity, row) {
-    if (!schedReady.rulesColumn) {
-        box.innerHTML = `<span class="lp-oi-sub">Readiness rules need sync/readiness_rules.sql to be run in Supabase first.</span>`;
-        return;
-    }
-    const cur = schedRuleFor(activity) || [];
-    let groups = '';
-    ['Checklists', 'Tests', 'Issues', 'Tamper seals'].forEach(g => {
-        groups += `<span class="lbl">${g}</span>` + SCHED_RULE_CATS.filter(c => c[2] === g).map(c =>
-            `<label class="lp-chk"><input type="checkbox" value="${c[0]}"${cur.includes(c[0]) ? ' checked' : ''}> ${schedEsc(c[1])}</label>`).join('');
-    });
-    box.style.borderColor = '#d6d3cb';
-    box.style.background = '#ffffff';
-    box.innerHTML = `<div class="lp-oi-h"><h3>Checks for ${schedEsc(activity)}</h3></div>
-      <span class="lp-oi-sub">A line for this activity is Ready when none of these are open on its asset.</span>
-      <div class="lp-oi-cats">${groups}</div>
-      <div style="display: flex; gap: 8px;"><button type="button" class="btn btn-primary lp-oi-save">Save checks</button><button type="button" class="btn btn-outline lp-oi-cancel">Cancel</button></div>
-      <span class="lp-err" hidden></span>`;
-    box.querySelector('.lp-oi-cancel').onclick = () => schedRenderDrawerOpenItems(box.closest('#sched-drawer'), row);
-    box.querySelector('.lp-oi-save').onclick = async () => {
-        const cats = Array.from(box.querySelectorAll('input[type="checkbox"]:checked')).map(i => i.value);
-        const rules = Object.assign({}, schedReady.rules);
-        Object.keys(rules).forEach(k => { if (k.trim().toLowerCase() === activity.trim().toLowerCase()) delete rules[k]; });
-        rules[activity] = cats;
-        const { error } = await _supabase.from('launchpad_schedule_config')
-            .upsert({ project_key: LP_CONFIG.projectKey, readiness_rules: rules, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
-        if (error) {
-            const e = box.querySelector('.lp-err');
-            e.textContent = error.code === '42703' ? 'Run sync/readiness_rules.sql in Supabase first.' : 'Could not save: ' + error.message;
-            e.hidden = false;
-            return;
-        }
-        schedReady.rules = rules;
-        autoCleanUI();
-        schedOpenLine(row);
+    if (edit) edit.onclick = () => {
+        if (typeof schedCloseDrawer === 'function') schedCloseDrawer();
+        if (typeof lpOpenSettings === 'function') lpOpenSettings('sched', { activity });
     };
 }
 
@@ -279,6 +453,12 @@ function schedOpenAssetPanel(tag) {
     const sec = (title, items, map) => `<section class="lp-drawer-sec"><span class="lbl">${title} · ${items.length}</span>${items.length ? items.slice(0, 12).map(map).join('') : '<span class="lp-muted">None.</span>'}${items.length > 12 ? `<span class="lp-muted">and ${items.length - 12} more</span>` : ''}</section>`;
     const row3 = (ref, t, st) => `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(ref)}</span><span class="lp-oi-t"><span>${schedEsc(t)}</span></span><span class="lp-oi-st">${schedEsc(st)}</span></div>`;
     const byCat = rec ? schedOpenByCat(rec, tag) : null;
+    // Checklist numbers come from the Equipment Tracker rows ("CHK-1234 (Open)");
+    // the CxAlloy summary rows carry only the level and type.
+    const trk = schedTrackerChecklists(tag);
+    if (!trk && typeof eqLoad === 'function' && typeof eqUI !== 'undefined' && !eqUI.loading && eqUI.key !== (window.LP_CONFIG && LP_CONFIG.projectKey)) {
+        eqLoad().then(() => { if (schedTrackerChecklists(tag) && !el.hidden && el.dataset.assetTag === tag) schedOpenAssetPanel(tag); });
+    }
     const openCount = byCat ? Object.values(byCat).reduce((n, a) => n + a.length, 0) - (byCat.tstFail || []).length : 0;
     el.innerHTML = `
       <div class="al-card lp-drawer-card">
@@ -297,14 +477,33 @@ function schedOpenAssetPanel(tag) {
           ${SCHED_RULE_CATS.filter(c => c[0] !== 'tstFail' && byCat[c[0]].length).map(c => `<span class="lp-oi-sub">• ${schedEsc((SCHED_CAT_SHORT[c[0]] || [c[0]])[0])}: ${byCat[c[0]].length} ${(SCHED_CAT_SHORT[c[0]] || ['', 'open'])[1]}</span>`).join('') || '<span class="lp-oi-ok">Nothing open on this asset.</span>'}
         </section>` : ''}
         ${rec ? sec('Issues', rec.issues, i => row3(i.name || '', [i.priority, i.discipline].filter(Boolean).join(' · '), i.status || '')) : ''}
-        ${rec ? sec('Checklists', rec.checklists, c => row3(c.level || 'Checklist', c.name || c.type || '', c.status || '')) : ''}
+        ${trk ? sec('Checklists', trk, c => row3(c.id, c.label, c.status)) : rec ? sec('Checklists', rec.checklists, c => row3(c.name || c.level || 'Checklist', [c.level, c.type_name || c.type].filter(Boolean).join(' · '), c.status || '')) : ''}
         ${rec ? sec('Functional tests', rec.tests, t => row3(t.attempt_count ? `Attempt ${t.attempt_count}` : 'Test', t.name || '', t.status || '')) : ''}
         ${sec('Tamper seals', seals, s => row3(s.seal_number ? '#' + s.seal_number : 'Seal', s.location || '', s.status || ''))}
         ${sec('Scheduled activities', lines, r => row3(schedFmtDate(new Date(r.day_label + 'T00:00:00')), r.activity || '', SCHED_STATE_LABELS[schedStateFrom(r.result, r.status)]))}
         ${schedReady.syncedAt ? `<span class="lp-muted" style="font-size: 12px;">CxAlloy data as of ${schedEsc(new Date(schedReady.syncedAt).toLocaleString())}</span>` : ''}
       </div>`;
+    el.dataset.assetTag = tag;
     const back = el.querySelector('.lp-back');
     if (back) back.onclick = () => { const row = document.getElementById(backRowId); if (row) schedOpenLine(row); };
     el.hidden = false;
     el.scrollTop = 0;
+}
+
+// An asset's checklists from its Equipment Tracker row: columns like
+// "L2 Gate CL 1" hold "CHK-1234 (Open)". null when the row isn't loaded.
+function schedTrackerChecklists(tag) {
+    if (typeof eqUI === 'undefined' || !eqUI.rows || !eqUI.rows.length) return null;
+    const row = eqUI.rows.find(r => schedNorm(r.Asset || r['Asset Name']) === schedNorm(tag));
+    if (!row) return null;
+    const out = [];
+    Object.keys(row).forEach(col => {
+        const m = /^(L\d)\s+(.+?)\s+CL\s*\d+$/i.exec(col);
+        if (!m) return;
+        const v = String(row[col] == null ? '' : row[col]).trim();
+        if (!v || /^(n\/a|clear|-|no cl|unknown)$/i.test(v)) return;
+        const p = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(v) || /^(.+?)\s+-\s+(.+)$/.exec(v);
+        out.push({ id: p && p[1].trim() ? p[1].trim() : v, label: m[1].toUpperCase() + ' · ' + m[2], status: p ? p[2].trim() : '' });
+    });
+    return out;
 }

@@ -93,8 +93,14 @@ function eqSplit(val) {
     const s = String(val == null ? '' : val).trim();
     if (!s || s === 'N/A' || s === '-') return null;
     const m = s.match(/^(.+?)\s+-\s+(.+)$/);
-    return m ? { id: m[1].trim(), text: m[2].trim() } : { id: '', text: s };
+    if (m) return { id: m[1].trim(), text: eqStatusWord(m[2]) };
+    // "CHK-1234 (Open)": the checklist number, then its status.
+    const p = s.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+    if (p && p[1].trim()) return { id: p[1].trim(), text: p[2].trim() };
+    return { id: '', text: eqStatusWord(s) };
 }
+// A status without its wrapping parentheses.
+function eqStatusWord(v) { return String(v == null ? '' : v).trim().replace(/^\((.*)\)$/, '$1').trim(); }
 function eqGateLabel(l) { return ((eqUI.cfg.gateLabelByPhase || {})[l]) || 'Gate'; }
 function eqGates(row, l) {
     const out = [];
@@ -251,7 +257,7 @@ function eqViewHtml(list) {
     const maxI = eqUI.groups.ISS && eqUI.open.ISS ? Math.max(1, ...list.map(r => eqIssues(r.row).length)) : 0;
     const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
     const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
-    const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(c.text)}</span></span>`; };
+    const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
     const sum = (v, type) => `<span class="ck-sum ck-${eqTone(v, type)}">${eqEsc(v || '–')}</span>`;
     const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">Area</span>
       ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};"><button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>${l}</span>`).join('')}

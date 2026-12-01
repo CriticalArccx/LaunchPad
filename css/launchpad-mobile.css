@@ -50,7 +50,7 @@ body {
 #dark-mode-toggle { margin-right: 4px !important; min-height: 48px; min-width: 48px; justify-content: center; }
 #schedule-header-controls { gap: 4px !important; }
 #schedule-header-controls .view-btn { white-space: nowrap; padding: 6px 10px; font-size: 14px !important; min-height: 48px; }
-#alternate-header-img { height: 32px !important; }
+#alternate-header-img { height: 40px !important; }
 
 #app-body {
   flex: 1 1 auto;
@@ -107,7 +107,7 @@ body {
 .lp-mod-tile { width: 32px !important; height: 32px !important; }
 .lp-band-desc { white-space: normal !important; }
 .lp-proj .lp-hdr-sub { display: none; }
-.lp-brand img { height: 30px !important; }
+.lp-brand img { height: 44px !important; }
 #sidebar .nav-icon { font-size: 20px !important; margin: 0 !important; }
 #sidebar .nav-text {
   display: block !important;

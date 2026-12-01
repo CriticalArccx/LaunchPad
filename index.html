@@ -1602,9 +1602,12 @@ body.help-docked #loading-overlay {
 <link rel="stylesheet" href="css/launchpad-equipment.css">
 <link rel="stylesheet" href="css/launchpad-dashboard.css">
 <link rel="stylesheet" href="css/launchpad-feedback.css">
+<link rel="stylesheet" href="css/launchpad-settings.css">
 <link rel="stylesheet" href="css/launchpad-trainings.css">
 <!-- Phone layout (ARC-192): only applies on narrow screens. -->
 <link rel="stylesheet" href="css/launchpad-mobile.css" media="(max-width: 768px)">
+<!-- Dark mode for the whole screen; loads last so it wins. -->
+<link rel="stylesheet" href="css/launchpad-dark.css">
 </head>
 <body>
 <!-- Line icons (design system: no emoji in product UI). Use as
@@ -1651,8 +1654,8 @@ body.help-docked #loading-overlay {
 
         <img id="alternate-header-img" src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc" style="display: none; height: 50px; object-fit: contain; margin-left: 15px;">
 
-        <!-- Darkens the header and nav only; per user (redesign, PR 1). -->
-        <button type="button" id="dark-mode-toggle" class="lp-icon-btn" onclick="toggleDarkMode()" title="Dark header and menu" aria-label="Dark header and menu" aria-pressed="false"><svg class="lp-moon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9Z"/></svg><svg class="lp-sun" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 1.5v2M10 16.5v2M18.5 10h-2M3.5 10h-2M16 4l-1.4 1.4M5.4 14.6 4 16M16 16l-1.4-1.4M5.4 5.4 4 4"/></svg></button>
+        <!-- Dark mode for the whole screen; per user. -->
+        <button type="button" id="dark-mode-toggle" class="lp-icon-btn" onclick="toggleDarkMode()" title="Dark mode" aria-label="Dark mode" aria-pressed="false"><svg class="lp-moon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9Z"/></svg><svg class="lp-sun" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 1.5v2M10 16.5v2M18.5 10h-2M3.5 10h-2M16 4l-1.4 1.4M5.4 14.6 4 16M16 16l-1.4-1.4M5.4 5.4 4 4"/></svg></button>
         <span class="lp-avatar" id="header-avatar" hidden></span>
     </div>
 </div>
@@ -1720,7 +1723,7 @@ body.help-docked #loading-overlay {
         <span class="nav-text">Switch project</span>
     </button>
 
-    <button type="button" class="nav-item" id="nav-settings" style="display: none;" onclick="openSettingsForCurrentView()">
+    <button type="button" class="nav-item" id="nav-settings" style="display: none;" onclick="lpOpenSettings()">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.5"/><path d="M10 2.5v2M10 15.5v2M17.5 10h-2M4.5 10h-2M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4M15.3 15.3l-1.4-1.4M6.1 6.1 4.7 4.7"/></svg></span>
         <span class="nav-text">Settings</span>
     </button>
@@ -2915,8 +2918,17 @@ async function loadScheduleConfig() {
 // darken themselves, which the redesign doesn't do.
 const LP_CHROME_DARK_KEY = 'launchpad_chrome_dark';
 
+// Dark mode darkens the whole screen (product owner, 2026-12-01): the shell
+// (chrome-dark), the page (dark-mode) and every module element, which read
+// launchpad_dark_mode when they mount.
 function setChromeDark(isDark) {
     document.body.classList.toggle('chrome-dark', isDark);
+    document.body.classList.toggle('dark-mode', isDark);
+    try { localStorage.setItem('launchpad_dark_mode', isDark ? 'enabled' : 'disabled'); } catch (e) {}
+    document.querySelectorAll('equipment-tracker-view, bridge-view, tamperseal-view, powerflow-view').forEach(el => {
+        if (typeof el.setDarkMode === 'function') el.setDarkMode(isDark); else el.classList.toggle('dark-mode', isDark);
+    });
+    if (window.caDashboardInstance && typeof window.caDashboardInstance.setDarkMode === 'function') window.caDashboardInstance.setDarkMode(isDark);
     const btn = document.getElementById('dark-mode-toggle');
     if (btn) btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
 }
@@ -2937,7 +2949,6 @@ window.addEventListener('DOMContentLoaded', () => {
             saved = legacy === 'enabled' ? 'enabled' : 'disabled';
             localStorage.setItem(LP_CHROME_DARK_KEY, saved);
         }
-        localStorage.removeItem('launchpad_dark_mode');
     } catch (e) {}
     setChromeDark(saved === 'enabled');
     updatePageBand('schedule', document.querySelector('#sidebar .nav-item.active'));
@@ -8172,9 +8183,11 @@ async function continueStartAppAfterProject(user) {
 
         if (window.isAdmin) {
              document.getElementById('admin-share-btn').style.display = 'flex';
-             const navSettings = document.getElementById('nav-settings');
-             if (navSettings) navSettings.style.display = 'flex'; 
          }
+        // Settings is for everyone signed in: Appearance and the rules
+        // (read-only unless admin) live there (redesign).
+        const navSettings = document.getElementById('nav-settings');
+        if (navSettings) navSettings.style.display = 'flex';
         
         const scheduleDataPromise = _supabase.from(T('BackEndData')).select('*');
 
@@ -13581,6 +13594,7 @@ function filterBatchList(listId, query) {
 <script src="dashboard-ui.js"></script>
 <script src="feedback-ui.js"></script>
 <script src="powerflow-ui.js"></script>
+<script src="settings-page.js"></script>
 <script src="trainings-ui.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@
  * --lp-action stays for modules that haven't been redesigned yet. */
 
 :root {
-  --lp-header-h: 64px;
+  --lp-header-h: 80px;
   --lp-nav-w: 64px;
   --lp-nav-open-w: 248px;
 }
@@ -47,12 +47,14 @@
 .lp-brand:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
 .header-left img#main-header-logo,
 .lp-brand img {
-  height: 36px !important;
+  height: 60px !important;
   width: auto;
-  max-width: 160px;
+  max-width: 260px;
   object-fit: contain;
 }
-.lp-brand-name { font: 600 20px/1.5 'Roboto', sans-serif; color: inherit; white-space: nowrap; }
+.lp-brand-name { font: 600 22px/1.5 'Roboto', sans-serif; color: var(--lp-ink, #358537); white-space: nowrap; }
+/* The project logo already names the site, so the code and name aren't repeated (2026-12-01). */
+.lp-proj, .lp-proj[hidden] { display: none !important; }
 
 .lp-proj { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; min-width: 0; }
 .lp-proj[hidden] { display: none; }
@@ -60,7 +62,7 @@
 .lp-hdr-sub { font: 430 14px/1.5 'Roboto', sans-serif; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The CriticalArc logo sits in the header on every module. */
-#alternate-header-img { display: block !important; height: 36px !important; margin-left: 0 !important; }
+#alternate-header-img { display: block !important; height: 56px !important; max-width: 280px; object-fit: contain; margin-left: 0 !important; }
 
 .lp-icon-btn {
   all: unset;
@@ -198,16 +200,16 @@ body.chrome-dark #dark-mode-toggle .lp-sun { display: inline; }
   }
   #sidebar .nav-item { width: 100%; }
   #sidebar:hover,
-  #sidebar:focus-within {
+  #sidebar:has(:focus-visible) {
     width: var(--lp-nav-open-w) !important;
     box-shadow: 6px 0 18px rgba(20, 23, 24, .22) !important;
   }
   #sidebar .nav-text,
   #sidebar .lp-nav-lbl { opacity: 0; transition: opacity .12s ease; }
   #sidebar:hover .nav-text,
-  #sidebar:focus-within .nav-text,
+  #sidebar:has(:focus-visible) .nav-text,
   #sidebar:hover .lp-nav-lbl,
-  #sidebar:focus-within .lp-nav-lbl { opacity: 1; }
+  #sidebar:has(:focus-visible) .lp-nav-lbl { opacity: 1; }
   #sidebar:hover .nav-item { padding-left: 12px !important; justify-content: flex-start; }
 
   #app-body,
