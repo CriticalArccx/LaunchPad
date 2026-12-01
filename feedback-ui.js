@@ -307,7 +307,15 @@ async function fbSave(form) {
     fbUI.saving = true;
     if (btn) btn.disabled = true;
     try {
-        const { data, error } = await _supabase.from('launchpad_feedback').insert([row]).select('id');
+        let { data, error } = await _supabase.from('launchpad_feedback').insert([row]).select('id');
+        if (error && /cx_phase|impact_note|recommendation|asset|column/i.test(error.message)) {
+            // sync/feedback_redesign.sql not run yet: keep the new fields in the details.
+            const legacy = Object.assign({}, row);
+            ['cx_phase', 'asset', 'impact_note', 'recommendation'].forEach(k => delete legacy[k]);
+            legacy.details = [issue, row.cx_phase && 'Cx phase: ' + row.cx_phase, row.asset && 'System / asset: ' + row.asset,
+                row.impact_note && 'Impact: ' + row.impact_note, row.recommendation && 'Recommendation: ' + row.recommendation].filter(Boolean).join('\n\n');
+            ({ data, error } = await _supabase.from('launchpad_feedback').insert([legacy]).select('id'));
+        }
         if (error) {
             console.error('Feedback: save failed', error);
             return fbFormError(/row-level security/i.test(error.message) ? 'Only people on this project can send feedback here.'
