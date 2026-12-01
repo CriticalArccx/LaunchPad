@@ -92,3 +92,26 @@
   .eq-ds .kanban { flex-direction: column; min-width: 0; }
   .eq-ds .kcol { flex: 1 1 auto; max-width: none; width: 100%; }
 }
+
+/* ---------- Tamper Seals (tamperseals-ui.js) ---------- */
+#tamperseals-view { display: flex; flex-direction: column; overflow-y: auto; }
+#tamperseals-view:not(.ts-classic) #tamperseal-view-container,
+#tamperseals-view:not(.ts-classic) #tamperseal-iframe-loading { display: none !important; }
+#tamperseals-view.ts-classic #ts-ds { display: none; }
+#tamperseals-view.ts-classic .ts-classic-bar { display: flex; }
+#tamperseals-view.ts-classic #tamperseal-view-container { flex: 1 1 auto; min-height: 600px; }
+.ts-ds .ts-list { overflow: auto; }
+.ts-ds .grp-head { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; cursor: pointer; font: 600 14px/1.5 'Roboto', sans-serif; color: var(--lp-ink, #358537); border-radius: 6px; }
+.ts-ds .grp-head:hover { background: #e7e5df; }
+.ts-ds .grp-head.boxed { border: 1px solid #d6d3cb; background: #fff; padding: 6px 12px; }
+.ts-ds .wk-head { width: auto; max-width: min(100%, 1180px); margin: 6px 8px; border-radius: 8px; }
+.ts-ds .wk-group { border-bottom: 1px solid #e7e5df; }
+.ts-ds .ts-sub { border-radius: 0; border-bottom: 1px solid #e7e5df; background: #fbfaf8; padding-left: 28px; }
+.ts-ds .caret { display: inline-block; transition: transform 120ms ease; font-size: 16px; line-height: 1; }
+.ts-ds .caret.open { transform: rotate(90deg); }
+.ts-ds .lp-wk-count { font-size: 12px; font-weight: 430; color: #6a675f; }
+.ts-ds .ts-table { margin: 0; }
+.ts-ds .ts-table th { position: static; }
+.ts-ds .ts-notes { max-width: 320px; font-size: 13px; color: #4e4c46; }
+#page-band-actions .btn-primary { background: var(--lp-ds-action, #4ebd4f); color: #141718; border-color: transparent; }
+#page-band-actions .btn-primary:hover { filter: brightness(.86); color: #ffffff; }
