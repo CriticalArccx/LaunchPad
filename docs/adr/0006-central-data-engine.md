@@ -77,7 +77,7 @@ public repo (ARC-548).
   Supabase or the engine in a later change; until then a switched site still needs its
   script deployed for those actions.
 - Phases: (1) output shapes from a sample API data sheet; (2) engine for Equipment and
-  Dashboard, shadow mode on one pilot site; (3) LaunchPad reads `launchpad_site_data`
+  Dashboard, shadow mode on the pilot site, MSA3A; (3) LaunchPad reads `launchpad_site_data`
   for central sites; (4) settings in LaunchPad; (5) CxAlloy fetch in the engine;
   (6) move the remaining browser actions and retire per-site scripts.
 
