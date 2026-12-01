@@ -1602,6 +1602,7 @@ body.help-docked #loading-overlay {
 <link rel="stylesheet" href="css/launchpad-equipment.css">
 <link rel="stylesheet" href="css/launchpad-dashboard.css">
 <link rel="stylesheet" href="css/launchpad-feedback.css">
+<link rel="stylesheet" href="css/launchpad-trainings.css">
 <!-- Phone layout (ARC-192): only applies on narrow screens. -->
 <link rel="stylesheet" href="css/launchpad-mobile.css" media="(max-width: 768px)">
 </head>
@@ -3812,6 +3813,11 @@ function switchMainView(viewType, btn) {
             pfOverlay.style.display = 'flex';
         }
         ensureViewMounted('powerflow').then(() => { if (pfOverlay) pfOverlay.style.display = 'none'; });
+    } else if (viewType !== 'schedule' && document.getElementById(viewType + '-view')) {
+        // Pages added by the redesign scripts (Settings, Trainings) show
+        // their own #<view>-view; they are not the Schedule.
+        document.getElementById(viewType + '-view').style.display = 'block';
+        if (appBody) appBody.style.width = 'calc(100% - 36px)';
     } else {
         // IF VIEWING SCHEDULE: Bring back all schedule-specific elements
         if (schedControls) schedControls.style.display = 'flex';
@@ -13575,5 +13581,6 @@ function filterBatchList(listId, query) {
 <script src="dashboard-ui.js"></script>
 <script src="feedback-ui.js"></script>
 <script src="powerflow-ui.js"></script>
+<script src="trainings-ui.js"></script>
 </body>
 </html>
