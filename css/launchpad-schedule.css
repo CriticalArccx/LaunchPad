@@ -643,3 +643,51 @@ body:has(#sched-pres:not([hidden])) [id$="-help-widget"] { display: none !import
 #sched-drawer .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
 #page-band-actions .btn { min-height: 40px; padding: 0 16px; border-radius: 6px; font: 600 14px/1.5 'Roboto', sans-serif; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; border: 1px solid #b2aea4; background: #fff; color: #141718; }
 #page-band-actions .btn:hover { background: #f3f2ee; }
+
+/* ======================================================================
+   Stage 7: readiness. The Status cell's HTML is saved to the database,
+   so "Ready" / open items are drawn from attributes on the cell
+   (data-lp-ready, data-lp-text) and the typed text underneath is hidden.
+   ====================================================================== */
+html body #schedule-view .cell-row .status-cell[data-lp-ready] {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  text-indent: 0 !important;
+  font-size: 0 !important;
+  color: transparent !important;
+  text-decoration: none !important;
+  display: flex !important;
+  align-items: center;
+  min-height: 36px;
+}
+html body #schedule-view .cell-row .status-cell[data-lp-ready] > * { display: none !important; }
+html body #schedule-view .cell-row .status-cell[data-lp-ready]::after {
+  content: attr(data-lp-text);
+  white-space: pre-line;
+  font: 430 12px/1.45 'Roboto', sans-serif;
+  color: #141718;
+}
+html body #schedule-view .cell-row .status-cell[data-lp-ready="ready"]::after {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 0 8px; border-radius: 9999px;
+  background: #e2f3e8; color: #22663b; font-weight: 600;
+}
+html body #schedule-view .cell-row .status-cell[data-lp-ready="open"]::after { color: #a32a2a; }
+html body #schedule-view .cell-row .status-cell[data-lp-ready="nomatch"]::after { color: #6a675f; font-style: italic; }
+.lp-open-chip[hidden] { display: none !important; }
+
+/* Line panel: open items for this activity; asset panel lists. */
+#sched-drawer .lp-oi-h { display: flex; align-items: center; gap: 8px; }
+#sched-drawer .lp-oi-h h3 { margin: 0; flex-grow: 1; font: 600 15px/1.5 'Roboto', sans-serif; }
+#sched-drawer .lp-oi-sub { font-size: 12px; line-height: 1.5; color: #4e4c46; }
+#sched-drawer .lp-oi-ok { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.5; color: #22663b; }
+#sched-drawer .lp-oi-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(20, 23, 24, .08); }
+#sched-drawer .lp-oi-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.4; }
+#sched-drawer .lp-oi-t > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sched-drawer .lp-oi-st { flex: none; font-size: 12px; font-weight: 600; color: #4a5058; background: #e6e9ec; border-radius: 9999px; padding: 2px 8px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sched-drawer .lp-oi-cats { display: flex; flex-direction: column; gap: 2px; }
+#sched-drawer .lp-oi-cats .lbl { margin-top: 8px; }
+#sched-drawer .cnt-chip { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 4px; background: #f3f2ee; color: #4e4c46; font: 600 12px/1 ui-monospace, 'Roboto Mono', Menlo, monospace; }
+#sched-drawer .cnt-chip.alert { background: #fce4e4; color: #a32a2a; }
+#sched-drawer .ref-pill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 4px; background: #eaf6ea; color: var(--lp-ink, #358537); font: 600 12px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; white-space: nowrap; }
+#sched-drawer .fb-link { all: unset; cursor: pointer; font: 600 12px/1 'Roboto', sans-serif; color: #358537; text-decoration: underline; }

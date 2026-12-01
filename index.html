@@ -2153,7 +2153,7 @@ body.help-docked #loading-overlay {
                         <label class="fl"><span class="lbl">Status</span>
                             <select id="sched-status-filter" class="input" style="width: auto; min-width: 180px;" onchange="schedSetStatusFilter(this.value)"></select>
                         </label>
-                        <button type="button" class="btn btn-outline toggle" id="ready-activities-btn" aria-pressed="false" onclick="toggleReadyActivities()">Ready activities</button>
+                        <button type="button" class="btn btn-outline toggle" id="ready-activities-btn" aria-pressed="false" onclick="schedToggleReady()" title="Only lines whose checks are all clear">Ready activities</button>
                         <button type="button" class="btn btn-outline toggle" id="sched-deleted-btn" aria-pressed="false" onclick="openDeletedLines()">Deleted lines <span id="sched-deleted-n"></span></button>
                     </div>
                     <div class="fb-row" role="group" aria-label="More filters">
@@ -13566,5 +13566,6 @@ function filterBatchList(listId, query) {
 <script src="schedule-views.js"></script>
 <script src="schedule-present.js"></script>
 <script src="schedule-forms.js"></script>
+<script src="schedule-readiness.js"></script>
 </body>
 </html>
