@@ -215,3 +215,29 @@ if (typeof updatePageBand === 'function') {
     updatePageBand = function (viewType, navBtn) { _updatePageBand(viewType, navBtn); schedBandActions(viewType); };
 }
 window.addEventListener('load', () => schedBandActions(window.__currentView || 'schedule'));
+
+// ---------- Batch add (canvas ba-modal) ----------
+// The existing steps run unchanged; this keeps the step text in the header
+// and the "n selected" count above each list current.
+function schedBatchStepText(n) {
+    const t = document.getElementById('batch-step-text');
+    if (t) t.textContent = n === 2 ? 'Step 2 of 2 · check the lines' : 'Step 1 of 2 · choose activities and assets';
+}
+function schedBatchCounts() {
+    document.querySelectorAll('#batch-add-modal [data-cnt-for]').forEach(el => {
+        const n = document.querySelectorAll(`#${el.dataset.cntFor} input[type="checkbox"]:checked`).length;
+        el.textContent = n ? `${n} selected` : '';
+    });
+}
+window.addEventListener('load', () => {
+    const wrap = (name, after) => {
+        if (typeof window[name] !== 'function') return;
+        const base = window[name];
+        window[name] = function () { const r = base.apply(this, arguments); after(); return r; };
+    };
+    wrap('openBatchAddModal', () => { schedBatchStepText(1); setTimeout(schedBatchCounts, 0); });
+    wrap('generateBatchPreview', () => { const s2 = document.getElementById('batchStep2'); schedBatchStepText(s2 && s2.style.display !== 'none' ? 2 : 1); });
+    wrap('backToBatchStep1', () => schedBatchStepText(1));
+    const modal = document.getElementById('batch-add-modal');
+    if (modal) modal.addEventListener('change', schedBatchCounts);
+});
