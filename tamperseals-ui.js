@@ -234,3 +234,14 @@ if (typeof updatePageBand === 'function') {
         if (viewType === 'tamperseals') { tsEnsureMount(); tsRender(); tsLoad(); }
     };
 }
+
+// Seal Form page band: the QR code people scan to reach the form.
+if (typeof schedBandActions === 'function') {
+    const _sfBand = schedBandActions;
+    schedBandActions = function (viewType) {
+        _sfBand(viewType);
+        if (viewType !== 'sealform') return;
+        const box = document.getElementById('page-band-actions');
+        if (box) box.innerHTML = '<button type="button" class="btn btn-outline" onclick="openSealFormQrModal()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><rect x="9.5" y="2" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9.5" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><path d="M9.5 9.5h2v2M14 9.5v4.5H9.5v-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>QR code</button>';
+    };
+}
