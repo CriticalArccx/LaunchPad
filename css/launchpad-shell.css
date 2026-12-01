@@ -337,3 +337,10 @@ body.chrome-dark .lp-page-band {
   color: #ffffff;
 }
 body.chrome-dark .lp-band-desc { color: #c9c6bd; }
+
+/* The Schedule's right-hand filter sidebar is gone (its filters moved into
+   the Schedule's filter panel), so the page uses the full width. */
+@media (min-width: 769px) {
+  #app-body,
+  #sidebar:hover ~ #app-body { width: calc(100% - var(--lp-nav-w)) !important; }
+}

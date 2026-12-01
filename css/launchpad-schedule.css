@@ -1,0 +1,144 @@
+/* Schedule screen (ArcLab redesign): toolbar, filter panel, stat cards,
+ * status bar. Rules copied from the design canvas Schedule artboard
+ * (version 1796083323-0d31) and scoped to .lp-ds so the shared class names
+ * (.btn, .input, .seg, .chip) cannot clash with older screens.
+ * Arc Green fills use --lp-ds-action (see css/launchpad-theme.css). */
+
+.lp-ds .btn{min-height:40px;padding:0 16px;border-radius:6px;font:600 14px/1.5 'Roboto',sans-serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;text-decoration:none;white-space:nowrap}
+.lp-ds .btn-primary{background:var(--lp-ds-action,#4ebd4f);color:#141718}
+.lp-ds .btn-primary:disabled{opacity:.45;cursor:not-allowed}
+.lp-ds .btn-primary:hover{filter:brightness(.86);color:#fff}
+.lp-ds .btn-secondary{background:#eaf6ea;color:var(--lp-ink,#358537)}
+.lp-ds .btn-secondary:hover{background:#d5ecd5;color:var(--lp-ink,#358537)}
+.lp-ds .btn-outline{background:#fff;border-color:#b2aea4;color:#141718}
+.lp-ds .btn-outline:hover{background:#f3f2ee}
+.lp-ds .icon-btn{width:40px;height:40px;border-radius:6px;border:1px solid transparent;background:transparent;color:#6a675f;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.lp-ds .icon-btn:hover{background:#e7e5df;color:#141718}
+.lp-ds .seg{display:inline-flex;padding:4px;gap:4px;background:#e7e5df;border-radius:6px;flex-wrap:wrap}
+.lp-ds .seg-btn{min-height:36px;padding:0 12px;border:0;border-radius:4px;background:transparent;color:#4e4c46;font:600 14px/1.5 'Roboto',sans-serif;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.lp-ds .seg-btn:hover{color:#141718}
+.lp-ds .seg-btn.on{background:#fff;color:#141718;box-shadow:0 1px 2px rgba(20,23,24,.14)}
+.lp-ds .input{min-height:40px;border:1px solid #b2aea4;border-radius:6px;padding:0 12px;font:430 14px/1.5 'Roboto',sans-serif;background:#fff;color:#141718;width:100%}
+.lp-ds .tone-draft{background:var(--workflow-draft-chart,#e6e9ec)}
+.lp-ds .tone-notStarted{background:var(--workflow-notstarted-chart,#c3c9d0)}
+.lp-ds .tone-inProgress{background:var(--workflow-inprogress-chart,#f2c94c)}
+.lp-ds .tone-partial{background:var(--workflow-partial-chart,#7fa9e8)}
+.lp-ds .tone-success{background:var(--workflow-success-chart,#74c690)}
+.lp-ds .tone-failure{background:var(--workflow-failure-chart,#ee8080)}
+.lp-ds .tone-closed{background:var(--workflow-closed-chart,#a8afb8)}
+.lp-ds .tone-removed{background:var(--workflow-draft-chart,#e6e9ec)}
+.lp-ds .dot{width:8px;height:8px;border-radius:9999px;flex:none;display:inline-block}
+.lp-ds .chip{display:inline-flex;align-items:center;min-height:24px;padding:0 10px;border-radius:9999px;background:#eaf6ea;color:var(--lp-ink,#358537);font:600 12px/1.5 'Roboto',sans-serif}
+.lp-ds .toggle.on{background:#eaf6ea;border-color:var(--lp-ink,#358537);color:var(--lp-ink,#358537)}
+.lp-ds .open-flag{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;min-height:22px;padding:0 8px;border-radius:4px;background:#fce4e4;color:#a32a2a;font:600 12px/1.5 'Roboto',sans-serif}
+.lp-ds .open-mini{margin-left:auto;flex:none;min-width:18px;height:18px;padding:0 5px;border-radius:9999px;background:#fce4e4;color:#a32a2a;font:600 11px/18px 'Roboto',sans-serif;text-align:center}
+.lp-ds .open-list{margin:0;padding:0 0 0 2px;list-style:none;display:flex;flex-direction:column;gap:2px}
+.lp-ds .open-list li{position:relative;padding-left:14px;font:430 12px/1.45 'Roboto',sans-serif;color:#141718}
+.lp-ds .open-list li::before{content:'';position:absolute;left:2px;top:6px;width:6px;height:6px;border-radius:9999px;background:#d64545}
+.lp-ds .ready-chip{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;min-height:20px;padding:0 8px;border-radius:9999px;background:#e2f3e8;color:#22663b;font:600 12px/1.5 'Roboto',sans-serif}
+.lp-ds .input-touch{min-height:48px;font-size:16px}
+.lp-ds .filter-dock{position:sticky;top:-16px;z-index:22;display:flex;flex-direction:column;gap:10px;margin:0 -24px;padding:10px 24px;background:#f3f2ee;border-bottom:1px solid #e7e5df;box-shadow:0 6px 10px -8px rgba(20,23,24,.25)}
+.lp-ds .filter-dock .dd-pop,.lp-ds .filter-dock select{position:relative}
+.lp-ds .filter-dock:not(:has(input,.lp-ds select,.lp-ds button)){display:none}
+.lp-ds .fbtn{gap:6px}
+.lp-ds .fbtn.on,.lp-ds .fbtn[aria-expanded="true"]{border-color:#4ebd4f;background:#eaf6ea;color:#22663b}
+.lp-ds .fbadge{min-width:20px;height:20px;border-radius:9999px;background:#4ebd4f;color:#141718;font:700 11.5px/20px Roboto,sans-serif;text-align:center;padding:0 6px}
+.lp-ds .fclear{all:unset;cursor:pointer;font:600 13px/1 Roboto,sans-serif;color:#a32a2a;padding:6px 4px}
+.lp-ds .fpanel{display:flex;flex-direction:column;gap:12px;padding:14px 16px;background:#ffffff;border:1px solid #d6d3cb;border-radius:12px;box-shadow:0 10px 24px rgba(20,23,24,.10)}
+.lp-ds .fpanel-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.lp-ds .fl{display:flex;flex-direction:column;gap:4px}
+.lp-ds .fpanel-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e7e5df;padding-top:10px}
+.lp-ds .cap-s{font-size:12px;color:#6a675f}
+.lp-ds .stats-grid .al-card{padding:8px 14px;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:12px;align-items:center}
+.lp-ds .stats-grid .al-stat__label{grid-column:1/-1;font-size:10.5px}
+.lp-ds .stats-grid .al-stat__value{margin-top:0;font-size:22px;line-height:1.25}
+.lp-ds .stats-grid .al-stat__unit{font-size:16px}
+.lp-ds .stats-grid .al-stat__source{margin-top:0;font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lp-ds .seg-btn.on{background:var(--lp-ds-action,#4ebd4f);color:#141718;box-shadow:none}
+.lp-ds .dd-back{position:fixed;inset:0;z-index:50;background:transparent;border:0;padding:0;cursor:default}
+.lp-ds .add-ask{position:absolute;top:calc(100% + 6px);left:0;z-index:51;width:300px;background:#fff;border:1px solid #d6d3cb;border-radius:10px;box-shadow:0 12px 28px rgba(20,23,24,.18);padding:8px;display:flex;flex-direction:column;gap:4px}
+.lp-ds .add-q{font-size:12px;font-weight:600;color:#6a675f;padding:4px 8px 6px}
+.lp-ds .add-opt{display:flex;align-items:center;gap:10px;text-align:left;padding:10px;border:0;border-radius:8px;background:transparent;font:inherit;color:#141718;cursor:pointer}
+.lp-ds .add-opt:hover{background:#f3f2ee}
+.lp-ds .add-ic{width:32px;height:32px;flex:none;border-radius:9999px;background:#eaf6ea;color:var(--lp-ink,#358537);display:inline-flex;align-items:center;justify-content:center}
+.lp-ds .add-t{display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:600}
+.lp-ds .add-t small{font-size:12px;font-weight:400;color:#6a675f}
+.lp-ds .fb-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lp-ds .fb-c{font-size:11.5px;font-weight:600;color:#6a675f;margin-left:2px}
+.lp-ds .fb-pop-wrap{position:relative;display:inline-flex}
+.lp-ds .fb-ms{gap:6px}
+.lp-ds .fb-ms.has{border-color:#4ebd4f;background:#eaf6ea;color:#22663b}
+.lp-ds .fb-n{min-width:18px;height:18px;border-radius:9999px;background:#4ebd4f;color:#141718;font:700 11px/18px Roboto,sans-serif;text-align:center;padding:0 5px}
+.lp-ds .fb-pop{position:absolute;top:calc(100% + 6px);left:0;z-index:51;width:280px;max-height:360px;display:flex;flex-direction:column;background:#fff;border:1px solid #d6d3cb;border-radius:10px;box-shadow:0 12px 28px rgba(20,23,24,.18);padding:6px;overflow:hidden}
+.lp-ds .fb-pop>.fr-opt{flex:none}
+.lp-ds .fb-pop{overflow-y:auto}
+.lp-ds .fb-popfoot{position:sticky;bottom:-6px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 6px;margin:4px -6px -6px;border-top:1px solid #e7e5df;background:#fff}
+.lp-ds .fb-link{all:unset;cursor:pointer;font:600 13px/1 Roboto,sans-serif;color:#358537;padding:6px 4px}
+.lp-ds .fb-reset{color:#a32a2a}
+.lp-ds .fb-find{display:inline-grid;grid-template-columns:200px auto auto auto;gap:4px;align-items:center}
+.lp-ds .fb-find .input{height:36px;font-size:13px}
+.lp-ds .fr-fc{font:600 11.5px/1 Roboto,sans-serif;color:#6a675f;min-width:30px;text-align:center}
+.lp-ds .fr-nav{all:unset;cursor:pointer;width:28px;height:34px;border-radius:6px;border:1px solid #d6d3cb;text-align:center;font-size:11px;line-height:34px;color:#4e4c46;background:#fff}
+.lp-ds .fr-nav:hover{background:#f3f2ee}
+.lp-ds .fr-opt{all:unset;cursor:pointer;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;font:430 13px/1.3 Roboto,sans-serif;color:#141718}
+.lp-ds .fr-opt:hover{background:#f3f2ee}.lp-ds .fr-opt.on{background:#eaf6ea}
+.lp-ds .fr-box{width:16px;height:16px;flex:none;border:1.5px solid #8a867c;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#141718;line-height:1}
+.lp-ds .fr-opt.on .fr-box{background:#4ebd4f;border-color:#358537}
+.lp-ds .fr-l{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp-ds .fr-n{font-size:11.5px;color:#6a675f}
+.lp-ds .fr-note{font-size:12px;color:#22663b;background:#e2f3e8;border-radius:6px;padding:6px 9px}
+.lp-ds .cnt-chip{display:inline-flex;align-items:center;min-height:22px;padding:0 8px;border-radius:4px;background:#f3f2ee;color:#4e4c46;font-family:ui-monospace,'Roboto Mono',Menlo,monospace;font-size:12px;font-weight:600}
+.lp-ds .cnt-chip.alert{background:#fce4e4;color:#a32a2a}
+.lp-ds .lbl{font:600 11px/1.5 'Roboto',sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#6a675f}
+
+@media (max-width: 1100px) {
+  .lp-ds .filter-dock{margin:0 -20px !important;padding:10px 20px !important;top:-20px !important}
+  .lp-ds .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  .lp-ds .btn,.lp-ds .seg-btn,.lp-ds .icon-btn{min-height:44px}
+  .lp-ds .icon-btn{min-width:44px}
+}
+
+@media (max-width: 768px) {
+  .lp-ds .filter-dock{margin:0 -16px !important;padding:8px 16px !important;top:-16px !important}
+  .lp-ds .stats-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important;gap:10px !important}
+  .lp-ds .seg{max-width:100%;overflow-x:auto;flex-wrap:nowrap !important}
+  .lp-ds .seg-btn{white-space:nowrap}
+}
+
+/* ---------- Fitting the canvas layout into LaunchPad's Schedule view ---------- */
+.lp-ds :focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
+.lp-ds .lbl { display: inline-block; }
+/* The stat cards, status bar and filter dock sit above the Schedule list,
+   inside #schedule-view (which scrolls), with the canvas's 24px sides. */
+.lp-sched-top { display: flex; flex-direction: column; gap: 14px; padding: 8px 24px 0; font-family: 'Roboto', sans-serif; color: #141718; }
+.lp-ds .stats-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.lp-ds .lp-dist { display: flex; flex-direction: column; gap: 8px; }
+.lp-ds .lp-dist-bar { display: flex; height: 10px; border-radius: 9999px; overflow: hidden; gap: 2px; background: #ffffff; }
+.lp-ds .lp-dist-bar > span { display: block; height: 100%; }
+.lp-ds .lp-dist-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.lp-ds .lp-dist-legend > span { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 1.5; color: #141718; }
+.lp-ds .lp-dist-legend strong { font-weight: 600; }
+.lp-ds .filter-dock { top: 0; }
+.lp-ds .lp-tb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.lp-ds .lp-la { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lp-ds .lp-muted { font-size: 12px; line-height: 1.5; color: #6a675f; }
+.lp-ds .lp-saved { font-size: 12px; font-weight: 600; line-height: 1.5; color: #22663b; }
+.lp-ds .lp-count { margin-left: auto; }
+.lp-ds .lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lp-ds .btn svg { flex: none; }
+.lp-ds .fpanel[hidden], .lp-ds .add-ask[hidden], .lp-ds .fb-pop[hidden], .lp-ds .dd-back[hidden] { display: none; }
+.lp-ds .lp-empty { padding: 48px; text-align: center; background: #ffffff; border: 1px solid #d6d3cb; border-radius: 12px; font-size: 16px; line-height: 1.5; color: #6a675f; }
+@media (max-width: 1100px) { .lp-sched-top { padding: 8px 20px 0; } }
+@media (max-width: 768px) { .lp-sched-top { padding: 8px 16px 0; } .lp-ds .fb-find { grid-template-columns: 1fr auto auto auto; width: 100%; } }
+
+/* The filter dock is a direct child of #schedule-view (the scroller) so it
+   stays pinned; the list's column header sticks just under it (its top is
+   set from the dock's height in schedule-ui.js). */
+#sched-dock.filter-dock { position: sticky; top: 0; z-index: 1100; margin: 14px 0 0; padding: 10px 24px; }
+#sched-top-rest { padding-top: 0; gap: 10px; }
+#sched-top-rest:not(:has(> :not([hidden]):not([style*="display: none"]))) { display: none; }
+@media (max-width: 1100px) { #sched-dock.filter-dock { padding: 10px 20px; } }
+@media (max-width: 768px) { #sched-dock.filter-dock { padding: 8px 16px; } }
+
+/* The canvas resets some buttons with all:unset, which would undo [hidden]. */
+.lp-ds [hidden] { display: none !important; }

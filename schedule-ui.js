@@ -1,0 +1,351 @@
+// Schedule screen (ArcLab redesign, ARC-532): stat cards, status bar, the
+// sticky filter dock (views, find, filters, look-ahead, add line) and the
+// filter panel. Markup is in index.html (#sched-top); styles are in
+// css/launchpad-schedule.css.
+//
+// This file only drives the new controls. Filtering itself still runs
+// through index.html's refreshRowVisibility()/autoCleanUI(), and the
+// controls call the same functions the old toolbar and filter sidebar did
+// (togglePlaceFilter, toggleMyActivitiesFilter, openDeletedLines, …).
+// Loaded after index.html's main script, so its top-level `let`s
+// (selectedPlaces, currentView, __lastScheduleData, …) are in scope.
+
+// ---------- Line status ----------
+// The canvas gives each Schedule line one of seven states. LaunchPad has no
+// stored line status, so it comes from the Result (what happened) and, before
+// there is a Result, from an "in progress" Status. Status text otherwise
+// describes readiness (Ready, Open issues…), which isn't the line's progress.
+const SCHED_STATE_LABELS = {
+    notStarted: 'Scheduled',
+    inProgress: 'In progress',
+    success: 'Complete',
+    partial: 'Partial',
+    failure: 'Failed',
+    closed: 'Cancelled',
+    removed: 'Deleted'
+};
+const SCHED_STATE_ORDER = ['notStarted', 'inProgress', 'success', 'partial', 'failure', 'closed'];
+
+function schedStateFrom(resultText, statusText) {
+    const r = String(resultText || '').trim().toLowerCase();
+    if (r) {
+        if (/^(pass|passed|complete|completed|done)\b/.test(r)) return 'success';
+        if (/^partial/.test(r)) return 'partial';
+        if (/^(fail|failed|reschedule)/.test(r)) return 'failure';
+        if (/^(cancel|n\/a|na)\b/.test(r)) return 'closed';
+        if (/incomplete/.test(r)) return 'partial';
+    }
+    const s = String(statusText || '').trim().toLowerCase();
+    if (/in[\s-]?progress|started/.test(s)) return 'inProgress';
+    return 'notStarted';
+}
+
+function schedRowState(row) {
+    const res = row.querySelector('[data-col-index="7"]');
+    const st = row.querySelector('[data-col-index="5"]');
+    const resultText = res ? (res.value || res.getAttribute('data-selected') || res.textContent || '') : '';
+    const statusText = st ? (st.value || st.textContent || '') : '';
+    return schedStateFrom(resultText, statusText);
+}
+
+// ---------- Look-ahead window ----------
+function schedDayKey(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function schedWindow() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const view = (typeof currentView !== 'undefined' && currentView) || 'view2';
+    if (view === 'view2' || view === 'view3') {
+        const end = new Date(today);
+        end.setDate(today.getDate() + (view === 'view2' ? 6 : 20));
+        return { start: today, end, overall: false };
+    }
+    let start = null, end = null;
+    try {
+        start = new Date(START_DATE + 'T00:00:00');
+        end = new Date(start);
+        end.setDate(start.getDate() + (WEEKS_TO_SHOW * 7) - 1);
+    } catch (e) { /* no project dates yet */ }
+    return { start, end, overall: true };
+}
+
+function schedFmtDate(d) {
+    return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+}
+
+function schedIsRealLine(r) {
+    return !!(String(r.activity || '').trim() || String(r.asset || '').trim());
+}
+
+function schedWindowLines() {
+    const data = (typeof __lastScheduleData !== 'undefined' && Array.isArray(__lastScheduleData)) ? __lastScheduleData : [];
+    const w = schedWindow();
+    const from = w.start ? schedDayKey(w.start) : '';
+    const to = w.end ? schedDayKey(w.end) : '9999';
+    return data.filter(r => schedIsRealLine(r) && (!r.line_status || r.line_status === 'live') &&
+        (!from || (String(r.day_label || '') >= from && String(r.day_label || '') <= to)));
+}
+
+// ---------- Filters added by the redesign ----------
+let schedStatusFilter = '';
+
+function schedExtraRowFilter(row) {
+    if (!schedStatusFilter) return true;
+    return schedRowState(row) === schedStatusFilter;
+}
+
+function schedSetStatusFilter(value) {
+    schedStatusFilter = value || '';
+    autoCleanUI();
+}
+
+function schedActiveFilterCount() {
+    let n = 0;
+    if (schedStatusFilter) n++;
+    if (typeof isMyActivitiesActive !== 'undefined' && isMyActivitiesActive) n++;
+    if (typeof isCriticalPathFilterActive !== 'undefined' && isCriticalPathFilterActive) n++;
+    n += (selectedPlaces.length ? 1 : 0) + (selectedActivities.length ? 1 : 0) + (selectedResults.length ? 1 : 0);
+    return n;
+}
+
+function schedResetFilters() {
+    schedStatusFilter = '';
+    const sel = document.getElementById('sched-status-filter');
+    if (sel) sel.value = '';
+    if (typeof resetAllFilters === 'function') resetAllFilters();
+    autoCleanUI();
+}
+
+function schedToggleFilters(force) {
+    const panel = document.getElementById('sched-filter-panel');
+    const btn = document.getElementById('sched-filter-btn');
+    if (!panel || !btn) return;
+    const open = typeof force === 'boolean' ? force : panel.hidden;
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open) schedPopClose();
+    schedRefreshTop();
+}
+
+// ---------- Places / Activities / Results pop-overs ----------
+const SCHED_POPS = {
+    places: { list: () => selectedPlaces, opts: () => (window.filterOptionsData || {}).places || [], toggle: v => togglePlaceFilter(v), field: 'place' },
+    acts: { list: () => selectedActivities, opts: () => (window.filterOptionsData || {}).activities || [], toggle: v => toggleActivityFilter(v), field: 'activity' },
+    results: { list: () => selectedResults, opts: () => (window.filterOptionsData || {}).results || [], toggle: v => toggleResultFilter(v), field: 'result' }
+};
+let schedOpenPop = null;
+
+function schedPopToggle(key) {
+    const opening = schedOpenPop !== key;
+    schedPopClose();
+    if (opening) {
+        schedOpenPop = key;
+        document.getElementById(`sched-pop-${key}`).hidden = false;
+        document.getElementById(`sched-pop-${key}-back`).hidden = false;
+        document.getElementById(`sched-ms-${key}`).setAttribute('aria-expanded', 'true');
+        schedRenderPop(key);
+    }
+}
+
+function schedPopClose() {
+    Object.keys(SCHED_POPS).forEach(k => {
+        const pop = document.getElementById(`sched-pop-${k}`);
+        if (pop) pop.hidden = true;
+        const back = document.getElementById(`sched-pop-${k}-back`);
+        if (back) back.hidden = true;
+        const b = document.getElementById(`sched-ms-${k}`);
+        if (b) b.setAttribute('aria-expanded', 'false');
+    });
+    schedOpenPop = null;
+}
+
+function schedEsc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function schedRenderPop(key) {
+    const def = SCHED_POPS[key];
+    const pop = document.getElementById(`sched-pop-${key}`);
+    if (!def || !pop) return;
+    const chosen = def.list();
+    const counts = {};
+    schedWindowLines().forEach(r => {
+        const v = String(r[def.field] || '').trim().toLowerCase();
+        if (v) counts[v] = (counts[v] || 0) + 1;
+    });
+    const opts = def.opts().filter(o => String(o).trim() !== '');
+    pop.innerHTML = opts.map((o, i) => {
+        const on = chosen.includes(o);
+        return `<button type="button" class="fr-opt${on ? ' on' : ''}" role="option" aria-selected="${on}" data-i="${i}">` +
+            `<span class="fr-box" aria-hidden="true">${on ? '&#10003;' : ''}</span><span class="fr-l">${schedEsc(o)}</span>` +
+            `<span class="fr-n">${counts[String(o).trim().toLowerCase()] || 0}</span></button>`;
+    }).join('') + '<div class="fb-popfoot"><button type="button" class="fb-link" data-act="clear">Clear</button>' +
+        '<button type="button" class="btn btn-primary" style="min-height: 32px; padding: 0 12px;" data-act="done">Done</button></div>';
+    pop.onclick = e => {
+        const opt = e.target.closest('.fr-opt');
+        const act = e.target.closest('[data-act]');
+        if (opt) { def.toggle(opts[Number(opt.dataset.i)]); schedRenderPop(key); }
+        else if (act && act.dataset.act === 'clear') { def.toggle('All'); schedRenderPop(key); }
+        else if (act && act.dataset.act === 'done') schedPopClose();
+    };
+}
+
+// ---------- Views, add line, present ----------
+let schedView = 'list';
+
+function schedSetView(view) {
+    schedView = view;
+    document.querySelectorAll('#sched-views .seg-btn').forEach(b => {
+        const on = b.dataset.view === view;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const cb = document.getElementById('calendar-view-checkbox');
+    if (cb) cb.checked = view === 'calendar';
+    if (typeof setScheduleCalendarMode === 'function') setScheduleCalendarMode(view === 'calendar');
+    if (typeof schedRenderAltView === 'function') schedRenderAltView(view);
+}
+
+function schedAddToggle(force) {
+    const menu = document.getElementById('sched-add-menu');
+    const back = document.getElementById('sched-add-back');
+    const btn = document.getElementById('sched-add-btn');
+    if (!menu) return;
+    const open = typeof force === 'boolean' ? force : menu.hidden;
+    menu.hidden = !open;
+    back.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+// "One line": opens a blank line on today (or the first day shown).
+function schedAddSingle() {
+    schedAddToggle(false);
+    if (typeof schedOpenNewLineForm === 'function') { schedOpenNewLineForm(); return; }
+    const todayKey = schedDayKey(new Date());
+    const day = document.querySelector(`[data-day-label="${todayKey}"]`) || document.querySelector('.rows-container');
+    const btn = day ? (day.querySelector('.add-rows-btn') || day.parentElement.querySelector('.add-rows-btn')) : document.querySelector('.add-rows-btn');
+    if (btn) { btn.scrollIntoView({ block: 'center' }); btn.click(); }
+}
+
+function schedOpenPresent() {
+    if (typeof schedPresentOpen === 'function') schedPresentOpen();
+}
+
+// ---------- Top area refresh (stat cards, status bar, counts, badges) ----------
+function schedRefreshTop() {
+    const top = document.getElementById('sched-top');
+    if (!top) return;
+    const lines = schedWindowLines();
+    const byState = {};
+    lines.forEach(r => {
+        const st = schedStateFrom(r.result, r.status);
+        byState[st] = (byState[st] || 0) + 1;
+    });
+    const total = lines.length;
+    const n = k => byState[k] || 0;
+
+    // Stat cards, as the canvas: Lines this period, Complete, In progress,
+    // Failed or partial.
+    const stats = [
+        { label: 'Lines this period', value: total, source: schedWindow().overall ? 'Across the whole schedule' : 'In the selected look-ahead' },
+        { label: 'Complete', value: n('success'), source: total ? `${Math.round(n('success') / total * 100)}% of lines` : '' },
+        { label: 'In progress', value: n('inProgress'), source: '' },
+        { label: 'Failed or partial', value: n('failure') + n('partial'), source: 'May need a reschedule' }
+    ];
+    document.getElementById('sched-stats').innerHTML = stats.map(s =>
+        `<div class="al-card al-stat"><div class="al-stat__label">${schedEsc(s.label)}</div>` +
+        `<div class="al-stat__value">${s.value}</div>` +
+        (s.source ? `<div class="al-stat__source">${schedEsc(s.source)}</div>` : '') + '</div>').join('');
+
+    // Status bar and legend.
+    const present = SCHED_STATE_ORDER.filter(k => n(k) > 0);
+    document.getElementById('sched-dist-bar').innerHTML = present.map(k =>
+        `<span class="tone-${k}" style="width: ${(n(k) / total * 100).toFixed(2)}%;" title="${SCHED_STATE_LABELS[k]}: ${n(k)}"></span>`).join('');
+    document.getElementById('sched-dist-legend').innerHTML = SCHED_STATE_ORDER.map(k =>
+        `<span><span class="dot tone-${k}"></span>${SCHED_STATE_LABELS[k]} <strong>${n(k)}</strong></span>`).join('');
+
+    // Status filter options (kept in sync with the counts).
+    const sel = document.getElementById('sched-status-filter');
+    if (sel) {
+        sel.innerHTML = `<option value="">All statuses (${total})</option>` + SCHED_STATE_ORDER.map(k =>
+            `<option value="${k}">${SCHED_STATE_LABELS[k]} (${n(k)})</option>`).join('');
+        sel.value = schedStatusFilter;
+    }
+
+    // Window and line count.
+    const w = schedWindow();
+    document.getElementById('sched-window-text').textContent = w.start && w.end ? `${schedFmtDate(w.start)} – ${schedFmtDate(w.end)}` : '';
+    const visible = Array.from(document.querySelectorAll('#main-content-area .cell-row'))
+        .filter(r => r.style.display !== 'none' && !isRowReallyBlank(r)).length;
+    const active = schedActiveFilterCount();
+    document.getElementById('sched-count-text').textContent = active ? `${visible} of ${total} lines` : `${total} line${total === 1 ? '' : 's'}`;
+
+    // Look-ahead buttons: switchView() marks .active; the canvas styles .on.
+    document.querySelectorAll('#schedule-header-controls .seg-btn').forEach(b => {
+        const on = b.classList.contains('active');
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+
+    // Filter button badge, Clear all, Reset, summary.
+    const badge = document.getElementById('sched-filter-count');
+    badge.hidden = !active;
+    badge.textContent = active;
+    document.getElementById('sched-filter-btn').classList.toggle('on', active > 0);
+    document.getElementById('sched-clear-all').hidden = !active;
+    const reset = document.getElementById('sched-reset');
+    reset.hidden = !active;
+    reset.textContent = `✕ Reset filters (${active})`;
+    document.getElementById('sched-filter-summary').textContent = active
+        ? `${active} filter${active === 1 ? '' : 's'} on · showing ${visible} of ${total} lines`
+        : `No filters on · ${total} lines`;
+
+    // Toggle buttons.
+    const setToggle = (id, on) => {
+        const b = document.getElementById(id);
+        if (b) { b.classList.toggle('on', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    };
+    setToggle('my-activities-btn', typeof isMyActivitiesActive !== 'undefined' && isMyActivitiesActive);
+    setToggle('critical-path-filter-btn', typeof isCriticalPathFilterActive !== 'undefined' && isCriticalPathFilterActive);
+    const readyPanel = document.getElementById('ready-activities-panel');
+    setToggle('ready-activities-btn', !!(readyPanel && readyPanel.style.display && readyPanel.style.display !== 'none'));
+
+    // Counts next to My activities and Critical path.
+    const company = (window.userCompany || '').toLowerCase();
+    document.getElementById('sched-mine-n').textContent = company
+        ? lines.filter(r => String(r.trade_partners || '').toLowerCase().includes(company)).length : '';
+    document.getElementById('sched-crit-n').textContent =
+        document.querySelectorAll('#main-content-area .cell-row.critical-path-row').length || '';
+
+    // Places / Activities / Results buttons.
+    Object.keys(SCHED_POPS).forEach(k => {
+        const count = SCHED_POPS[k].list().length;
+        const b = document.getElementById(`sched-ms-${k}`);
+        const nb = document.getElementById(`sched-ms-${k}-n`);
+        if (b) b.classList.toggle('has', count > 0);
+        if (nb) { nb.hidden = !count; nb.textContent = count; }
+    });
+    if (schedOpenPop) schedRenderPop(schedOpenPop);
+
+    schedPinHeader();
+
+    // Empty state.
+    document.getElementById('sched-empty').hidden = !(active && total && !visible);
+}
+
+// The list's column header sticks just under the pinned filter dock, whose
+// height changes when the filter panel opens or the toolbar wraps.
+function schedPinHeader() {
+    const dock = document.getElementById('sched-dock');
+    const frozen = document.querySelector('#schedule-view .frozen-bar');
+    if (dock && frozen) frozen.style.top = dock.offsetHeight + 'px';
+}
+
+// Refresh once the page has finished its own start-up.
+window.addEventListener('load', () => {
+    setTimeout(schedRefreshTop, 0);
+    const dock = document.getElementById('sched-dock');
+    if (dock && window.ResizeObserver) new ResizeObserver(schedPinHeader).observe(dock);
+});

@@ -1597,6 +1597,7 @@ body.help-docked #loading-overlay {
 <script src="arclab-components.js"></script>
 <!-- Redesign shell: header, nav rail, page band (loads after the <style> above). -->
 <link rel="stylesheet" href="css/launchpad-shell.css">
+<link rel="stylesheet" href="css/launchpad-schedule.css">
 <!-- Phone layout (ARC-192): only applies on narrow screens. -->
 <link rel="stylesheet" href="css/launchpad-mobile.css" media="(max-width: 768px)">
 </head>
@@ -1642,11 +1643,6 @@ body.help-docked #loading-overlay {
         </span>
     </div>
     <div class="header-right">
-        <div id="schedule-header-controls" style="display: flex; gap: 8px;" role="group" aria-label="Schedule range">
-            <button class="view-btn" onclick="switchView('view1', this)">Overall schedule</button>
-            <button class="view-btn active" onclick="switchView('view2', this)">1 week look-ahead</button>
-            <button class="view-btn" onclick="switchView('view3', this)">3 week look-ahead</button>
-        </div>
 
         <img id="alternate-header-img" src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc" style="display: none; height: 50px; object-fit: contain; margin-left: 15px;">
 
@@ -1729,54 +1725,6 @@ body.help-docked #loading-overlay {
         <span class="nav-text">Log out</span>
     </button>
 
-    </div>
-</div>
-
-<div id="filter-sidebar">
-    
-    <div id="filter-collapsed">
-        <span class="nav-icon"><svg class="lp-icon" aria-hidden="true"><use href="#i-filter"></use></svg></span>
-        <span class="filter-rail-label">Filters</span>
-    </div>
-    
-    <div id="filter-expanded">
-        
-        <div style="display: flex; align-items: center; padding: 15px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); border-bottom: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df);">
-            <span class="nav-icon" style="margin-right: 8px;"><svg class="lp-icon" aria-hidden="true"><use href="#i-filter"></use></svg></span>
-            <span class="filter-panel-title">Filters</span>
-            <button id="mobile-filter-close" class="tool-btn mobile-only" onclick="toggleMobileFilters(false)">Done</button>
-        </div>
-        
-        <div class="filter-content">
-            <button class="tool-btn" onclick="resetAllFilters()" style="width: 100%; margin-bottom: 16px;">
-                Reset all filters
-            </button>
-            <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px;">
-                <button class="tool-btn" onclick="orderChronologically()" title="Sort each day's lines by time">Order by time</button>
-                <button class="tool-btn" onclick="cleanStatusOnlyRows()" title="Wipes the Status cell on any row where every other column is blank — leftover from a row whose Activity/Asset were filled in (triggering a Status lookup) and later cleared, without Status itself ever getting cleared.">Clean</button>
-                <button class="tool-btn" onclick="openDeletedLines()" title="Deleted lines are kept. See them and put any back on the Schedule.">Deleted lines</button>
-            </div>
-            <div class="search-container" style="display: flex; align-items: center; gap: 4px; background: var(--neutrals-lightmode-light-mode-Surface, #ffffff); border-radius: var(--radius\.md, 6px); padding: 0 4px 0 8px; margin-bottom: 16px; border: 1px solid var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4);">
-                    <svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-search"></use></svg>
-                    <input type="text" id="app-search-input" placeholder="Search" aria-label="Search the Schedule" style="border: none; background: transparent; outline: none; padding: 8px 4px; min-width: 0; flex: 1; font-size: 14px;">
-                    <span id="search-count" style="font-size: 12px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); min-width: 24px;">0/0</span>
-                    <button onclick="navigateSearch(-1)" class="search-nav-btn" title="Previous match" aria-label="Previous match"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-chevron-up"></use></svg></button>
-                    <button onclick="navigateSearch(1)" class="search-nav-btn" title="Next match" aria-label="Next match"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-chevron-down"></use></svg></button>
-                </div>
-
-            <button id="my-activities-btn" class="place-filter-btn-vertical" onclick="toggleMyActivitiesFilter()" style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 10px;">
-                <span id="my-activities-check" aria-hidden="true">☐</span> My activities
-            </button>
-
-            <button id="critical-path-filter-btn" class="place-filter-btn-vertical" onclick="toggleCriticalPathFilter()" style="display: flex; align-items: center; gap: 8px; margin-bottom: 25px; padding: 10px;" title="Only show activities currently on Bridge's critical path">
-                <span id="critical-path-filter-check" aria-hidden="true">☐</span> <svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-flame"></use></svg> Critical path
-            </button>
-
-            <div id="vertical-places-filter-container"></div>
-            <div id="vertical-activities-filter-container" style="margin-top: 20px;"></div>
-            <div id="vertical-results-filter-container" style="margin-top: 20px; margin-bottom: 40px;"></div>
-        </div>
-        
     </div>
 </div>
 
@@ -2151,47 +2099,92 @@ body.help-docked #loading-overlay {
 
     <div id="schedule-view" style="height: 100%; overflow-y: auto; position: relative;">
 
-        <div class="subheader">
-            <div class="subheader-item">
-                <button class="tool-btn mobile-only" id="mobile-filter-btn" onclick="toggleMobileFilters(true)"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-filter"></use></svg> Filters</button>
-                <button class="tool-btn" id="btn-expand-weeks" onclick="expandAllWeeks()">Expand weeks</button>
-                <button class="tool-btn" id="btn-expand-days" onclick="expandAllDays()">Expand days</button>
-                <button class="tool-btn" id="btn-reset" onclick="collapseEverything()">Collapse all</button>
-                <button id="ready-activities-btn" class="tool-btn" onclick="toggleReadyActivities()">
-                    Ready activities
-                </button>
-                <button id="batch-add-btn" class="tool-btn" onclick="openBatchAddModal()">
-                    Batch add
-                </button>
-                <label class="cal-toggle" title="Show each week as a calendar">
-                    <input type="checkbox" id="calendar-view-checkbox" onchange="setScheduleCalendarMode(this.checked)">
-                    <span class="cal-toggle-slider"></span>
-                    <span class="cal-toggle-label">Calendar</span>
-                </label>
-            </div>
-
-            <div id="presence-list" style="display: flex; align-items: center; gap: 8px; margin-left: auto; padding-right: 15px;">
-            </div>
-
-            <div class="subheader-item" style="display: flex; align-items: center; gap: 10px;">
-                <div id="bulk-actions-container" style="display: none; align-items: center; gap: 8px;">
-                    <span id="selected-count-label">0 selected</span>
-                    <button type="button" class="bulk-btn" onclick="openBulkDateModal('move')">Move to</button>
-                    <span class="bulk-sep" aria-hidden="true">·</span>
-                    <button type="button" class="bulk-btn" onclick="openBulkDateModal('duplicate')">Duplicate and move</button>
-                    <span class="bulk-sep" aria-hidden="true">·</span>
-                    <button type="button" class="bulk-btn" onclick="bulkDelete()">Delete</button>
-                    <button type="button" class="bulk-btn" onclick="uncheckAll()" style="margin-left: 12px;">Clear</button>
-                </div>
-                <span id="saveIndicator">Saved</span>
-                
-                <!-- NEW: Refresh Button -->
-                <button class="tool-btn" onclick="refreshScheduleData(this)" title="Reload the Schedule and Status from the project's data"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg> Refresh</button>
-
-                <button class="tool-btn" onclick="exportToPDF()" title="Export the Schedule as a PDF"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-file"></use></svg> PDF</button>
+        <!-- Schedule top area (ArcLab redesign): stat cards, status bar and the
+             sticky filter dock. Driven by schedule-ui.js; the controls call the
+             same functions the old toolbar and filter sidebar did. -->
+        <div class="lp-sched-top lp-ds" id="sched-top">
+            <div class="stats-grid" id="sched-stats"></div>
+            <div class="lp-dist">
+                <div class="lp-dist-bar" id="sched-dist-bar" role="img" aria-label="Status breakdown"></div>
+                <div class="lp-dist-legend" id="sched-dist-legend"></div>
             </div>
         </div>
-
+        <!-- Sticky filter dock: stays at the top while the Schedule scrolls. -->
+            <div class="filter-dock lp-ds" id="sched-dock" role="region" aria-label="Filters">
+                <div class="lp-tb-row">
+                    <div class="seg" role="group" aria-label="View" id="sched-views">
+                        <button type="button" class="seg-btn on" data-view="list" aria-pressed="true" onclick="schedSetView('list')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>List</button>
+                        <button type="button" class="seg-btn" data-view="card" aria-pressed="false" onclick="schedSetView('card')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>Cards</button>
+                        <button type="button" class="seg-btn" data-view="calendar" aria-pressed="false" onclick="schedSetView('calendar')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Calendar</button>
+                        <button type="button" class="seg-btn" data-view="gantt" aria-pressed="false" onclick="schedSetView('gantt')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3.5h6M5 8h7M3.5 12.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Gantt</button>
+                    </div>
+                    <div class="fb-find" role="search">
+                        <label for="app-search-input" class="lp-sr">Search the Schedule</label>
+                        <input type="search" id="app-search-input" class="input" placeholder="Search" autocomplete="off">
+                        <span id="search-count" class="fr-fc" aria-live="polite">0/0</span>
+                        <button type="button" class="fr-nav" onclick="navigateSearch(-1)" title="Previous match" aria-label="Previous match">&#9650;</button>
+                        <button type="button" class="fr-nav" onclick="navigateSearch(1)" title="Next match" aria-label="Next match">&#9660;</button>
+                    </div>
+                    <button type="button" class="btn btn-outline fbtn" id="sched-filter-btn" aria-expanded="false" aria-controls="sched-filter-panel" onclick="schedToggleFilters()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5l-4.2-5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Filters<span class="fbadge" id="sched-filter-count" hidden></span></button>
+                    <button type="button" class="fclear" id="sched-clear-all" onclick="schedResetFilters()" hidden>Clear all</button>
+                    <div class="lp-la">
+                        <div id="schedule-header-controls" class="seg" role="group" aria-label="Look-ahead">
+                            <button type="button" class="seg-btn view-btn" onclick="switchView('view1', this)">Overall</button>
+                            <button type="button" class="seg-btn view-btn active on" onclick="switchView('view2', this)">1 week</button>
+                            <button type="button" class="seg-btn view-btn" onclick="switchView('view3', this)">3 weeks</button>
+                        </div>
+                        <span class="lp-muted" id="sched-window-text"></span>
+                    </div>
+                    <button type="button" class="btn btn-outline" onclick="schedOpenPresent()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 11v2.5M5.5 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Present</button>
+                    <span style="position: relative; display: inline-flex;">
+                        <button type="button" class="btn btn-primary" id="sched-add-btn" aria-haspopup="menu" aria-expanded="false" onclick="schedAddToggle()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add line</button>
+                        <button type="button" class="dd-back" id="sched-add-back" aria-label="Close menu" onclick="schedAddToggle(false)" hidden></button>
+                        <div class="add-ask" id="sched-add-menu" role="menu" aria-label="How do you want to add lines?" hidden>
+                            <div class="add-q">How many lines are you adding?</div>
+                            <button type="button" class="add-opt" role="menuitem" onclick="schedAddSingle()"><span class="add-ic"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 5h10M3 8h10M3 11h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="add-t">One line<small>Fill in a single schedule line</small></span></button>
+                            <button type="button" class="add-opt" role="menuitem" id="batch-add-btn" onclick="schedAddToggle(false); openBatchAddModal()"><span class="add-ic"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 13.5h7a1 1 0 0 0 1-1v-7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span><span class="add-t">Batch add<small>Several activities &times; assets on one day, with a preview</small></span></button>
+                        </div>
+                    </span>
+                    <span id="saveIndicator" class="lp-saved">All changes saved</span>
+                    <span class="lp-muted lp-count" id="sched-count-text"></span>
+                </div>
+                <div id="sched-filter-panel" class="fpanel" role="group" aria-label="All filters" hidden>
+                    <div class="fpanel-row">
+                        <label class="fl"><span class="lbl">Status</span>
+                            <select id="sched-status-filter" class="input" style="width: auto; min-width: 180px;" onchange="schedSetStatusFilter(this.value)"></select>
+                        </label>
+                        <button type="button" class="btn btn-outline toggle" id="ready-activities-btn" aria-pressed="false" onclick="toggleReadyActivities()">Ready activities</button>
+                        <button type="button" class="btn btn-outline toggle" id="sched-deleted-btn" aria-pressed="false" onclick="openDeletedLines()">Deleted lines <span id="sched-deleted-n"></span></button>
+                    </div>
+                    <div class="fb-row" role="group" aria-label="More filters">
+                        <button type="button" class="btn btn-outline toggle" id="my-activities-btn" aria-pressed="false" onclick="toggleMyActivitiesFilter()">My activities <span class="fb-c" id="sched-mine-n"></span><span id="my-activities-check" hidden></span></button>
+                        <button type="button" class="btn btn-outline toggle" id="critical-path-filter-btn" aria-pressed="false" onclick="toggleCriticalPathFilter()" title="Only show activities on assets on the Bridge critical path">Critical path <span class="fb-c" id="sched-crit-n"></span><span id="critical-path-filter-check" hidden></span></button>
+                        <span class="fb-pop-wrap"><button type="button" class="btn btn-outline fb-ms" id="sched-ms-places" aria-haspopup="listbox" aria-expanded="false" onclick="schedPopToggle('places')">Places<span class="fb-n" id="sched-ms-places-n" hidden></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="dd-back" id="sched-pop-places-back" aria-label="Close menu" onclick="schedPopClose()" hidden></button><div class="fb-pop" id="sched-pop-places" role="listbox" aria-multiselectable="true" aria-label="Places" hidden></div></span>
+                        <span class="fb-pop-wrap"><button type="button" class="btn btn-outline fb-ms" id="sched-ms-acts" aria-haspopup="listbox" aria-expanded="false" onclick="schedPopToggle('acts')">Activities<span class="fb-n" id="sched-ms-acts-n" hidden></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="dd-back" id="sched-pop-acts-back" aria-label="Close menu" onclick="schedPopClose()" hidden></button><div class="fb-pop" id="sched-pop-acts" role="listbox" aria-multiselectable="true" aria-label="Activities" hidden></div></span>
+                        <span class="fb-pop-wrap"><button type="button" class="btn btn-outline fb-ms" id="sched-ms-results" aria-haspopup="listbox" aria-expanded="false" onclick="schedPopToggle('results')">Results<span class="fb-n" id="sched-ms-results-n" hidden></span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" class="dd-back" id="sched-pop-results-back" aria-label="Close menu" onclick="schedPopClose()" hidden></button><div class="fb-pop" id="sched-pop-results" role="listbox" aria-multiselectable="true" aria-label="Results" hidden></div></span>
+                        <button type="button" class="btn btn-outline" onclick="orderChronologically()" title="Sort lines by date, then time">Order</button>
+                        <button type="button" class="btn btn-outline" onclick="cleanStatusOnlyRows()" title="Clear the Status on rows where every other column is blank">Clean rows</button>
+                        <button type="button" class="fb-link fb-reset" id="sched-reset" onclick="schedResetFilters()" hidden></button>
+                    </div>
+                    <div class="fpanel-foot"><span class="cap-s" id="sched-filter-summary"></span><button type="button" class="btn btn-primary" style="min-height: 34px;" onclick="schedToggleFilters(false)">Done</button></div>
+                </div>
+            </div>
+        <div class="lp-sched-top lp-ds" id="sched-top-rest">
+            <!-- Old filter lists, kept (hidden) so renderSidebarFilters() still has
+                 somewhere to write; the popovers above are what people use. -->
+            <div hidden><div id="vertical-places-filter-container"></div><div id="vertical-activities-filter-container"></div><div id="vertical-results-filter-container"></div>
+                <input type="checkbox" id="calendar-view-checkbox"></div>
+            <div id="bulk-actions-container" style="display: none; align-items: center; gap: 8px;">
+                <span id="selected-count-label">0 selected</span>
+                <button type="button" class="bulk-btn" onclick="openBulkDateModal('move')">Move to</button>
+                <span class="bulk-sep" aria-hidden="true">&middot;</span>
+                <button type="button" class="bulk-btn" onclick="openBulkDateModal('duplicate')">Duplicate and move</button>
+                <span class="bulk-sep" aria-hidden="true">&middot;</span>
+                <button type="button" class="bulk-btn" onclick="bulkDelete()">Delete</button>
+                <button type="button" class="bulk-btn" onclick="uncheckAll()" style="margin-left: 12px;">Clear</button>
+            </div>
+            <div class="lp-empty" id="sched-empty" hidden>Nothing matches this search or filter.</div>
+        </div>
 <div class="frozen-bar">
     <div class="frozen-grid" id="dynamic-frozen-grid">
         </div>
@@ -6701,6 +6694,7 @@ async function initPresence(userEmail) {
 
 function renderPresenceIcons(presenceState) {
     const container = document.getElementById('presence-list');
+    if (!container) return; // not shown in the redesign
     container.innerHTML = ''; // Clear current icons
 
     // Get unique users from the presence state
@@ -12207,6 +12201,8 @@ function updateExpandCollapseButtons() {
 
 function autoCleanUI() {
     document.querySelectorAll('.cell-row').forEach(refreshRowVisibility);
+    // Stat cards, status bar, counts and filter badges (schedule-ui.js).
+    if (typeof schedRefreshTop === 'function') schedRefreshTop();
 }
 
 // Shows or hides one line per the rules below. Called for every row by
@@ -12273,6 +12269,9 @@ function refreshRowVisibility(row) {
                 console.warn('Result filter: column data-col-index="7" not found in row', row.id);
             }
         }
+
+        // Status filter and other redesign filters (schedule-ui.js).
+        if (shouldShow && typeof schedExtraRowFilter === 'function' && !schedExtraRowFilter(row)) shouldShow = false;
 
         // 🟢 FILTER FIX: setProperty(..., 'important') guarantees this always wins,
         // even if some other stylesheet rule (present now or added later) declares
@@ -13557,5 +13556,7 @@ function filterBatchList(listId, query) {
         </div>
     </div>
 </div>
+<!-- Schedule screen controls (ArcLab redesign, ARC-532). -->
+<script src="schedule-ui.js"></script>
 </body>
 </html>
