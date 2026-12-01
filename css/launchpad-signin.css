@@ -1,0 +1,65 @@
+/* Sign in (ArcLab redesign, ARC-532): the canvas's split screen. Brand
+   panel on the left (Arc Green ink fill), the form card on the right.
+   Markup: #auth-prompt in index.html. */
+
+#loading-overlay:has(> #auth-prompt[style*="block"]) { display: block !important; overflow: auto; }
+#auth-prompt.lp-si {
+  position: absolute;
+  inset: 0;
+  min-height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-width: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: #f3f2ee !important;
+  text-align: left !important;
+  font-family: 'Roboto', sans-serif;
+  color: #141718;
+}
+#auth-prompt.lp-si[style*="block"] { display: flex !important; flex-wrap: wrap; }
+
+.lp-si .si-brand { flex: 1 1 520px; min-height: 100vh; box-sizing: border-box; background: #358537; color: #ffffff; padding: 48px 64px; display: flex; flex-direction: column; gap: 32px; }
+.lp-si .si-logo { display: inline-flex; align-self: flex-start; align-items: center; height: 44px; padding: 0 14px; border-radius: 6px; background: #ffffff; }
+.lp-si .si-logo img { height: 28px; width: auto; display: block; }
+.lp-si .si-hero { margin-top: auto; display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.lp-si .si-mark { width: 64px; height: 64px; border-radius: 14px; background: #1c1f21; display: inline-flex; align-items: center; justify-content: center; }
+.lp-si .si-hero h1 { margin: 0; font-size: 48px; font-weight: 600; line-height: 1.2; color: #ffffff; }
+.lp-si .si-hero p { margin: 0; font-size: 18px; line-height: 1.5; color: #eaf6ea; }
+.lp-si .si-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.lp-si .si-pills span { padding: 4px 12px; border-radius: 9999px; background: #1c1f21; font-size: 13px; font-weight: 600; line-height: 1.5; }
+
+.lp-si .si-main { flex: 1 1 520px; min-height: 100vh; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 48px 24px; }
+.lp-si .si-col { width: 100%; max-width: 440px; }
+.lp-si .si-card { padding: 20px; }
+.lp-si .si-form { display: flex; flex-direction: column; gap: 20px; padding: 12px; }
+.lp-si .si-head { display: flex; flex-direction: column; gap: 4px; }
+.lp-si .si-head h2 { margin: 0 !important; font-size: 32px !important; font-weight: 600 !important; line-height: 1.5 !important; color: #141718 !important; }
+.lp-si .si-head p { margin: 0 !important; font-size: 14px !important; line-height: 1.5; color: #6a675f !important; }
+.lp-si .si-field { display: flex; flex-direction: column; gap: 8px; }
+.lp-si .si-field label { font-size: 14px; font-weight: 600; line-height: 1.5; }
+/* The old code hides an input with style="display: none"; hide its label too. */
+.lp-si .si-field:has(> input[style*="display: none"]) { display: none; }
+.lp-si .input { min-height: 48px !important; border: 1px solid #b2aea4 !important; border-radius: 6px !important; padding: 0 14px !important; font: 430 16px/1.5 'Roboto', sans-serif !important; background: #ffffff !important; color: #141718 !important; width: 100% !important; box-sizing: border-box; margin: 0 !important; text-align: left !important; }
+.lp-si .input:focus { border-color: var(--lp-ink, #358537) !important; outline: 2px solid #4ebd4f; outline-offset: 2px; }
+.lp-si .si-pin { letter-spacing: .2em !important; }
+.lp-si .btn { min-height: 48px; padding: 0 20px; border-radius: 6px; font: 600 16px/1.5 'Roboto', sans-serif; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; }
+.lp-si .btn-primary { background: var(--lp-ds-action, #4ebd4f) !important; color: #141718 !important; border: 0 !important; }
+.lp-si .btn-primary:hover { filter: brightness(.86); color: #ffffff !important; }
+.lp-si .btn-primary:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.lp-si .btn-outline { background: #ffffff; border-color: #b2aea4; color: #141718; }
+.lp-si .si-submit { width: 100%; }
+.lp-si .si-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; border-top: 1px solid #e7e5df; padding-top: 16px; }
+.lp-si .si-links[style*="none"] { display: none !important; }
+.lp-si .link-btn { all: unset; cursor: pointer; font: 600 14px/1.5 'Roboto', sans-serif; color: var(--lp-ink, #358537); text-decoration: underline; text-underline-offset: 3px; }
+.lp-si .link-btn:hover { color: #22663b; }
+.lp-si .link-btn:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; border-radius: 2px; }
+.lp-si .si-alert { margin: 0 !important; padding: 12px 14px 12px 38px !important; border-radius: 8px; background: #fce4e4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Ccircle cx='8' cy='8' r='6.5' stroke='%23a32a2a' stroke-width='1.5'/%3E%3Cpath d='M8 4.5v4M8 11h.01' stroke='%23a32a2a' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat 14px 15px; color: #a32a2a !important; font: 430 14px/1.5 'Roboto', sans-serif !important; text-align: left !important; }
+.lp-si .si-note { margin: 0 !important; padding: 12px 14px !important; border-radius: 8px; background: #eaf6ea; color: #358537 !important; font: 430 14px/1.5 'Roboto', sans-serif !important; text-align: left !important; }
+.lp-si .si-resend { width: 100%; }
+.lp-si .si-foot { margin: 16px 0 0; text-align: center; font-size: 12px; line-height: 1.5; color: #6a675f; }
+@media (max-width: 768px) {
+  .lp-si .si-brand { min-height: 0; padding: 24px; gap: 16px; }
+  .lp-si .si-hero h1 { font-size: 32px; }
+  .lp-si .si-main { min-height: 0; padding: 24px 16px 48px; }
+}
