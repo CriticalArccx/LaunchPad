@@ -1989,7 +1989,8 @@ body.help-docked #loading-overlay {
 </div>
 
 <div id="sealform-view" style="display: none; height: 100%; width: 100%; flex-direction: column; position: relative;">
-    <!-- The form is what someone scanning the project's QR code sees; the QR code is in the page band (redesign). -->
+    <!-- Canvas 1796130077-6475: a note that this is the public form, with the QR code button. -->
+    <div class="sf-prev lp-ds" role="note"><div class="sf-prev-t"><strong>Seal Form preview</strong><span>This is exactly what someone scanning this project's QR code would see. No LaunchPad sign-in involved.</span></div><button type="button" class="btn btn-outline" onclick="openSealFormQrModal()">QR code</button></div>
     <div style="flex: 1; display: flex; justify-content: center; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); overflow: auto; position: relative;">
         <div class="iframe-loading-overlay" id="sealform-iframe-loading">
             <div class="iframe-spinner"></div>
@@ -2002,16 +2003,17 @@ body.help-docked #loading-overlay {
     </div>
 </div>
 
-<div id="sealFormQrModal" class="modal-overlay" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 3000; align-items: center; justify-content: center;">
-    <div style="background: white; border-radius: 10px; padding: 25px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.2); width: 340px; max-height: 90vh; overflow-y: auto; box-sizing: border-box;">
-        <h3 style="margin-top: 0; color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);">Seal Form QR code</h3>
-        <label style="display:block; text-align:left; font-size:12px; font-weight:700; text-transform:uppercase; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom:4px;">Form address</label>
-        <input type="text" id="sealform-qr-base-url" oninput="renderSealFormQrCode()" style="width:100%; padding:10px; border:1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius:6px; font-size:13px; margin-bottom:16px; box-sizing:border-box;">
-        <div id="sealform-qr-code-display"></div>
-        <div style="display: flex; gap: 10px; justify-content: center; margin-top: 20px;">
-            <button class="tool-btn" style="border-color:#757575; color:#757575;" onclick="document.getElementById('sealFormQrModal').style.display='none'">Close</button>
+<div id="sealFormQrModal" class="qr-wrap lp-ds" style="display: none;">
+    <div class="qr-back" onclick="closeSealFormQrModal()"></div>
+    <section class="qr-modal" role="dialog" aria-modal="true" aria-labelledby="sealform-qr-title">
+        <header class="qr-head"><h2 id="sealform-qr-title">Tamper seal log QR code</h2><button type="button" class="qr-x" aria-label="Close" onclick="closeSealFormQrModal()">×</button></header>
+        <div class="qr-body">
+            <label class="qr-f"><span>Form base URL</span><input type="url" class="qr-input" id="sealform-qr-base-url" oninput="renderSealFormQrCode()"></label>
+            <div id="sealform-qr-code-display"></div>
+            <p class="qr-note">One QR code per project. It links with the project's private ID, so field workers reach this project's seal form without signing in. Print it and post it near sealed equipment.</p>
+            <div class="qr-actions" id="sealform-qr-actions"></div>
         </div>
-    </div>
+    </section>
 </div>
 
 <!-- Feedback on LaunchPad (ARC-199): see the FEEDBACK script section. -->
@@ -3543,7 +3545,8 @@ async function openSealFormQrModal() {
     }
 
     renderSealFormQrCode();
-    document.getElementById('sealFormQrModal').style.display = 'flex';
+    document.getElementById('sealFormQrModal').style.display = 'block';
+    const x = document.querySelector('#sealFormQrModal .qr-x'); if (x) x.focus();
 }
 
 function renderSealFormQrCode() {
@@ -3552,8 +3555,9 @@ function renderSealFormQrCode() {
 
     if (!cachedSealFormProjectUuid) {
         document.getElementById('sealform-qr-code-display').innerHTML = `
-            <div style="color:#d32f2f; font-size:13px;">Could not generate a QR code — this project is missing its identifier. Contact support.</div>
+            <div class="qr-img"><span class="qr-ph"><b>No QR code</b><small>This project is missing its identifier. Contact support.</small></span></div>
         `;
+        document.getElementById('sealform-qr-actions').innerHTML = '<button type="button" class="btn btn-outline" onclick="closeSealFormQrModal()">Close</button>';
         return;
     }
 
@@ -3561,15 +3565,17 @@ function renderSealFormQrCode() {
     const url = `${baseUrl}?id=${encodeURIComponent(cachedSealFormProjectUuid)}`;
     const qrImgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(url)}`;
 
+    const qrEsc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     document.getElementById('sealform-qr-code-display').innerHTML = `
-        <img src="${qrImgSrc}" alt="QR code for this project's Tamper Seal Log" style="width:200px; height:200px;">
-        <div style="margin-top:10px; font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); word-break:break-all;">${url}</div>
-        <div style="margin-top:12px; display:flex; gap:8px; justify-content:center;">
-            <a href="${qrImgSrc}" download="${projectKey}-tamper-seal-form.png" class="tool-btn" style="text-decoration:none; padding:6px 12px; font-size:12px;">Download</a>
-            <button class="tool-btn" style="padding:6px 12px; font-size:12px;" onclick="navigator.clipboard.writeText('${url.replace(/'/g, "\\'")}'); this.innerText='Copied!'; setTimeout(() => this.innerText='Copy Link', 1500);">Copy Link</button>
-        </div>
-    `;
+        <div class="qr-img"><img src="${qrEsc(qrImgSrc)}" alt="QR code for this project's seal form" width="200" height="200"></div>
+        <code class="qr-url">${qrEsc(url)}</code>`;
+    const actions = document.getElementById('sealform-qr-actions');
+    actions.innerHTML = `<a href="${qrEsc(qrImgSrc)}" download="${qrEsc(projectKey)}-tamper-seal-form.png" class="btn btn-primary">Download</a><button type="button" class="btn btn-outline" id="sealform-qr-copy">Copy link</button><button type="button" class="btn btn-outline" onclick="closeSealFormQrModal()">Close</button>`;
+    document.getElementById('sealform-qr-copy').onclick = e => { try { navigator.clipboard.writeText(url); } catch (err) {} e.target.textContent = 'Copied!'; setTimeout(() => { e.target.textContent = 'Copy link'; }, 2000); };
 }
+
+function closeSealFormQrModal() { document.getElementById('sealFormQrModal').style.display = 'none'; }
+document.addEventListener('keydown', e => { const m = document.getElementById('sealFormQrModal'); if (e.key === 'Escape' && m && m.style.display !== 'none') closeSealFormQrModal(); });
 
 // All four previously-iframed tabs (equipment, bridge, tamperseals,
 // sealform) are now custom elements mounted directly into the DOM instead
@@ -13589,6 +13595,7 @@ function filterBatchList(listId, query) {
 <script src="schedule-forms.js"></script>
 <script src="schedule-readiness.js"></script>
 <script src="equipment-ui.js"></script>
+<script src="lp-export.js"></script>
 <script src="tamperseals-ui.js"></script>
 <script src="bridge-ui.js"></script>
 <script src="dashboard-ui.js"></script>

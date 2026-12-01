@@ -121,3 +121,23 @@ Power Flow "Setup and match-up", Dashboard "Classic dashboard".
   grip); each move saves new versions of the rows whose order changed.
 - **Docked panel** sits over the right of the page and can be resized; the
   page underneath stays usable.
+
+### Canvas 1796130077-6475 (2026-12-01)
+Compared every artboard with the version these screens were built from.
+Schedule and Equipment are unchanged.
+- **The Bridge, Tamper Seals, Power Flow:** filters move into a Filters
+  panel opened from the toolbar (count badge, Clear all). The Bridge's
+  Schedule / Milestones switch moves into the toolbar. Tamper Seals'
+  "Duplicates only" counts as a filter. Power Flow's panel holds Cx level,
+  Section and "Colour by"; Match-up gets a Decision filter.
+- **Export** on these screens opens a panel with a date range (All dates,
+  Next 7 days, Next 3 weeks, Last 30 days, Custom), rows and columns
+  (`lp-export.js`). CSV only; the canvas also offers PDF. Power Flow has no
+  dates, so no range. Tamper Seals gains an Export button (by inspection
+  date).
+- **Seal Form:** the "Seal Form preview" note with a QR code button is back
+  above the form, and the QR code window follows the canvas (base URL, code,
+  link, Download, Copy link, Close). The page band no longer has its own QR
+  button.
+- **Dashboard:** see the Dashboard notes above (filter bar, equal-height
+  overview cards).

@@ -156,16 +156,17 @@ function brRender() {
         : 'Milestones view is off until an admin turns it on in Settings, The Bridge.';
     const head = `
       <div class="br-modes">
-        <div class="seg" role="group" aria-label="Bridge view">${modes.map(m => `<button type="button" class="seg-btn${brUI.mode === m[0] ? ' on' : ''}" aria-pressed="${brUI.mode === m[0]}" data-brmode="${m[0]}">${m[1]}</button>`).join('')}</div>
         <div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>${brEsc(hint)}</span></div>
       </div>`;
+    const modeSeg = `<div class="seg" role="group" aria-label="Bridge view">${modes.map(m => `<button type="button" class="seg-btn${brUI.mode === m[0] ? ' on' : ''}" aria-pressed="${brUI.mode === m[0]}" data-brmode="${m[0]}">${m[1]}</button>`).join('')}</div>`;
     const stats = `<div class="stats-grid">${[['Activities in plan', all.length, '', ''], ['Ready to start', n('partial'), '', ''], ['Blocked', n('failure'), '', ''], ['Done', donePct, '%', 'of the pull plan']].map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}${s[2] ? `<span class="al-stat__unit">${s[2]}</span>` : ''}</div>${s[3] ? `<div class="al-stat__source">${s[3]}</div>` : ''}</div>`).join('')}</div>`;
     if (brUI.mode === 'milestones') {
-        box.innerHTML = head + stats + brMilestonesHtml();
+        box.innerHTML = head + stats + `<div class="filter-dock"><div class="lp-tb-row">${modeSeg}</div></div>` + brMilestonesHtml();
         brWire(box);
         return;
     }
     const list = brFiltered();
+    const nF = brUI.status ? 1 : 0;
     const views = [['gantt', 'Gantt', '<path d="M2 4h6M5 8h7M8 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'], ['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['calendar', 'Calendar', '<rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>']];
     box.innerHTML = head + stats + `
       <div class="lp-dist">
@@ -176,10 +177,11 @@ function brRender() {
         <div class="lp-tb-row">
           <div class="seg" role="group" aria-label="View">${views.map(v => `<button type="button" class="seg-btn${brUI.view === v[0] ? ' on' : ''}" aria-pressed="${brUI.view === v[0]}" data-brview="${v[0]}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">${v[2]}</svg>${v[1]}</button>`).join('')}</div>
           <div style="flex: 1 1 220px; max-width: 360px;"><label for="br-search" class="lp-sr">Search the pull plan</label><input id="br-search" class="input" type="search" placeholder="Search" value="${brEsc(brUI.q)}"></div>
-          <label class="lp-sr" for="br-status">Status</label>
-          <select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select>
+          ${lpFilterButton('br', nF, brUI.filtersOpen)}
+          ${modeSeg}
           <span class="lp-muted lp-count">${list.length} of ${all.length} activities</span>
         </div>
+        ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>`, nF, `${list.length} of ${all.length} activities`) : ''}
       </div>
       <div class="br-view">${!all.length ? '<div class="lp-empty">No activities in the pull plan yet. Open Planning tools to add some.</div>' : list.length ? brViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     brWire(box);
@@ -341,6 +343,8 @@ function brWire(box) {
         const t = e.target;
         const m = t.closest('[data-brmode]'); if (m) { brUI.mode = m.dataset.brmode; brRender(); return; }
         const v = t.closest('[data-brview]'); if (v) { brUI.view = v.dataset.brview; brRender(); return; }
+        if (t.closest('[data-brfilters]')) { brUI.filtersOpen = !brUI.filtersOpen; brRender(); return; }
+        if (t.closest('[data-brclear]')) { brUI.status = ''; brRender(); return; }
         const c = t.closest('[data-brcal]'); if (c) { const k = Number(c.dataset.brcal); const d = new Date(); brUI.cal = k === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(brUI.cal.getFullYear(), brUI.cal.getMonth() + k, 1); brRender(); return; }
         const en = t.closest('[data-brend]'); if (en) { brUI.endMs = en.dataset.brend; brRender(); return; }
         const w = t.closest('[data-brwpc]'); if (w) { brUI.wpc = Number(w.dataset.brwpc) || 1; brRender(); return; }
@@ -396,16 +400,13 @@ function brOpenInSchedule(id) {
 }
 
 function brExport() {
-    const list = brFiltered();
-    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const head = ['Asset', 'Activity', 'Contractor', 'Area', 'Start', 'Finish', 'Duration (h)', 'Status', 'Critical path', 'Required for'];
-    const rows = list.map(x => [x.asset, x.title, x.contractor, x.area, schedDayKey(new Date(x.start)), schedDayKey(new Date(x.end)), x.hours, BR_STATE_LABELS[x.status], x.critical ? 'Yes' : 'No', brFeeds(x.id).join('; ')]);
-    const text = '﻿' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-    a.download = `launchpad-${String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'launchpad').toLowerCase()}-pull-plan-${schedDayKey(new Date())}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const cols = [['asset', 'Asset'], ['title', 'Activity'], ['contractor', 'Contractor'], ['area', 'Area'], ['start', 'Start'], ['end', 'Finish'], ['hours', 'Duration (h)'], ['status', 'Status'], ['critical', 'Critical path'], ['feeds', 'Required for']];
+    lpOpenExportPanel({
+        title: 'Export the pull plan', slug: 'pull-plan', dateLabel: 'Start', cols,
+        filtered: () => brFiltered(), all: () => brUI.items.slice(),
+        dateOf: x => schedDayKey(new Date(x.start)),
+        value: (x, k) => k === 'start' || k === 'end' ? schedDayKey(new Date(x[k])) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'critical' ? (x.critical ? 'Yes' : 'No') : k === 'feeds' ? brFeeds(x.id).join('; ') : x[k]
+    });
 }
 
 // Planning tools: the existing planner, shown in place of the new screen

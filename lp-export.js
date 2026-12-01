@@ -1,0 +1,108 @@
+// Export panel shared by The Bridge, Tamper Seals and Power Flow (ArcLab
+// redesign, ARC-532; canvas 1796130077-6475 adds the date range).
+//
+// lpOpenExportPanel({ title, slug, dateLabel?, filtered(), all(),
+//   dateOf?(row) -> 'YYYY-MM-DD' | '', cols: [[key, label]], value(row, key) })
+// Date range: All dates, Next 7 days, Next 3 weeks, Last 30 days, Custom.
+// CSV only (the canvas also offers PDF).
+
+const lpExp = { opts: null, range: 'all', from: '', to: '', scope: 'filtered', cols: [], done: '' };
+
+function lpOpenExportPanel(opts) {
+    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]) });
+    lpExp.opts = opts;
+    lpExp.done = '';
+    lpRenderExportPanel();
+}
+
+function lpExportRange() {
+    const today = schedDayKey(new Date());
+    const add = n => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + n); return schedDayKey(d); };
+    const r = lpExp.range;
+    const from = r === 'custom' ? (lpExp.from || today) : (r === 'week' || r === '3w') ? today : r === 'past30' ? add(-30) : '';
+    const to = r === 'custom' ? (lpExp.to || add(14)) : r === 'week' ? add(6) : r === '3w' ? add(20) : r === 'past30' ? today : '';
+    return { from, to, bad: r === 'custom' && !!from && !!to && from > to };
+}
+
+function lpExportRows() {
+    const o = lpExp.opts;
+    const { from, to, bad } = lpExportRange();
+    const base = lpExp.scope === 'all' ? o.all() : o.filtered();
+    const rows = lpExp.range === 'all' || !o.dateOf ? base
+        : base.filter(r => { const v = o.dateOf(r); return v && (!from || v >= from) && (!to || v <= to); });
+    return { rows, from, to, bad };
+}
+
+const lpExpDay = iso => iso ? schedFmtDate(new Date(iso + 'T00:00:00')) : '';
+
+function lpRenderExportPanel() {
+    const o = lpExp.opts;
+    const el = schedEnsureDrawer();
+    schedDrawerRowId = null;
+    const { rows, from, to, bad } = lpExportRows();
+    const seg = (name, list, cur) => '<div class="seg" role="group" aria-label="' + schedEsc(name) + '" style="flex-wrap: wrap;">' +
+        list.map(x => '<button type="button" class="seg-btn' + (x[0] === cur ? ' on' : '') + '" aria-pressed="' + (x[0] === cur) + '" data-lpexp="' + name + '" data-v="' + x[0] + '">' + schedEsc(x[1]) + '</button>').join('') + '</div>';
+    const fN = o.filtered().length, aN = o.all().length;
+    const rangeNote = lpExp.range === 'all' ? 'No date limit.'
+        : lpExpDay(from) + ' to ' + lpExpDay(to) + ' · ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' in range, by ' + (o.dateLabel || 'date').toLowerCase();
+    el.innerHTML = '<div class="al-card lp-drawer-card">' +
+        '<div class="lp-drawer-top"><h2 class="lp-form-h">' + schedEsc(o.title) + '</h2><button type="button" class="icon-btn" aria-label="Close export" onclick="schedCloseDrawer()">' + SCHED_ICON_X + '</button></div>' +
+        '<div class="lp-form-f"><span class="lbl">Format</span>' + seg('fmt', [['csv', 'CSV']], 'csv') + '</div>' +
+        (o.dateOf ? '<div class="lp-form-f"><span class="lbl">Date range</span>' + seg('range', [['all', 'All dates'], ['week', 'Next 7 days'], ['3w', 'Next 3 weeks'], ['past30', 'Last 30 days'], ['custom', 'Custom']], lpExp.range) +
+            (lpExp.range === 'custom' ? '<div class="lp-form-row"><label class="lp-form-l"><span>Start date</span><input class="input" type="date" data-lpexpd="from" value="' + schedEsc(from) + '"></label><label class="lp-form-l"><span>End date</span><input class="input" type="date" data-lpexpd="to" value="' + schedEsc(to) + '"></label></div>' : '') +
+            (bad ? '<span class="lp-err">The end date is before the start date.</span>' : '') +
+            '<span class="lp-muted">' + schedEsc(rangeNote) + '</span></div>' : '') +
+        '<div class="lp-form-f"><span class="lbl">Rows</span>' + seg('scope', [['filtered', 'Filtered (' + fN + ')'], ['all', 'All (' + aN + ')']], lpExp.scope) + '</div>' +
+        '<div class="lp-form-f"><div class="lp-form-colhead"><span class="lbl" style="flex-grow: 1;">Columns · ' + lpExp.cols.length + ' of ' + o.cols.length + '</span>' +
+            '<button type="button" class="btn btn-outline lp-mini" data-lpexpall="1">All</button><button type="button" class="btn btn-outline lp-mini" data-lpexpall="0">None</button></div>' +
+            '<div class="lp-form-cols">' + o.cols.map(c => '<label class="lp-chk"><input type="checkbox" data-lpexpcol="' + c[0] + '"' + (lpExp.cols.includes(c[0]) ? ' checked' : '') + '> ' + schedEsc(c[1]) + '</label>').join('') + '</div></div>' +
+        (lpExp.done ? '<div class="banner" role="status"><span>' + schedEsc(lpExp.done) + '</span></div>' : '') +
+        '<div class="lp-drawer-actions"><button type="button" class="btn btn-primary" data-lpexpgo="1"' + (bad || !lpExp.cols.length || !rows.length ? ' disabled' : '') + '>Download CSV</button>' +
+            '<button type="button" class="btn btn-outline" onclick="schedCloseDrawer()">Cancel</button></div>' +
+        '</div>';
+    el.onclick = e => {
+        const s = e.target.closest('[data-lpexp]');
+        if (s) { if (s.dataset.lpexp !== 'fmt') lpExp[s.dataset.lpexp] = s.dataset.v; lpExp.done = ''; lpRenderExportPanel(); return; }
+        const a = e.target.closest('[data-lpexpall]');
+        if (a) { lpExp.cols = a.dataset.lpexpall === '1' ? o.cols.map(c => c[0]) : []; lpRenderExportPanel(); return; }
+        if (e.target.closest('[data-lpexpgo]')) lpDoExport();
+    };
+    el.onchange = e => {
+        const cb = e.target.closest('[data-lpexpcol]');
+        if (cb) { const k = cb.dataset.lpexpcol; lpExp.cols = o.cols.map(c => c[0]).filter(x => x === k ? cb.checked : lpExp.cols.includes(x)); lpRenderExportPanel(); return; }
+        const d = e.target.closest('[data-lpexpd]');
+        if (d) { const r = lpExportRange(); lpExp.from = r.from; lpExp.to = r.to; lpExp[d.dataset.lpexpd] = d.value; lpRenderExportPanel(); }
+    };
+    el.hidden = false;
+}
+
+function lpDoExport() {
+    const o = lpExp.opts;
+    const { rows, from, to } = lpExportRows();
+    const cols = o.cols.filter(c => lpExp.cols.includes(c[0]));
+    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const text = '﻿' + [cols.map(c => esc(c[1])).join(',')].concat(rows.map(r => cols.map(c => esc(o.value(r, c[0]))).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    const proj = String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'launchpad').toLowerCase();
+    a.download = 'launchpad-' + proj + '-' + o.slug + (lpExp.range === 'all' ? '' : '-' + from + '-to-' + to) + '-' + schedDayKey(new Date()) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const per = lpExp.range === 'all' ? '' : ' for ' + lpExpDay(from) + ' to ' + lpExpDay(to);
+    lpExp.done = 'Downloaded ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' × ' + cols.length + ' column' + (cols.length === 1 ? '' : 's') + ' as CSV' + per + '.';
+    lpRenderExportPanel();
+}
+
+// The Filters button and panel the canvas puts in each screen's toolbar.
+// count: filters on; open: panel open. Returns [buttonHtml, clearHtml].
+function lpFilterButton(prefix, count, open) {
+    return '<button type="button" class="btn btn-outline fbtn' + (count ? ' on' : '') + '" aria-expanded="' + !!open + '" aria-controls="' + prefix + '-filter-panel" data-' + prefix + 'filters="1">' +
+        '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5l-4.2-5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Filters' +
+        (count ? '<span class="fbadge">' + count + '</span>' : '') + '</button>' +
+        (count ? '<button type="button" class="fclear" data-' + prefix + 'clear="1">Clear all</button>' : '');
+}
+function lpFilterPanel(prefix, fieldsHtml, count, countText) {
+    return '<div id="' + prefix + '-filter-panel" class="fpanel" role="group" aria-label="All filters"><div class="fpanel-row">' + fieldsHtml + '</div>' +
+        '<div class="fpanel-foot"><span class="cap-s">' + (count ? count + (count === 1 ? ' filter on' : ' filters on') + ' · ' + schedEsc(countText) : 'No filters on') + '</span>' +
+        '<button type="button" class="btn btn-primary" style="min-height: 34px;" data-' + prefix + 'filters="1">Done</button></div></div>';
+}

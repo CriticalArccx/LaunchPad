@@ -229,3 +229,31 @@
 #sched-drawer .pf-seals { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 #sched-drawer .pf-mono { font: 600 13px/1.5 ui-monospace, 'Roboto Mono', Menlo, monospace; }
 @media (max-width: 768px) { .pf-ds .pf-diagram { padding: 16px; } .pf-ds .pf-cols { gap: 24px; } }
+
+/* ---------- Seal Form preview note and QR code window (canvas 1796130077-6475) ---------- */
+#sealform-view .sf-prev { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 24px 0; padding: 12px 14px; border-radius: 10px; background: #e1eafb; color: #1d3a66; font: 430 13.5px/1.5 'Roboto', sans-serif; }
+#sealform-view .sf-prev-t { display: flex; flex-direction: column; gap: 2px; flex: 1 1 360px; }
+#sealform-view .sf-prev strong { font-size: 14px; font-weight: 600; }
+#sealFormQrModal .qr-back { position: fixed; inset: 0; background: rgba(20, 23, 24, .45); z-index: 3000; }
+#sealFormQrModal .qr-modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3001; width: min(440px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; background: #fff; color: #141718; border-radius: 12px; box-shadow: 0 24px 48px rgba(20, 23, 24, .28); font-family: 'Roboto', sans-serif; }
+#sealFormQrModal .qr-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 14px 20px; border-bottom: 1px solid #e7e5df; }
+#sealFormQrModal .qr-head h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 600; }
+#sealFormQrModal .qr-x { all: unset; cursor: pointer; width: 32px; height: 32px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; font-size: 22px; }
+#sealFormQrModal .qr-x:hover { background: #f3f2ee; }
+#sealFormQrModal .qr-x:focus-visible { outline: 2px solid #4ebd4f; }
+#sealFormQrModal .qr-body { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 20px; }
+#sealFormQrModal .qr-f { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
+#sealFormQrModal .qr-input { min-height: 40px; padding: 0 12px; border: 1px solid #b2aea4; border-radius: 6px; font: 430 14px 'Roboto', sans-serif; }
+#sealFormQrModal .qr-img { display: flex; justify-content: center; align-items: center; height: 236px; border: 1.5px dashed #b2aea4; border-radius: 10px; background: #fbfaf8; }
+#sealFormQrModal .qr-ph { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #4e4c46; text-align: center; }
+#sealFormQrModal .qr-ph small { font-size: 12px; color: #6a675f; max-width: 220px; }
+#sealFormQrModal .qr-url { display: block; font-size: 11.5px; color: #4e4c46; word-break: break-all; text-align: center; }
+#sealFormQrModal .qr-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: #6a675f; }
+#sealFormQrModal .qr-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+#sealFormQrModal .qr-actions a.btn { text-decoration: none; }
+body.dark-mode #sealform-view .sf-prev { background: #1b2a40; color: #c9daf6; }
+body.dark-mode #sealFormQrModal .qr-modal { background: #1c1f21; color: #f3f2ee; }
+body.dark-mode #sealFormQrModal .qr-head { border-color: #35342f; }
+body.dark-mode #sealFormQrModal .qr-input { background: #141718; color: #f3f2ee; border-color: #4a4842; }
+body.dark-mode #sealFormQrModal .qr-url, body.dark-mode #sealFormQrModal .qr-note { color: #b2aea4; }
+@media (max-width: 768px) { #sealform-view .sf-prev { margin: 12px 16px 0; } }

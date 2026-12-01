@@ -82,6 +82,7 @@ function tsRender() {
     const n = k => by[k] || 0;
     const statuses = [...new Set(all.map(r => String(r.status || '')).filter(Boolean))].sort();
     const dupCount = tsDupSet().size;
+    const nF = (tsUI.status ? 1 : 0) + (tsUI.dupOnly ? 1 : 0);
     const views = [['list', 'List'], ['card', 'Cards'], ['calendar', 'Calendar']];
     box.innerHTML = `
       <div class="stats-grid">${[['Seals on record', all.length, ''], ['Applied', n('success'), ''], ['Broken', n('failure'), 'Need re-seal'], ['Re-inspection due', n('inProgress'), '']].map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div>${s[2] ? `<div class="al-stat__source">${s[2]}</div>` : ''}</div>`).join('')}</div>
@@ -93,11 +94,11 @@ function tsRender() {
         <div class="lp-tb-row">
           <div class="seg" role="group" aria-label="View">${views.map(v => `<button type="button" class="seg-btn${tsUI.view === v[0] ? ' on' : ''}" aria-pressed="${tsUI.view === v[0]}" data-tsview="${v[0]}">${v[1]}</button>`).join('')}</div>
           <div style="flex: 1 1 220px; max-width: 360px;"><label for="ts-search" class="lp-sr">Search seals</label><input id="ts-search" class="input" type="search" placeholder="Search" value="${tsEsc(tsUI.q)}"></div>
-          <label class="lp-sr" for="ts-status">Status</label>
-          <select id="ts-status" class="input" style="width: auto; min-width: 200px;"><option value="">All statuses (${all.length})</option>${statuses.map(s => `<option${tsUI.status === s ? ' selected' : ''}>${tsEsc(s)}</option>`).join('')}</select>
-          <button type="button" class="btn btn-outline toggle${tsUI.dupOnly ? ' on' : ''}" aria-pressed="${tsUI.dupOnly}" data-tsdup="1">Duplicates only (${dupCount})</button>
+          ${lpFilterButton('ts', nF, tsUI.filtersOpen)}
           <span class="lp-muted lp-count">${list.length} of ${all.length} seals</span>
         </div>
+        ${tsUI.filtersOpen ? lpFilterPanel('ts', `<label class="fl"><span class="lbl">Status</span><select id="ts-status" class="input" style="width: auto; min-width: 200px;"><option value="">All statuses (${all.length})</option>${statuses.map(s => `<option${tsUI.status === s ? ' selected' : ''}>${tsEsc(s)}</option>`).join('')}</select></label>
+          <button type="button" class="btn btn-outline toggle${tsUI.dupOnly ? ' on' : ''}" aria-pressed="${tsUI.dupOnly}" data-tsdup="1">Duplicates only (${dupCount})</button>`, nF, `${list.length} of ${all.length} seals`) : ''}
       </div>
       <div class="ts-view">${list.length ? tsViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     tsWire(box);
@@ -159,6 +160,8 @@ function tsWire(box) {
         const t = e.target;
         const v = t.closest('[data-tsview]'); if (v) { tsUI.view = v.dataset.tsview; tsRender(); return; }
         if (t.closest('[data-tsdup]')) { tsUI.dupOnly = !tsUI.dupOnly; tsRender(); return; }
+        if (t.closest('[data-tsfilters]')) { tsUI.filtersOpen = !tsUI.filtersOpen; tsRender(); return; }
+        if (t.closest('[data-tsclear]')) { tsUI.status = ''; tsUI.dupOnly = false; tsRender(); return; }
         const o = t.closest('[data-tsopen]'); if (o) { tsUI.open[o.dataset.tsopen] = !tsUI.open[o.dataset.tsopen]; tsRender(); return; }
         const c = t.closest('[data-tscal]'); if (c) { const n = Number(c.dataset.tscal); const d = new Date(); tsUI.cal = n === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(tsUI.cal.getFullYear(), tsUI.cal.getMonth() + n, 1); tsRender(); return; }
         const s = t.closest('[data-seal]'); if (s) { tsUI.sel = s.dataset.seal; tsRender(); tsOpenSeal(s.dataset.seal); }
@@ -189,6 +192,16 @@ function tsOpenSeal(id) {
       </div>`;
     el.hidden = false;
     el.scrollTop = 0;
+}
+// Export with the date range (by inspection date).
+function tsExport() {
+    lpOpenExportPanel({
+        title: 'Export the seal log', slug: 'tamper-seals', dateLabel: 'Inspection date',
+        cols: [['seal_number', 'Seal #'], ['asset_name', 'Asset'], ['location', 'Area'], ['sub_area', 'Sub area'], ['status', 'Status'], ['inspection_date', 'Inspection date'], ['signoff', 'Sign-off'], ['break_date', 'Break date'], ['break_reason', 'Break reason'], ['inspection_notes', 'Notes']],
+        filtered: () => tsFiltered(), all: () => tsUI.rows.slice(),
+        dateOf: r => String(r.inspection_date || '').slice(0, 10),
+        value: (r, k) => /date$/.test(k) ? String(r[k] || '').slice(0, 10) : r[k]
+    });
 }
 function tsViewAsset(tag) { if (typeof eqOpenAsset === 'function') eqOpenAsset(tag); }
 function tsGoSealForm() {
@@ -224,7 +237,7 @@ if (typeof schedBandActions === 'function') {
         _tsBand(viewType);
         if (viewType !== 'tamperseals') return;
         const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="tsOpenTools()">Seal tools</button><button type="button" class="btn btn-primary" onclick="tsOpenTools()">Log seals</button>`;
+        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="tsExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button><button type="button" class="btn btn-outline" onclick="tsOpenTools()">Seal tools</button><button type="button" class="btn btn-primary" onclick="tsOpenTools()">Log seals</button>`;
     };
 }
 if (typeof updatePageBand === 'function') {
@@ -235,13 +248,4 @@ if (typeof updatePageBand === 'function') {
     };
 }
 
-// Seal Form page band: the QR code people scan to reach the form.
-if (typeof schedBandActions === 'function') {
-    const _sfBand = schedBandActions;
-    schedBandActions = function (viewType) {
-        _sfBand(viewType);
-        if (viewType !== 'sealform') return;
-        const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = '<button type="button" class="btn btn-outline" onclick="openSealFormQrModal()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="2" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><rect x="9.5" y="2" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9.5" width="4.5" height="4.5" rx=".8" stroke="currentColor" stroke-width="1.4"/><path d="M9.5 9.5h2v2M14 9.5v4.5H9.5v-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>QR code</button>';
-    };
-}
+// Seal Form: the QR code button sits in the preview note above the form (canvas 1796130077-6475).

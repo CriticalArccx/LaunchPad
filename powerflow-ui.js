@@ -107,7 +107,7 @@ function pfBadge(state, label, size) {
 
 function pfFiltered() {
     const q = pfUI.q.trim().toLowerCase();
-    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) &&
+    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) && (!pfUI.status || n.status === pfUI.status) &&
         (!q || [n.tag, n.title, n.type, n.section, n.fed, n.assetName, n.statusLabel, n.match].some(v => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -158,6 +158,7 @@ function pfAssetsHtml() {
     const needs = pfUI.tags.filter(t => t.statusLabel === 'Needs decision').length;
     const sections = [...new Set(all.map(n => n.section))].sort();
     const imp = pfUI.imp;
+    const nF = (pfUI.status ? 1 : 0) + (pfUI.section ? 1 : 0);
     const impText = imp ? `Drawing imported ${schedFmtDate(new Date(imp.created_at))} · ${all.length} assets · newest import wins` : '';
     let body;
     if (!list.length) body = '<div class="lp-empty">Nothing matches this search or filter.</div>';
@@ -182,10 +183,13 @@ function pfAssetsHtml() {
       <div class="filter-dock"><div class="lp-tb-row">
         ${pfSeg('View', [['diagram', 'Diagram'], ['card', 'Cards'], ['list', 'List']], pfUI.view, 'data-pfview', true)}
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="pf-search" class="lp-sr">Search the drawing</label><input id="pf-search" class="input" type="search" placeholder="Search" value="${pfEsc(pfUI.q)}"></div>
-        <label class="lp-sr" for="pf-section">Section</label><select id="pf-section" class="input" style="width: auto; min-width: 180px;"><option value="">All sections</option>${sections.map(s => `<option${pfUI.section === s ? ' selected' : ''}>${pfEsc(s)}</option>`).join('')}</select>
-        ${pfUI.view === 'diagram' ? `<span class="lbl">Colour by</span>${pfSeg('Colour by', [['status', 'Commissioning status'], ['sched', 'Scheduled activities']], pfUI.colour, 'data-pfcolour')}` : ''}
+        ${lpFilterButton('pf', nF, pfUI.filtersOpen)}
         <span class="lp-muted lp-count">${list.length} of ${all.length} assets</span>
-      </div></div>
+      </div>
+      ${pfUI.filtersOpen ? lpFilterPanel('pf', `<label class="fl"><span class="lbl">Cx level</span><select id="pf-status" class="input" style="width: auto; min-width: 200px;"><option value="">All levels</option>${PF_STATE_ORDER.map(k => `<option value="${k}"${pfUI.status === k ? ' selected' : ''}>${PF_STATE_LABELS[k]}</option>`).join('')}</select></label>
+        <label class="fl"><span class="lbl">Section</span><select id="pf-section" class="input" style="width: auto; min-width: 180px;"><option value="">All sections</option>${sections.map(s => `<option${pfUI.section === s ? ' selected' : ''}>${pfEsc(s)}</option>`).join('')}</select></label>
+        ${pfUI.view === 'diagram' ? `<div class="fl"><span class="lbl">Colour by</span>${pfSeg('Colour by', [['status', 'Commissioning status'], ['sched', 'Scheduled activities']], pfUI.colour, 'data-pfcolour')}</div>` : ''}`, nF, `${list.length} of ${all.length} assets`) : ''}
+      </div>
       ${body}
       ${pfUI.view === 'diagram' ? `<div class="pf-legend"><span class="lbl">Levels</span>${PF_STATE_ORDER.map(k => pfBadge(k, PF_STATE_LABELS[k])).join('')}<span class="lp-muted" style="margin-left: auto;">${pfEsc(impText)}</span></div>` : ''}`;
 }
@@ -209,7 +213,7 @@ function pfDiagramHtml(list) {
 function pfMatchupHtml() {
     const all = pfUI.tags;
     const q = pfUI.q.trim().toLowerCase();
-    const list = all.filter(t => !q || [t.tag, t.asset, t.rule, t.edge, t.sheet, t.section, t.statusLabel].some(v => String(v || '').toLowerCase().includes(q)));
+    const list = all.filter(t => (!pfUI.mstatus || t.status === pfUI.mstatus) && (!q || [t.tag, t.asset, t.rule, t.edge, t.sheet, t.section, t.statusLabel].some(v => String(v || '').toLowerCase().includes(q))));
     const labels = { inProgress: 'Needs decision', success: 'Matched', partial: 'Drawing only', draft: 'Track only', closed: 'Ignored' };
     const order = ['inProgress', 'success', 'partial', 'draft', 'closed'];
     const by = k => all.filter(t => t.status === k).length;
@@ -236,8 +240,11 @@ function pfMatchupHtml() {
       <div class="filter-dock"><div class="lp-tb-row">
         ${pfSeg('View', [['list', 'List'], ['card', 'Cards']], pfUI.mview, 'data-pfmview', true)}
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="pf-search" class="lp-sr">Search tags</label><input id="pf-search" class="input" type="search" placeholder="Search" value="${pfEsc(pfUI.q)}"></div>
+        ${lpFilterButton('pf', pfUI.mstatus ? 1 : 0, pfUI.filtersOpen)}
         <span class="lp-muted lp-count">${list.length} of ${all.length} tags</span>
-      </div></div>${body}`;
+      </div>
+      ${pfUI.filtersOpen ? lpFilterPanel('pf', `<label class="fl"><span class="lbl">Decision</span><select id="pf-mstatus" class="input" style="width: auto; min-width: 180px;"><option value="">All decisions</option>${order.map(k => `<option value="${k}"${pfUI.mstatus === k ? ' selected' : ''}>${labels[k]}</option>`).join('')}</select></label>`, pfUI.mstatus ? 1 : 0, `${list.length} of ${all.length} tags`) : ''}
+      </div>${body}`;
 }
 
 function pfWire(box) {
@@ -247,11 +254,15 @@ function pfWire(box) {
         const v = t.closest('[data-pfview]'); if (v) { pfUI.view = v.dataset.pfview; pfRender(); return; }
         const mv = t.closest('[data-pfmview]'); if (mv) { pfUI.mview = mv.dataset.pfmview; pfRender(); return; }
         const c = t.closest('[data-pfcolour]'); if (c) { pfUI.colour = c.dataset.pfcolour; pfRender(); return; }
+        if (t.closest('[data-pffilters]')) { pfUI.filtersOpen = !pfUI.filtersOpen; pfRender(); return; }
+        if (t.closest('[data-pfclear]')) { if (pfUI.tab === 'matchup') pfUI.mstatus = ''; else { pfUI.status = ''; pfUI.section = ''; } pfRender(); return; }
         const s = t.closest('[data-pf]'); if (s) { pfUI.sel = s.dataset.pf; pfRender(); pfOpenNode(pfUI.sel); }
     };
     const q = box.querySelector('#pf-search');
     if (q) q.oninput = () => { pfUI.q = q.value; clearTimeout(pfUI._t); pfUI._t = setTimeout(() => { pfRender(); const n = document.getElementById('pf-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const sec = box.querySelector('#pf-section'); if (sec) sec.onchange = () => { pfUI.section = sec.value; pfRender(); };
+    const st = box.querySelector('#pf-status'); if (st) st.onchange = () => { pfUI.status = st.value; pfRender(); };
+    const ms = box.querySelector('#pf-mstatus'); if (ms) ms.onchange = () => { pfUI.mstatus = ms.value; pfRender(); };
 }
 
 function pfOpenNode(id) {
@@ -285,16 +296,15 @@ function pfViewAsset(tag) {
 }
 
 function pfExport() {
-    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const isTags = pfUI.tab === 'matchup';
-    const head = isTags ? ['Drawing tag', 'LaunchPad asset', 'How it matched', 'Edge case', 'Sheet', 'Decision'] : ['Tag', 'Description', 'Type', 'Section', 'Fed from', 'Source', 'Match-up', 'Cx level', 'Next activity'];
-    const rows = isTags ? pfUI.tags.map(t => [t.tag, t.asset, t.rule, t.edge, t.sheet, t.statusLabel]) : pfFiltered().map(n => [n.tag, n.title, n.type, n.section, n.fed, n.source, n.match, n.statusLabel, n.nextText]);
-    const text = '﻿' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-    a.download = `launchpad-${String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'launchpad').toLowerCase()}-power-flow-${isTags ? 'match-up-' : ''}${schedDayKey(new Date())}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (pfUI.tab === 'matchup') {
+        lpOpenExportPanel({ title: 'Export the match-up', slug: 'power-flow-match-up',
+            cols: [['tag', 'Drawing tag'], ['asset', 'LaunchPad asset'], ['rule', 'How it matched'], ['edge', 'Edge case'], ['sheet', 'Sheet'], ['statusLabel', 'Decision']],
+            filtered: () => pfUI.tags.filter(t => !pfUI.mstatus || t.status === pfUI.mstatus), all: () => pfUI.tags.slice(), value: (t, k) => t[k] });
+        return;
+    }
+    lpOpenExportPanel({ title: 'Export drawing assets', slug: 'power-flow',
+        cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['source', 'Source'], ['match', 'Match-up'], ['statusLabel', 'Cx level'], ['nextText', 'Next activity']],
+        filtered: () => pfFiltered(), all: () => pfUI.nodes.slice(), value: (n, k) => n[k] });
 }
 
 // Setup and match-up: the existing tools (import, rules, decisions, setup log).
