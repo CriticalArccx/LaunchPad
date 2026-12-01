@@ -77,7 +77,36 @@ Power Flow "Setup and match-up", Dashboard "Classic dashboard".
   asset list but on no drawing.
 
 ### Settings
-_Filled in when the Settings page lands._
+- **A page inside the app**, opened from the nav's Settings button, not a
+  separate page with "Back to LaunchPad". Every signed-in user can open it;
+  non-admins see Appearance and the rules read-only.
+- **Equipment phase rules are read-only.** They belong to each project's
+  Google Sheet (system of record) and sync into LaunchPad, so they are shown
+  with a note to change them in the Sheet. The preview shows the status the
+  Sheet worked out for a real asset, because the counts behind each
+  condition aren't synced.
+- **Explicit Save.** Rule edits are saved with "Save rules"; "Reset to
+  example rules" became "Discard changes".
+- **Extra sections in the left nav** (product owner decisions): Manage
+  access and Asset attributes, Dropdown lists and Modules (open the existing
+  windows), and "Module settings" for each module's own settings.
+- **Rules format.** `readiness_rules` is saved as
+  `{ version: 2, tree, types, status }`; projects with the older
+  `{ activity: [checks] }` rules keep working and are shown as trees.
+
+### Product owner review (2026-12-01)
+- **Dark mode covers the whole screen**, not just the header and nav
+  (`css/launchpad-dark.css`). This replaces the earlier header-and-nav-only
+  choice.
+- **Header:** larger project and CriticalArc logos, "LaunchPad" in green,
+  and no project code or name beside it (the project logo names the site).
+  The header is 80px tall.
+- **Schedule list** runs the full width of the card; status text wraps
+  inside its badge.
+- **Asset panel** lists checklists by number (from the Equipment Tracker
+  rows; the CxAlloy summary has no numbers).
+- **Equipment Checklists tiles** show the checklist number on top and the
+  status below, without brackets.
 
 ### Trainings and help
 - **One help button.** The four hard-coded help windows (sign-in, Schedule,
