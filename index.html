@@ -6179,7 +6179,7 @@ async function updateMemberRole(email, newRole) {
     const { data: updatedRows, error } = await _supabase
         .from(T('authorized_editors'))
         .update({ role: newRole, is_admin: newRole === 'admin' })
-        .ilike('email', email)
+        .ilike('email', lpEmailPattern(email))
         .select();
 
     if (error) {
@@ -6433,7 +6433,7 @@ async function grantProjectAccess(email, company, role, ctx) {
         const { data: existingMember, error: lookupError } = await _supabase
             .from(`${ctx.tablePrefix}authorized_editors`)
             .select('email')
-            .ilike('email', emailLower)
+            .ilike('email', lpEmailPattern(emailLower))
             .maybeSingle();
 
         if (lookupError) throw lookupError;
@@ -6442,7 +6442,7 @@ async function grantProjectAccess(email, company, role, ctx) {
             const { data: updatedRows, error: updateError } = await _supabase
                 .from(`${ctx.tablePrefix}authorized_editors`)
                 .update({ company: company, role: role, is_admin: role === 'admin' })
-                .ilike('email', emailLower)
+                .ilike('email', lpEmailPattern(emailLower))
                 .select();
 
             if (updateError) throw updateError;
@@ -6532,7 +6532,7 @@ async function inviteUser() {
     btn.textContent = 'Inviting...';
     try {
         const { data: current, error: currentErr } = await _supabase
-            .from(T('authorized_editors')).select('email, role').ilike('email', email).maybeSingle();
+            .from(T('authorized_editors')).select('email, role').ilike('email', lpEmailPattern(email)).maybeSingle();
         if (currentErr) throw currentErr;
         if (current) {
             showInviteResult(`${email} already has access to this project (${current.role || 'editor'}). Change their role on the Members tab.`, false);
@@ -6547,8 +6547,8 @@ async function inviteUser() {
         let hasAccount = (memberships || []).length > 0;
         if (!hasAccount) {
             const { data: legacy } = await _supabase
-                .from(`${DEFAULT_PROJECT_KEY}authorized_editors`).select('email').ilike('email', email).maybeSingle();
-            hasAccount = !!legacy;
+                .from(`${DEFAULT_PROJECT_KEY}authorized_editors`).select('email').ilike('email', lpEmailPattern(email)).limit(1);
+            hasAccount = !!(legacy && legacy.length);
         }
 
         const membershipError = await grantProjectAccess(email, company, role, requestProjectContext());
@@ -7349,6 +7349,10 @@ async function completeAppLaunch() {
 // for teams who don't touch the new registry at all.
 const DEFAULT_PROJECT_KEY = 'CASB';
 
+// An email as an exact, case-insensitive ilike pattern: \, % and _ are
+// escaped so they aren't read as wildcards.
+function lpEmailPattern(email) { return String(email || '').toLowerCase().replace(/[\\%_]/g, '\\$&'); }
+
 // Loads one project's row from launchpad_projects into window.LP_CONFIG.
 async function applyProjectConfig(projectKey) {
     const { data: project, error } = await _supabase
@@ -7432,11 +7436,14 @@ async function selectProject(userEmail, knownUser) {
         // just signed up for a LaunchPad account and hasn't requested
         // access to any project yet. Distinguish them by checking whether
         // they're a real row in the default project's own table.
-        const { data: legacyMember } = await _supabase
+        // Exact, case-insensitive match: _ and % in an email are escaped, so
+        // they aren't read as wildcards (same as verifyPermission()).
+        const { data: legacyRows } = await _supabase
             .from(`${DEFAULT_PROJECT_KEY}authorized_editors`)
             .select('email')
-            .ilike('email', userEmail)
-            .maybeSingle();
+            .ilike('email', lpEmailPattern(userEmail))
+            .limit(1);
+        const legacyMember = (legacyRows || [])[0] || null;
 
         // The picker is always the first page (product owner, 2026-12-01):
         // a legacy member sees the default project as a card to open,

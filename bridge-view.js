@@ -7216,7 +7216,7 @@ export class BridgeView extends HTMLElement {
             const { data: existing } = await this._supabase
                 .from(accessRequestsTable)
                 .select('email')
-                .ilike('email', this.USER_EMAIL)
+                .ilike('email', String(this.USER_EMAIL || '').toLowerCase().replace(/[\\%_]/g, '\\$&'))
                 .maybeSingle();
 
             if (!existing) {
