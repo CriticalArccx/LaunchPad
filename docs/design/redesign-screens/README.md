@@ -55,7 +55,7 @@ removed in the second review.)
   The Bridge); otherwise it says so.
 
 ### Dashboard
-- **Export is CSV only** (no PDF). It uses the shared export panel and its
+- **Export is CSV or PDF.** It uses the shared export panel and its
   options follow the tab (2026-12-02): each tab picks its columns and what
   to include (Issue tracking: statuses and a creation-date range;
   Checklists: levels; Functional tests: results; Equipment: statuses;
@@ -151,6 +151,11 @@ removed in the second review.)
 - **The project picker is always the first page** after sign-in, including
   for people with no project memberships who were only in CASB's old editor
   list (they used to be taken straight into CASB; CASB is now a card).
+- **PDF export** on Equipment, The Bridge, Tamper Seals, Power Flow and the
+  Dashboard: a print view of the chosen rows and columns, saved from the
+  browser's print dialog (as the Schedule's PDF). Landscape when there are
+  more than six columns; the Dashboard Overview has a heading per section.
+  Equipment's Export now opens the same panel.
 - **Header:** "LaunchPad" is centred in the header and larger (28px); on
   phones it stays beside the logo.
 - **No settings buttons inside modules.** Equipment's "System config" button
@@ -182,7 +187,7 @@ Schedule and Equipment are unchanged.
   Section and "Colour by"; Match-up gets a Decision filter.
 - **Export** on these screens opens a panel with a date range (All dates,
   Next 7 days, Next 3 weeks, Last 30 days, Custom), rows and columns
-  (`lp-export.js`). CSV only; the canvas also offers PDF. Power Flow has no
+  (`lp-export.js`). CSV or PDF (added 2026-12-02). Power Flow has no
   dates, so no range. Tamper Seals gains an Export button (by inspection
   date).
 - **Seal Form:** the "Seal Form preview" note with a QR code button is back

@@ -415,7 +415,7 @@ function brOpenInSchedule(id) {
 function brExport() {
     const cols = [['asset', 'Asset'], ['title', 'Activity'], ['contractor', 'Contractor'], ['area', 'Area'], ['start', 'Start'], ['end', 'Finish'], ['hours', 'Duration (h)'], ['status', 'Status'], ['critical', 'Critical path'], ['feeds', 'Required for']];
     lpOpenExportPanel({
-        title: 'Export the pull plan', slug: 'pull-plan', dateLabel: 'Start', cols,
+        title: 'Export the pull plan', report: 'The Bridge · Pull plan', slug: 'pull-plan', dateLabel: 'Start', cols,
         filtered: () => brFiltered(), all: () => brUI.items.slice(),
         dateOf: x => schedDayKey(new Date(x.start)),
         value: (x, k) => k === 'start' || k === 'end' ? schedDayKey(new Date(x[k])) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'critical' ? (x.critical ? 'Yes' : 'No') : k === 'feeds' ? brFeeds(x.id).join('; ') : x[k]

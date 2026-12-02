@@ -349,17 +349,18 @@ function eqOpenAsset(tag) {
     } else go();
 }
 
-// CSV export of the filtered assets (page band Export).
+// Export (page band): the shared export panel (lp-export.js), CSV or PDF.
+// "Filtered" follows the search and Filters panel.
 function eqExport() {
-    const list = eqFiltered();
-    const cols = [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']];
-    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const text = '﻿' + [cols.map(c => esc(c[1])).join(',')].concat(list.map(r => cols.map(c => esc(c[0] === 'state' ? EQ_STATE_LABELS[r.state] : r[c[0]])).join(','))).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-    a.download = `launchpad-${String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'project').toLowerCase()}-equipment-${schedDayKey(new Date())}.csv`;
-    document.body.appendChild(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+    if (typeof lpOpenExportPanel !== 'function') return;
+    const all = eqUI.rows.map(eqRecord), list = eqFiltered();
+    lpOpenExportPanel({
+        title: 'Export · Equipment', report: 'Equipment Tracker', slug: 'equipment',
+        filtered: () => list, all: () => all,
+        value: (r, k) => k === 'state' ? EQ_STATE_LABELS[r.state] : r[k],
+        groups: { label: 'Statuses', list: EQ_STATE_ORDER.map(k => [EQ_STATE_LABELS[k], EQ_STATE_LABELS[k]]), of: r => EQ_STATE_LABELS[r.state] },
+        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['phase', 'Building phase'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']]
+    });
 }
 
 // System config: the old tracker's settings. Opened only from the Settings

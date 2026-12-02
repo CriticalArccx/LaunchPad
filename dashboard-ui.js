@@ -847,7 +847,7 @@ function dbExport() {
     const tab = dbUI.tab;
     const M = dbExportModels();
     const tabName = DB_TABS.find(t => t[0] === tab)[1];
-    const base = { title: 'Export · ' + tabName, slug: 'dashboard-' + tab, scopeLabels: ['With dashboard filters', 'Everything'] };
+    const base = { title: 'Export · ' + tabName, report: 'Dashboard · ' + tabName, slug: 'dashboard-' + tab, scopeLabels: ['With dashboard filters', 'Everything'] };
     const v = (r, k) => r[k];
     const groupsFrom = (label, rows, of, order) => {
         const keys = dbUniq(rows.map(of)).filter(x => x !== '' && x != null);
@@ -891,7 +891,7 @@ function dbExport() {
         const f = dbOverviewRows(M.filtered), a = dbOverviewRows(M.all);
         lpOpenExportPanel(Object.assign(base, {
             filtered: () => f, all: () => a, value: v,
-            groups: { label: 'Sections', list: DB_OV_SECTIONS.map(x => [x, x]), of: r => r.section },
+            groups: { label: 'Sections', list: DB_OV_SECTIONS.map(x => [x, x]), of: r => r.section }, groupHeadings: true,
             cols: [['section', 'Section'], ['measure', 'Measure'], ['value', 'Value'], ['note', 'Note']]
         }));
     }

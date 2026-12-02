@@ -1,5 +1,6 @@
-// Export panel shared by The Bridge, Tamper Seals and Power Flow (ArcLab
-// redesign, ARC-532; canvas 1796130077-6475 adds the date range).
+// Export panel shared by Equipment, The Bridge, Tamper Seals, Power Flow and
+// the Dashboard (ArcLab redesign, ARC-532; canvas 1796130077-6475 adds the
+// date range).
 //
 // lpOpenExportPanel({ title, slug, dateLabel?, filtered(), all(),
 //   dateOf?(row) -> 'YYYY-MM-DD' | '', cols: [[key, label]], value(row, key),
@@ -11,10 +12,12 @@
 // groups adds an "Include" list (sections, statuses, levels...) whose
 // unticked entries are left out of the file.
 // Date range: All dates, Next 7 days, Next 3 weeks, Last 30 days, Custom.
-// CSV only (the canvas also offers PDF).
+// CSV (downloaded) or PDF (a print view of the chosen rows and columns,
+// saved from the browser's print dialog, as the Schedule's export does).
+// groupHeadings: true puts a heading above each Include group in the PDF.
 
 const LP_EXP_RANGES = { all: 'All dates', week: 'Next 7 days', '3w': 'Next 3 weeks', past7: 'Last 7 days', past30: 'Last 30 days', past90: 'Last 90 days', custom: 'Custom' };
-const lpExp = { opts: null, range: 'all', from: '', to: '', scope: 'filtered', cols: [], groups: [], done: '' };
+const lpExp = { opts: null, fmt: 'csv', range: 'all', from: '', to: '', scope: 'filtered', cols: [], groups: [], done: '' };
 
 function lpOpenExportPanel(opts) {
     if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [] });
@@ -57,7 +60,7 @@ function lpRenderExportPanel() {
         : lpExpDay(from) + ' to ' + lpExpDay(to) + ' · ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' in range, by ' + (o.dateLabel || 'date').toLowerCase();
     el.innerHTML = '<div class="al-card lp-drawer-card">' +
         '<div class="lp-drawer-top"><h2 class="lp-form-h">' + schedEsc(o.title) + '</h2><button type="button" class="icon-btn" aria-label="Close export" onclick="schedCloseDrawer()">' + SCHED_ICON_X + '</button></div>' +
-        '<div class="lp-form-f"><span class="lbl">Format</span>' + seg('fmt', [['csv', 'CSV']], 'csv') + '</div>' +
+        '<div class="lp-form-f"><span class="lbl">Format</span>' + seg('fmt', [['csv', 'CSV'], ['pdf', 'PDF']], lpExp.fmt) + '</div>' +
         (o.dateOf ? '<div class="lp-form-f"><span class="lbl">Date range</span>' + seg('range', (o.ranges || ['all', 'week', '3w', 'past30', 'custom']).map(k => [k, LP_EXP_RANGES[k]]), lpExp.range) +
             (lpExp.range === 'custom' ? '<div class="lp-form-row"><label class="lp-form-l"><span>Start date</span><input class="input" type="date" data-lpexpd="from" value="' + schedEsc(from) + '"></label><label class="lp-form-l"><span>End date</span><input class="input" type="date" data-lpexpd="to" value="' + schedEsc(to) + '"></label></div>' : '') +
             (bad ? '<span class="lp-err">The end date is before the start date.</span>' : '') +
@@ -74,12 +77,12 @@ function lpRenderExportPanel() {
             '<button type="button" class="btn btn-outline lp-mini" data-lpexpall="1">All</button><button type="button" class="btn btn-outline lp-mini" data-lpexpall="0">None</button></div>' +
             '<div class="lp-form-cols">' + o.cols.map(c => '<label class="lp-chk"><input type="checkbox" data-lpexpcol="' + c[0] + '"' + (lpExp.cols.includes(c[0]) ? ' checked' : '') + '> ' + schedEsc(c[1]) + '</label>').join('') + '</div></div>' +
         (lpExp.done ? '<div class="banner" role="status"><span>' + schedEsc(lpExp.done) + '</span></div>' : '') +
-        '<div class="lp-drawer-actions"><button type="button" class="btn btn-primary" data-lpexpgo="1"' + (bad || !lpExp.cols.length || !rows.length ? ' disabled' : '') + '>Download CSV</button>' +
+        '<div class="lp-drawer-actions"><button type="button" class="btn btn-primary" data-lpexpgo="1"' + (bad || !lpExp.cols.length || !rows.length ? ' disabled' : '') + '>' + (lpExp.fmt === 'pdf' ? 'Generate PDF' : 'Download CSV') + '</button>' +
             '<button type="button" class="btn btn-outline" onclick="schedCloseDrawer()">Cancel</button></div>' +
         '</div>';
     el.onclick = e => {
         const s = e.target.closest('[data-lpexp]');
-        if (s) { if (s.dataset.lpexp !== 'fmt') lpExp[s.dataset.lpexp] = s.dataset.v; lpExp.done = ''; lpRenderExportPanel(); return; }
+        if (s) { lpExp[s.dataset.lpexp] = s.dataset.v; lpExp.done = ''; lpRenderExportPanel(); return; }
         const a = e.target.closest('[data-lpexpall]');
         if (a) { lpExp.cols = a.dataset.lpexpall === '1' ? o.cols.map(c => c[0]) : []; lpRenderExportPanel(); return; }
         const ga = e.target.closest('[data-lpexpgall]');
@@ -101,6 +104,7 @@ function lpDoExport() {
     const o = lpExp.opts;
     const { rows, from, to } = lpExportRows();
     const cols = o.cols.filter(c => lpExp.cols.includes(c[0]));
+    if (lpExp.fmt === 'pdf') { lpExportPdf(rows, cols, from, to); lpRenderExportPanel(); return; }
     const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const text = '﻿' + [cols.map(c => esc(c[1])).join(',')].concat(rows.map(r => cols.map(c => esc(o.value(r, c[0]))).join(','))).join('\r\n');
     const a = document.createElement('a');
@@ -159,4 +163,45 @@ function lpColChange(prefix, e, state) {
 function lpColRefocus(boxSel, prefix, k) {
     const n = document.querySelector(boxSel + ' [data-' + prefix + 'col="' + k + '"]');
     if (n) n.focus();
+}
+
+// PDF: a print view in a new tab; the person saves it from the print dialog.
+function lpExportPdf(rows, cols, from, to) {
+    const o = lpExp.opts;
+    const w = window.open('', '_blank');
+    if (!w) { lpExp.done = 'The print view was blocked. Allow pop-ups for LaunchPad and try again.'; return; }
+    const e = schedEsc;
+    const proj = (window.LP_CONFIG && (LP_CONFIG.projectKey || '')) || '';
+    // report: the PDF's heading, e.g. "Dashboard · Issue tracking".
+    const title = o.report || String(o.title || 'Export').replace(/^Export\s*·\s*/, '');
+    const facts = [proj, lpExp.scope === 'all' ? ((o.scopeLabels || [])[1] || 'All rows') : ((o.scopeLabels || [])[0] || 'Filtered rows')];
+    if (lpExp.range !== 'all' && o.dateOf) facts.push((o.dateLabel || 'Date') + ' ' + lpExpDay(from) + ' to ' + lpExpDay(to));
+    if (o.groups && lpExp.groups.length < o.groups.list.length) facts.push(o.groups.label + ': ' + o.groups.list.filter(g => lpExp.groups.includes(g[0])).map(g => g[1]).join(', '));
+    const head = '<tr>' + cols.map(c => '<th>' + e(c[1]) + '</th>').join('') + '</tr>';
+    const body = r => '<tr>' + cols.map(c => '<td>' + e(o.value(r, c[0])) + '</td>').join('') + '</tr>';
+    let tables;
+    if (o.groups && o.groupHeadings) {
+        tables = o.groups.list.filter(g => lpExp.groups.includes(g[0])).map(g => {
+            const rs = rows.filter(r => o.groups.of(r) === g[0]);
+            return rs.length ? '<h2>' + e(g[1]) + '</h2><table><thead>' + head + '</thead><tbody>' + rs.map(body).join('') + '</tbody></table>' : '';
+        }).join('');
+    } else tables = '<table><thead>' + head + '</thead><tbody>' + rows.map(body).join('') + '</tbody></table>';
+    const landscape = cols.length > 6;
+    w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + e(title + (proj ? ' · ' + proj : '')) + '</title>' +
+        '<style>body{font:11.5px/1.4 Roboto,Arial,sans-serif;color:#141718;margin:24px}' +
+        '.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:3px solid #4ebd4f;padding-bottom:8px;margin-bottom:12px}' +
+        'h1{font-size:18px;margin:0}.brand{color:#358537;font-weight:700;font-size:13px}p{color:#6a675f;margin:0 0 12px}' +
+        'h2{font-size:13px;margin:16px 0 6px;color:#358537;break-after:avoid}' +
+        'table{border-collapse:collapse;width:100%;margin-bottom:8px}thead{display:table-header-group}tr{break-inside:avoid}' +
+        'th{background:#f3f2ee;text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;color:#6a675f}' +
+        'th,td{border:1px solid #d6d3cb;padding:4px 6px;vertical-align:top}' +
+        '@page{size:' + (landscape ? 'landscape' : 'portrait') + ';margin:12mm}</style></head><body>' +
+        '<div class="top"><h1>' + e(title) + '</h1><span class="brand">LaunchPad</span></div>' +
+        '<p>' + e(facts.filter(Boolean).join(' · ')) + '<br>' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' · exported ' + e(new Date().toLocaleString()) + '</p>' +
+        tables + '</body></html>');
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 300);
+    const per = lpExp.range === 'all' || !o.dateOf ? '' : ' for ' + lpExpDay(from) + ' to ' + lpExpDay(to);
+    lpExp.done = 'PDF prepared: ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' × ' + cols.length + ' column' + (cols.length === 1 ? '' : 's') + per + '. Save it from the print dialog.';
 }

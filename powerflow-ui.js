@@ -304,12 +304,12 @@ function pfViewAsset(tag) {
 
 function pfExport() {
     if (pfUI.tab === 'matchup') {
-        lpOpenExportPanel({ title: 'Export the match-up', slug: 'power-flow-match-up',
+        lpOpenExportPanel({ title: 'Export the match-up', report: 'Power Flow · Match-up', slug: 'power-flow-match-up',
             cols: [['tag', 'Drawing tag'], ['asset', 'LaunchPad asset'], ['rule', 'How it matched'], ['edge', 'Edge case'], ['sheet', 'Sheet'], ['statusLabel', 'Decision']],
             filtered: () => pfUI.tags.filter(t => !pfUI.mstatus || t.status === pfUI.mstatus), all: () => pfUI.tags.slice(), value: (t, k) => t[k] });
         return;
     }
-    lpOpenExportPanel({ title: 'Export drawing assets', slug: 'power-flow',
+    lpOpenExportPanel({ title: 'Export drawing assets', report: 'Power Flow · Drawing assets', slug: 'power-flow',
         cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['source', 'Source'], ['match', 'Match-up'], ['statusLabel', 'Cx level'], ['nextText', 'Next activity']],
         filtered: () => pfFiltered(), all: () => pfUI.nodes.slice(), value: (n, k) => n[k] });
 }

@@ -205,7 +205,7 @@ function tsOpenSeal(id) {
 // Export with the date range (by inspection date).
 function tsExport() {
     lpOpenExportPanel({
-        title: 'Export the seal log', slug: 'tamper-seals', dateLabel: 'Inspection date',
+        title: 'Export the seal log', report: 'Tamper Seals · Seal log', slug: 'tamper-seals', dateLabel: 'Inspection date',
         cols: [['seal_number', 'Seal #'], ['asset_name', 'Asset'], ['location', 'Area'], ['sub_area', 'Sub area'], ['status', 'Status'], ['inspection_date', 'Inspection date'], ['signoff', 'Sign-off'], ['break_date', 'Break date'], ['break_reason', 'Break reason'], ['inspection_notes', 'Notes']],
         filtered: () => tsFiltered(), all: () => tsUI.rows.slice(),
         dateOf: r => String(r.inspection_date || '').slice(0, 10),
