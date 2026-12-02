@@ -39,7 +39,7 @@
 .lp-ds .input-touch{min-height:48px;font-size:16px}
 .lp-ds .filter-dock{position:sticky;top:-16px;z-index:22;display:flex;flex-direction:column;gap:10px;margin:0 -24px;padding:10px 24px;background:#f3f2ee;border-bottom:1px solid #e7e5df;box-shadow:0 6px 10px -8px rgba(20,23,24,.25)}
 .lp-ds .filter-dock .dd-pop,.lp-ds .filter-dock select{position:relative}
-.lp-ds .filter-dock:not(:has(input,.lp-ds select,.lp-ds button)){display:none}
+.lp-ds .filter-dock:not(:has(input,select,button)){display:none}
 .lp-ds .fbtn{gap:6px}
 .lp-ds .fbtn.on,.lp-ds .fbtn[aria-expanded="true"]{border-color:#4ebd4f;background:#eaf6ea;color:#22663b}
 .lp-ds .fbadge{min-width:20px;height:20px;border-radius:9999px;background:#4ebd4f;color:#141718;font:700 11.5px/20px Roboto,sans-serif;text-align:center;padding:0 6px}
