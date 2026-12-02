@@ -316,3 +316,7 @@ body.dark-mode .lp-drawer-card .br-checklist { border-color: #3a3f42; }
 body.dark-mode .lp-drawer-card .br-predopt:hover { background: #24272a; }
 body.dark-mode .lp-drawer-card td.br-unknown { background: #3d1d18; color: #f6b5a8; }
 body.dark-mode .br-hist .sub, body.dark-mode .br-hist .dp-note { color: #b2aea4; }
+/* Seal log: every column the existing log has; scrolls sideways when narrow. */
+.ts-ds .ts-table-wrap { overflow-x: auto; }
+.ts-ds .ts-table td, .ts-ds .ts-table th { white-space: nowrap; }
+.ts-ds .ts-table td.ts-notes { white-space: normal; min-width: 200px; }

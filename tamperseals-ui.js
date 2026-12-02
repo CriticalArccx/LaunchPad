@@ -12,6 +12,33 @@
 const TS_STATE_LABELS = { notStarted: 'Requested', success: 'Applied', inProgress: 'Re-inspection due', failure: 'Broken', closed: 'Removed' };
 const TS_STATE_ORDER = ['success', 'notStarted', 'inProgress', 'failure', 'closed'];
 const tsUI = { key: null, loading: false, rows: [], view: 'list', q: '', status: '', dupOnly: false, open: {}, sel: null, cal: null, error: '' };
+// The seal log's columns, as the existing log has them (tamperseal-view.js
+// defaultColumnConfig), so data reads and exports the same way (product
+// owner, 2026-12-02). Each project's saved names, order and hidden columns
+// (launchpad_tamperseal_config.config.columnConfig) are followed.
+const TS_LOG_COLS = [
+    { id: 'assetName', name: 'Asset Name', field: 'asset_name' },
+    { id: 'location', name: 'Location', field: 'location' },
+    { id: 'subArea', name: 'Sub Area', field: 'sub_area' },
+    { id: 'sealNumber', name: 'Seal #', field: 'seal_number' },
+    { id: 'inspectionDate', name: 'Inspection Date', field: 'inspection_date' },
+    { id: 'signoff', name: 'Signoff', field: 'signoff' },
+    { id: 'inspectionNotes', name: 'Inspection Notes', field: 'inspection_notes' },
+    { id: 'status', name: 'Status', field: 'status' },
+    { id: 'breakDate', name: 'Break Date', field: 'break_date' },
+    { id: 'responsibleParty', name: 'Responsible Party', field: 'responsible_party' },
+    { id: 'breakReason', name: 'Break Reason', field: 'break_reason' }
+];
+// The existing log's CSV export: these headers, in this order.
+const TS_EXPORT_COLS = [['location', 'Area'], ['asset_name', 'Asset'], ['sub_area', 'Sub Area'], ['seal_number', 'Seal #'], ['inspection_date', 'Inspection Date'], ['signoff', 'Signoff'], ['inspection_notes', 'Inspection Notes'], ['status', 'Status'], ['break_date', 'Break Date'], ['responsible_party', 'Responsible Party'], ['break_reason', 'Break Reason']];
+function tsColumns() {
+    const saved = Array.isArray(tsUI.colCfg) ? tsUI.colCfg : [];
+    const byId = new Map(TS_LOG_COLS.map(c => [c.id, c]));
+    const out = [];
+    saved.forEach(s => { const d = byId.get(s.id); if (d) { out.push(Object.assign({}, d, { name: s.name || d.name, visible: s.visible !== false })); byId.delete(s.id); } });
+    byId.forEach(d => out.push(Object.assign({ visible: true }, d)));
+    return out.filter(c => c.visible);
+}
 const tsEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function tsState(status) {
@@ -39,6 +66,10 @@ async function tsLoad(force) {
             if (!data || data.length < 1000) break;
         }
         tsUI.rows = all.map(r => Object.assign({}, r, { location: r.location || r.Location || '' }));
+        try {
+            const { data: cfg } = await _supabase.from('launchpad_tamperseal_config').select('config').eq('project_key', key).maybeSingle();
+            tsUI.colCfg = cfg && cfg.config && Array.isArray(cfg.config.columnConfig) ? cfg.config.columnConfig : null;
+        } catch (e) { tsUI.colCfg = null; /* default columns */ }
     } catch (e) {
         console.warn('Seal log could not be loaded', e);
         tsUI.error = 'The seal log could not be loaded. Check your connection and refresh.';
@@ -56,7 +87,7 @@ function tsDupSet() {
 
 const TS_COLS = [
     ['asset', 'Asset', r => r.asset_name], ['loc', 'Location', r => r.location], ['sub', 'Sub area', r => r.sub_area],
-    ['signoff', 'Sign-off', r => r.signoff],
+    ['signoff', 'Signoff', r => r.signoff], ['party', 'Responsible Party', r => r.responsible_party], ['reason', 'Break Reason', r => r.break_reason],
     ['month', 'Inspection month', r => r.inspection_date ? new Date(String(r.inspection_date).slice(0, 10) + 'T00:00:00').toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : 'No inspection date'],
     ['notes', 'Notes', r => String(r.inspection_notes || '').trim() ? 'Has notes' : 'No notes']
 ];
@@ -151,6 +182,7 @@ function tsViewHtml(list) {
     const areas = {};
     list.forEach(r => { const a = r.location || 'No area'; const s = r.asset_name || 'No asset'; ((areas[a] = areas[a] || {})[s] = areas[a][s] || []).push(r); });
     const q = !!tsUI.q.trim() || !!tsUI.status || tsUI.dupOnly;
+    const cols = tsColumns();
     return `<div class="view-box ts-list">${Object.keys(areas).sort().map(a => {
         const assets = areas[a]; const count = Object.values(assets).reduce((x, y) => x + y.length, 0);
         const aOpen = q || tsUI.open['a:' + a];
@@ -158,9 +190,17 @@ function tsViewHtml(list) {
           ${aOpen ? Object.keys(assets).sort().map(s => {
             const sOpen = q || tsUI.open['s:' + a + '|' + s];
             return `<div><button type="button" class="grp-head ts-sub" aria-expanded="${!!sOpen}" data-tsopen="s:${tsEsc(a + '|' + s)}"><span class="caret${sOpen ? ' open' : ''}">›</span><span>${tsEsc(s)}</span><span class="lp-wk-count">${assets[s].length}</span></button>
-              ${sOpen ? `<table class="eq-table ts-table"><thead><tr><th>Seal #</th><th>Sub area</th><th>Status</th><th>Inspection date</th><th>Sign-off</th><th>Break date</th><th>Notes</th></tr></thead><tbody>${assets[s].map(r => `<tr data-seal="${tsEsc(r.id)}"${tsUI.sel === String(r.id) ? ' class="sel"' : ''}><td><span class="ref-pill">#${tsEsc(r.seal_number)}</span></td><td>${tsEsc(r.sub_area)}</td><td>${tsBadge(r)}</td><td>${tsEsc(tsDate(r.inspection_date))}</td><td>${tsEsc(r.signoff)}</td><td>${tsEsc(tsDate(r.break_date))}</td><td class="ts-notes">${tsEsc(r.inspection_notes)}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
+              ${sOpen ? `<div class="ts-table-wrap"><table class="eq-table ts-table"><thead><tr>${cols.map(c => `<th>${tsEsc(c.name)}</th>`).join('')}</tr></thead><tbody>${assets[s].map(r => `<tr data-seal="${tsEsc(r.id)}"${tsUI.sel === String(r.id) ? ' class="sel"' : ''}>${cols.map(c => `<td${c.id === 'inspectionNotes' || c.id === 'breakReason' ? ' class="ts-notes"' : ''}>${tsCell(r, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>`;
         }).join('') : ''}</div>`;
     }).join('')}</div>`;
+}
+
+function tsCell(r, c) {
+    const v = r[c.field];
+    if (c.id === 'sealNumber') return `<span class="ref-pill">#${tsEsc(v)}</span>`;
+    if (c.id === 'status') return tsBadge(r);
+    if (c.id === 'inspectionDate' || c.id === 'breakDate') return tsEsc(tsDate(v));
+    return tsEsc(v);
 }
 
 function tsWire(box) {
@@ -185,7 +225,7 @@ function tsOpenSeal(id) {
     if (!r) return;
     const el = schedEnsureDrawer();
     schedDrawerRowId = null;
-    const fields = [['Asset', r.asset_name], ['Area', r.location], ['Sub area', r.sub_area], ['Inspection date', tsDate(r.inspection_date)], ['Sign-off', r.signoff], ['Break date', tsDate(r.break_date)], ['Responsible party', r.responsible_party], ['Break reason', r.break_reason]];
+    const fields = tsColumns().filter(c => !['sealNumber', 'status', 'inspectionNotes'].includes(c.id)).map(c => [tsEsc(c.name), /date$/i.test(c.field) ? tsDate(r[c.field]) : r[c.field]]);
     const broken = tsState(r.status) === 'failure';
     el.innerHTML = `
       <div class="al-card lp-drawer-card">
@@ -206,7 +246,7 @@ function tsOpenSeal(id) {
 function tsExport() {
     lpOpenExportPanel({
         title: 'Export the seal log', report: 'Tamper Seals · Seal log', slug: 'tamper-seals', dateLabel: 'Inspection date',
-        cols: [['seal_number', 'Seal #'], ['asset_name', 'Asset'], ['location', 'Area'], ['sub_area', 'Sub area'], ['status', 'Status'], ['inspection_date', 'Inspection date'], ['signoff', 'Sign-off'], ['break_date', 'Break date'], ['break_reason', 'Break reason'], ['inspection_notes', 'Notes']],
+        cols: TS_EXPORT_COLS,
         filtered: () => tsFiltered(), all: () => tsUI.rows.slice(),
         dateOf: r => String(r.inspection_date || '').slice(0, 10),
         value: (r, k) => /date$/.test(k) ? String(r[k] || '').slice(0, 10) : r[k]

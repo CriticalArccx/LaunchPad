@@ -82,6 +82,7 @@ removed in the second review.)
 - **Plotly is no longer loaded** on the Dashboard.
 
 ### Feedback
+- **No Calendar view** (product owner, 2026-12-02): Cards and List only.
 - **No "Type" field.** The canvas form has no bug/idea/question choice; new
   posts are saved as type "Other". Older posts keep their type.
 - **Status** is set by the project's admins from the post's panel (the
@@ -179,6 +180,15 @@ removed in the second review.)
   is gone; module settings open only from the Settings page.
 - **Dashboard:** no "Classic dashboard" button; Refresh data and the data
   date sit in the filter bar.
+
+### Tamper Seals
+- **The seal log has the existing log's columns** (2026-12-02): Asset Name,
+  Location, Sub Area, Seal #, Inspection Date, Signoff, Inspection Notes,
+  Status, Break Date, Responsible Party, Break Reason, following each
+  project's saved column names, order and hidden columns (Seal tracker
+  settings). Export uses the existing log's CSV headers and order (Area,
+  Asset, Sub Area, Seal #, Inspection Date, Signoff, Inspection Notes,
+  Status, Break Date, Responsible Party, Break Reason).
 
 ### Trainings and help
 - **One help button.** The four hard-coded help windows (sign-in, Schedule,

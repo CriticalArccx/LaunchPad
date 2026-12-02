@@ -1,7 +1,7 @@
 // Feedback screen (ArcLab redesign, ARC-532).
 //
-// The canvas Feedback page: stat cards, status bar, Cards by status / List /
-// Calendar, a Filters panel (status, category, Cx phase, mine only), votes,
+// The canvas Feedback page: stat cards, status bar, Cards by status / List
+// (the Calendar view was removed, 2026-12-02), a Filters panel (status, category, Cx phase, mine only), votes,
 // and a side panel for a post (details, history, admin status) and for the
 // "Give feedback" form.
 //
@@ -18,7 +18,7 @@ const FB_CATEGORIES = ['Schedule', 'Equipment Tracker', 'The Bridge', 'Tamper Se
 const FB_PHASES = ['L2 installation verification', 'L3 start-up verification', 'L4 functional testing', 'Complete'];
 const fbUI = {
     key: null, loading: false, error: '', rows: [], posts: [], statusRows: [], votes: [], statusOk: true, votesOk: true, fieldsOk: true,
-    view: 'card', q: '', sf: '', cat: '', phase: '', mine: false, filtersOpen: false, sel: null, cal: null, mode: null, editing: null, saving: false, formErr: ''
+    view: 'card', q: '', sf: '', cat: '', phase: '', mine: false, filtersOpen: false, sel: null, mode: null, editing: null, saving: false, formErr: ''
 };
 const fbEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fbMe = () => (localStorage.getItem('launchpad_email') || window.__currentUserEmail || '').toLowerCase();
@@ -113,7 +113,7 @@ function fbRender() {
     const n = k => by[k] || 0;
     const nFilters = [fbUI.sf, fbUI.cat, fbUI.phase, fbUI.mine].filter(Boolean).length;
     const cats = [...new Set(FB_CATEGORIES.concat(all.map(p => p.category)).filter(Boolean))];
-    const views = [['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'], ['calendar', 'Calendar', '<rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>']];
+    const views = [['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>']];
     const setup = !fbUI.statusOk || !fbUI.votesOk || !fbUI.fieldsOk
         ? `<div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>${fbIsAdmin() ? 'Status, votes and the new fields need sync/feedback_redesign.sql to be run in Supabase.' : 'Status and votes will appear once an admin finishes setting up Feedback.'}</span></div>` : '';
     box.innerHTML = setup + `
@@ -149,27 +149,6 @@ function fbViewHtml(list) {
         return `<div class="view-box br-list fb-list"><table class="eq-table"><thead><tr><th>Post</th><th>Issue seen</th><th>Category</th><th>Cx phase</th><th>System / asset</th><th>Submitter</th><th>Submitted</th><th class="num">Votes</th><th>Status</th></tr></thead><tbody>${list.map(p => `
           <tr data-fb="${p.id}"${fbUI.sel === p.id ? ' class="sel"' : ''}><td><span class="ref-pill">${fbEsc(p.ref)}</span></td><td class="fb-tcell">${fbEsc(p.title)}</td><td>${fbEsc(p.category)}</td><td>${fbEsc(p.phase)}</td><td>${p.asset ? `<span class="fb-mono">${fbEsc(p.asset)}</span>` : ''}</td><td>${fbEsc(fbName(p.submitter))}</td><td>${fbEsc(fbDay(p.submitted))}</td><td class="num">${p.votes}</td><td>${fbBadge(p)}</td></tr>`).join('')}</tbody></table></div>`;
     }
-    if (fbUI.view === 'calendar') {
-        if (!fbUI.cal) { const t = new Date(); fbUI.cal = new Date(t.getFullYear(), t.getMonth(), 1); }
-        const first = fbUI.cal;
-        const start = new Date(first); start.setDate(1 - first.getDay());
-        const byDay = {};
-        list.forEach(p => { const k = schedDayKey(new Date(p.submitted)); (byDay[k] = byDay[k] || []).push(p); });
-        const today = schedDayKey(new Date());
-        let cells = '';
-        for (let i = 0; i < 42; i++) {
-            const d = new Date(start); d.setDate(start.getDate() + i);
-            if (i === 35 && d.getMonth() !== first.getMonth()) break;
-            const k = schedDayKey(d); const ev = byDay[k] || [];
-            cells += `<div class="cal-day${d.getMonth() !== first.getMonth() ? ' out' : ''}${k === today ? ' today' : ''}"><span class="cal-num">${d.getDate()}</span>
-              ${ev.slice(0, 3).map(p => `<button type="button" class="cal-ev${fbUI.sel === p.id ? ' sel' : ''}" data-fb="${p.id}" title="${fbEsc(`${p.ref} · ${p.title} · ${FB_STATE_LABELS[p.status]}`)}"><span class="dot tone-${p.status}"></span><span class="t">${fbEsc(p.ref)} · ${fbEsc(p.title)}</span></button>`).join('')}
-              ${ev.length > 3 ? `<span class="cal-more">+${ev.length - 3} more</span>` : ''}</div>`;
-        }
-        return `<div class="view-box lp-cal"><div class="lp-cal-head"><h2>${fbEsc(first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h2>
-            <button type="button" class="icon-btn" aria-label="Previous month" data-fbcal="-1">‹</button><button type="button" class="icon-btn" aria-label="Next month" data-fbcal="1">›</button>
-            <button type="button" class="btn btn-outline" style="min-height: 36px;" data-fbcal="0">Today</button><span class="lp-muted" style="margin-left: auto;">Placed by date submitted</span></div>
-          <div class="lp-cal-dow">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(x => `<span class="lbl">${x}</span>`).join('')}</div><div class="lp-cal-grid">${cells}</div></div>`;
-    }
     const g = {}; FB_STATE_ORDER.forEach(k => { g[k] = []; });
     list.forEach(p => g[p.status].push(p));
     return `<div style="overflow-x: auto; padding-bottom: 4px;"><div class="kanban">${FB_STATE_ORDER.filter(k => !fbUI.sf || k === fbUI.sf).map(k => `
@@ -190,7 +169,6 @@ function fbWire(box) {
         const v = t.closest('[data-fbview]'); if (v) { fbUI.view = v.dataset.fbview; fbRender(); return; }
         if (t.closest('[data-fbfilters]')) { fbUI.filtersOpen = !fbUI.filtersOpen; fbRender(); return; }
         if (t.closest('[data-fbclear]')) { fbUI.sf = ''; fbUI.cat = ''; fbUI.phase = ''; fbUI.mine = false; fbRender(); return; }
-        const c = t.closest('[data-fbcal]'); if (c) { const k = Number(c.dataset.fbcal); const d = new Date(); fbUI.cal = k === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(fbUI.cal.getFullYear(), fbUI.cal.getMonth() + k, 1); fbRender(); return; }
         const s = t.closest('[data-fb]'); if (s) { fbUI.sel = Number(s.dataset.fb); fbRender(); fbOpenPost(fbUI.sel); }
     };
     const q = box.querySelector('#fb-search');
