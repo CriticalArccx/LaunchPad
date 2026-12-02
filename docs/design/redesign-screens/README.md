@@ -143,6 +143,9 @@ removed in the second review.)
   badge its Result shows (the Status badges rules in Settings): green
   Complete, yellow In progress, red Failed, blue Partial. A Result with no
   badge counts by its Status. The cards update after every save.
+- **The project picker is always the first page** after sign-in, including
+  for people with no project memberships who were only in CASB's old editor
+  list (they used to be taken straight into CASB; CASB is now a card).
 - **Header:** "LaunchPad" is centred in the header and larger (28px); on
   phones it stays beside the logo.
 - **No settings buttons inside modules.** Equipment's "System config" button

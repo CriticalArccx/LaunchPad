@@ -7438,8 +7438,16 @@ async function selectProject(userEmail, knownUser) {
             .ilike('email', userEmail)
             .maybeSingle();
 
+        // The picker is always the first page (product owner, 2026-12-01):
+        // a legacy member sees the default project as a card to open,
+        // rather than being taken straight into it.
         if (legacyMember) {
-            return applyProjectConfig(DEFAULT_PROJECT_KEY);
+            const { data: legacyProjects } = await _supabase
+                .from('launchpad_projects').select('*').eq('project_key', DEFAULT_PROJECT_KEY);
+            const pickerProjects = legacyProjects || [];
+            renderProjectPicker(pickerProjects, { showRequestAccess: true, allowCancel: false, currentUserEmail: userEmail });
+            resolvePickerAdminProjects(pickerProjects, userEmail).then(loadPickerAccessRequests);
+            return false;
         }
 
         // Genuinely new — nothing to auto-select. Show the picker with
