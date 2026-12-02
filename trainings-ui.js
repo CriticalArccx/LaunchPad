@@ -8,8 +8,8 @@
 // the library; LaunchPad platform owners add, edit, re-order, archive and
 // restore there. Every change inserts a new version (append-only).
 //
-// Until sync/trainings.sql is run, the help panel shows the Scribes that used
-// to be hard-coded in the old help windows.
+// If the table can't be read, the help panel shows the ARC-480 guides from
+// TR_FALLBACK below.
 
 const TR_SCREENS = [
     ['signin', 'Sign-in', []], ['picker', 'Project picker', []], ['nav', 'Every screen (navigation)', []], ['schedule', 'Schedule', []],
@@ -46,16 +46,29 @@ const TR_HELP = {
     signin: ['LaunchPad', 'Sign in with your email and PIN. New to a project? Request access from the project picker; an admin approves it.', ['Email + PIN Sign-in', 'Request Access', 'Admin Approval'], 'Request', ['Project', 'Company', 'Role']],
     picker: ['LaunchPad', 'Pick a project to open, or request access to a new one with its access code.', ['Request Access', 'Admin Approval'], 'Request', ['Project', 'Company', 'Role']]
 };
-// The old help windows' Scribes, shown until the table exists.
+// The ARC-480 guides (sync/trainings_guides.sql), shown if the table can't be read.
 const TR_FALLBACK = [
-    ['How to navigate the schedule', 'Managing_Critical_Arc_Launchpad_Schedule_Views__D7BwZdnwRUGOUQpxiErMQw', 'schedule', 'signed_in', 1],
-    ['How to add activities', 'Managing_Daily_Schedule_Activities_and_Asset_Assignments__pTzsOTWJTsm2jCAdlAU4HA', 'schedule', 'signed_in', 2],
-    ['How to access filters and reports', 'How_to_Export_Launchpad_Activity_Reports__lP7sBefDSAe8Zkgx7eU6iA', 'schedule', 'signed_in', 3],
-    ['How to navigate the Equipment Tracker', 'How_to_Navigate_Equipment_Status_Tracker__Qv2TsgaERlG3B550sMuAVg', 'equipment', 'signed_in', 1],
-    ['Filter assets and export reports to PDF', 'How_To_Filter_Assets_And_Export_Reports_To_PDF__VxLiZFDQSUWgyVAmV2OgaA', 'equipment', 'signed_in', 2],
-    ['How to navigate the KPI dashboard', 'How_To_Navigate_The_KPI_Dashboard__o9CHagCtTWyRNvEXyggKgA', 'dashboard', 'signed_in', 1],
-    ['Requesting access to a new LaunchPad project', 'Requesting_Access_To_A_New_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA', 'signin', 'everyone', 1]
-].map((r, i) => ({ id: -(i + 1), title: r[0], scribe_url: 'https://scribehow.com/shared/' + r[1], screen_key: r[2], section_key: null, audience: r[3], sort_order: r[4], status: 'active', supersedes_id: null, created_by: 'system', created_at: null }));
+    ['Create your account and PIN', 'How_To_Register_And_Verify_Your_LaunchPad_Account__Gd_7W2vkSXaj_b9xMnbuuw', 'signin', null, 'everyone', 1],
+    ['Reset a forgotten PIN', 'How_to_Reset_Your_LaunchPad_PIN__P0QRzUKaTh6NpiovtJub6A', 'signin', null, 'everyone', 2],
+    ['Pick a project and request access', 'Requesting_Access_To_a_new_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA', 'picker', null, 'everyone', 1],
+    ['How to navigate LaunchPad', 'General_LaunchPad_Navigation___og-1EuxTq-BJXm3qYIFsQ', 'nav', null, 'signed_in', 1],
+    ['Schedule tour: views and buttons', 'Navigating_Launchpad_Schedule_ViewsButtons__D7BwZdnwRUGOUQpxiErMQw', 'schedule', null, 'signed_in', 1],
+    ['Add activities to the Schedule', 'Adding_Activities_in_LaunchPad__DZ3tQ7ohSu6D4-QXUFaD4Q', 'schedule', null, 'signed_in', 2],
+    ['Work with Schedule items and export', 'Navigating_Launchpad_Schedule_Export__ig0Df0IATsGKV6y2-dg9gA', 'schedule', null, 'signed_in', 3],
+    ['Getting around the Dashboard', 'Navigating_LaunchPad_Dashboard__pCJc4WykRWaSBpRY_FdS4g', 'dashboard', null, 'signed_in', 1],
+    ['Work with and export the Dashboard', 'How_to_Export_LaunchPad_Dashboard_Information__k2odemcmTuy2hSGMj7NKQA', 'dashboard', null, 'signed_in', 2],
+    ['Getting around The Bridge', 'Navigating_LaunchPad_Bridge_Module__vqEyhyPFSMqooAob_my_Lw', 'bridge', null, 'signed_in', 1],
+    ['Work with and export The Bridge', 'Exporting_Launchpad_Bridge_Data__tgbqX2jeQ8-vweFA5oCEIA', 'bridge', null, 'signed_in', 2],
+    ['Getting around the Equipment Status Tracker', 'How_to_Navigate_LaunchPad_Equipment_Status_Tracker_Module__a8W8AtKdQbebEovA65GqcQ', 'equipment', null, 'signed_in', 1],
+    ['Filter and export the Equipment Status Tracker', 'How_to_Generate_a_Report_for_the_LaunchPad_Equipment_Status_Tracker_Module__zrPSmtQJTYuvJNG8j7YIIg', 'equipment', null, 'signed_in', 2],
+    ['Getting around the Tamper Seal Log', 'How_to_Navigate_LaunchPad_Tamper_Seal_Log__fZNSxORJTNqy7jBCvakb6w', 'seals', null, 'signed_in', 1],
+    ['Work with, approve and export the Tamper Seal Log', 'How_to_Export_LaunchPad_Tamper_Seal_Log__B6Kg_Zy2T12jdjVEvROHbw', 'seals', null, 'signed_in', 2],
+    ['Request approval to break a seal', 'How_To_Submit_A_Seal_Break_Request___mI_1pGaQJ20Xi50-N14AA', 'sealform', 'break-request', 'signed_in', 1],
+    ['Log a seal you have broken', 'How_To_Log_Broken_Asset_Seals__qfIhI773SMSVYkN3tVf78A', 'sealform', 'break-seals', 'signed_in', 1],
+    ['Mark work complete and ready for reseal', 'How_To_Notify_For_Asset_Resealing_In_Launchpad__1qg6X7_zRwGuKjsM4Fv1mA', 'sealform', 'work-completed', 'signed_in', 1],
+    ['Getting around Feedback', 'Navigating_the_Launchpad_Feedback_Module__RfNHSUB7RwmlPNwCVzhPlg', 'feedback', 'page', 'signed_in', 1],
+    ['Send feedback', 'How_to_Submit_Feedback_for_LaunchPad__2wxi3HUJTzqw39o7ZUpNow', 'feedback', 'send', 'signed_in', 1]
+].map((r, i) => ({ id: -(i + 1), title: r[0], scribe_url: 'https://scribehow.com/shared/' + r[1], screen_key: r[2], section_key: r[3], audience: r[4], sort_order: r[5], status: 'active', supersedes_id: null, created_by: 'system', created_at: null }));
 
 const trUI = {
     rows: [], loaded: false, loading: null, tableOk: true, owner: false, ownerFor: null,
@@ -63,7 +76,12 @@ const trUI = {
     q: '', screen: '', aud: '', showArch: false, closed: {}, panel: null, form: null, saving: false, saved: ''
 };
 const trEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const trEmbed = u => String(u || '').replace('/shared/', '/embed-preview/').split('?')[0] + '?as=slides&size=flexible';
+// Scribe links come in several forms: /shared/<slug>, /o/<team>/viewer/<slug>,
+// /viewer/<slug>, /embed/<slug>, /embed-preview/<slug>, or a whole <iframe>.
+// All carry the same <slug>; the share and embed links are built from it.
+const trSlug = u => { const m = String(u || '').match(/scribehow\.com\/(?:[^"'\s?#]*\/)?(?:shared|viewer|embed|embed-preview)\/([^/"'\s?#]+)/i); return m ? m[1] : ''; };
+const trShare = u => { const k = trSlug(u); return k ? 'https://scribehow.com/shared/' + k : String(u || '').trim(); };
+const trEmbed = u => { const k = trSlug(u); return k ? 'https://scribehow.com/embed-preview/' + k + '?as=slides&size=flexible' : String(u || ''); };
 const trClient = () => window.launchpadSupabaseClient || (typeof _supabase !== 'undefined' ? _supabase : null);
 const trEmail = () => String(window.__currentUserEmail || '').toLowerCase();
 const TR_ICON = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M2 7.5 10 4l8 3.5-8 3.5-8-3.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.5 9.2v3.6c1.2 1.1 2.8 1.7 4.5 1.7s3.3-.6 4.5-1.7V9.2M18 7.5v4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
@@ -355,7 +373,7 @@ function trOpenForm(r) {
     const el = trDrawer(r ? 'Edit training' : 'Add training', `
       ${r ? `<div class="tr-note">Saving creates a new version that replaces “${trEsc(r.title)}”. The old version stays in History.</div>` : ''}
       <form id="tr-form" class="lp-form" novalidate>
-        <label class="lp-field"><span class="lbl">Scribe link *</span><input name="url" class="input" type="url" placeholder="https://scribehow.com/shared/…" value="${trEsc(f.url)}"><span class="lp-help">Paste the Scribe share link. It's turned into the embed link for previews.</span></label>
+        <label class="lp-field"><span class="lbl">Scribe link *</span><input name="url" class="input" type="url" placeholder="https://scribehow.com/shared/…" value="${trEsc(f.url)}"><span class="lp-help">Paste the Scribe share, viewer or embed link (or the whole embed code). It's saved as the share link.</span></label>
         <label class="lp-field"><span class="lbl">Title *</span><input name="title" class="input" type="text" maxlength="160" value="${trEsc(f.title)}"></label>
         <label class="lp-field"><span class="lbl">Screen *</span><select name="screen" class="input">${TR_SCREENS.map(s => `<option value="${s[0]}"${f.screen === s[0] ? ' selected' : ''}>${trEsc(s[1])}</option>`).join('')}</select></label>
         <label class="lp-field" id="tr-sec-wrap"${secs.length ? '' : ' hidden'}><span class="lbl">Section</span><select name="section" class="input"><option value="">Whole screen</option>${secs.map(x => `<option value="${x[0]}"${f.section === x[0] ? ' selected' : ''}>${trEsc(x[1])}</option>`).join('')}</select></label>
@@ -373,12 +391,12 @@ function trOpenForm(r) {
     form.onsubmit = e => {
         e.preventDefault();
         const err = m => { const p = document.getElementById('tr-err'); p.textContent = m; p.hidden = false; };
-        const url = form.url.value.trim();
+        const url = trShare(form.url.value.trim());
         const title = form.title.value.trim();
         if (!/^https:\/\/([a-z0-9-]+\.)?scribehow\.com\//i.test(url)) return err('Paste a Scribe link that starts with https://scribehow.com/.');
         if (!title) return err('Give the training a title.');
         const screen = form.screen.value;
-        const vals = { title, scribe_url: url.replace('/embed-preview/', '/shared/').replace('/embed/', '/shared/').split('?')[0], screen_key: screen, section_key: form.section.value || null, audience: form.aud.value };
+        const vals = { title, scribe_url: url, screen_key: screen, section_key: form.section.value || null, audience: form.aud.value };
         if (r) trSaveVersion(r, vals, 'Saved');
         else {
             const same = trCurrent().filter(x => x.screen_key === screen && (x.section_key || '') === (vals.section_key || ''));

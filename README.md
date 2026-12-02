@@ -119,6 +119,34 @@ closes posts at release).
 
 ## 9. User guides
 
-| Guide | Scribe link | Last updated version |
-|---|---|---|
-| _none yet_ | | |
+Guides are Scribes, managed on the **Trainings** page (LaunchPad platform owners only) and
+stored in `launchpad_trainings` (`sync/trainings.sql`, guides loaded by
+`sync/trainings_guides.sql`). Each screen's **?** help panel lists that screen's guides
+for the viewer's audience; the navigation guide shows on every screen. The full list is
+the Training library (help panel → Training library).
+
+| Guide | Screen | Scribe link | Last updated version |
+|---|---|---|---|
+| Create your account and PIN | Sign-in | [Scribe](https://scribehow.com/shared/How_To_Register_And_Verify_Your_LaunchPad_Account__Gd_7W2vkSXaj_b9xMnbuuw) | next release (ArcLab redesign) |
+| Reset a forgotten PIN | Sign-in | [Scribe](https://scribehow.com/shared/How_to_Reset_Your_LaunchPad_PIN__P0QRzUKaTh6NpiovtJub6A) | next release (ArcLab redesign) |
+| Pick a project and request access | Project picker | [Scribe](https://scribehow.com/shared/Requesting_Access_To_a_new_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA) | next release (ArcLab redesign) |
+| How to navigate LaunchPad | Every screen | [Scribe](https://scribehow.com/shared/General_LaunchPad_Navigation___og-1EuxTq-BJXm3qYIFsQ) | next release (ArcLab redesign) |
+| Schedule tour: views and buttons | Schedule | [Scribe](https://scribehow.com/shared/Navigating_Launchpad_Schedule_ViewsButtons__D7BwZdnwRUGOUQpxiErMQw) | next release (ArcLab redesign) |
+| Add activities to the Schedule | Schedule | [Scribe](https://scribehow.com/shared/Adding_Activities_in_LaunchPad__DZ3tQ7ohSu6D4-QXUFaD4Q) | next release (ArcLab redesign) |
+| Work with Schedule items and export | Schedule | [Scribe](https://scribehow.com/shared/Navigating_Launchpad_Schedule_Export__ig0Df0IATsGKV6y2-dg9gA) | next release (ArcLab redesign) |
+| Getting around the Dashboard | Dashboard | [Scribe](https://scribehow.com/shared/Navigating_LaunchPad_Dashboard__pCJc4WykRWaSBpRY_FdS4g) | next release (ArcLab redesign) |
+| Work with and export the Dashboard | Dashboard | [Scribe](https://scribehow.com/shared/How_to_Export_LaunchPad_Dashboard_Information__k2odemcmTuy2hSGMj7NKQA) | next release (ArcLab redesign) |
+| Getting around The Bridge | The Bridge | [Scribe](https://scribehow.com/shared/Navigating_LaunchPad_Bridge_Module__vqEyhyPFSMqooAob_my_Lw) | next release (ArcLab redesign) |
+| Work with and export The Bridge | The Bridge | [Scribe](https://scribehow.com/shared/Exporting_Launchpad_Bridge_Data__tgbqX2jeQ8-vweFA5oCEIA) | next release (ArcLab redesign) |
+| Getting around the Equipment Status Tracker | Equipment Tracker | [Scribe](https://scribehow.com/shared/How_to_Navigate_LaunchPad_Equipment_Status_Tracker_Module__a8W8AtKdQbebEovA65GqcQ) | next release (ArcLab redesign) |
+| Filter and export the Equipment Status Tracker | Equipment Tracker | [Scribe](https://scribehow.com/shared/How_to_Generate_a_Report_for_the_LaunchPad_Equipment_Status_Tracker_Module__zrPSmtQJTYuvJNG8j7YIIg) | next release (ArcLab redesign) |
+| Getting around the Tamper Seal Log | Tamper Seals | [Scribe](https://scribehow.com/shared/How_to_Navigate_LaunchPad_Tamper_Seal_Log__fZNSxORJTNqy7jBCvakb6w) | next release (ArcLab redesign) |
+| Work with, approve and export the Tamper Seal Log | Tamper Seals | [Scribe](https://scribehow.com/shared/How_to_Export_LaunchPad_Tamper_Seal_Log__B6Kg_Zy2T12jdjVEvROHbw) | next release (ArcLab redesign) |
+| Request approval to break a seal | Seal Form · Break Request | [Scribe](https://scribehow.com/shared/How_To_Submit_A_Seal_Break_Request___mI_1pGaQJ20Xi50-N14AA) | next release (ArcLab redesign) |
+| Log a seal you have broken | Seal Form · Break Seals | [Scribe](https://scribehow.com/shared/How_To_Log_Broken_Asset_Seals__qfIhI773SMSVYkN3tVf78A) | next release (ArcLab redesign) |
+| Mark work complete and ready for reseal | Seal Form · Work Completed | [Scribe](https://scribehow.com/shared/How_To_Notify_For_Asset_Resealing_In_Launchpad__1qg6X7_zRwGuKjsM4Fv1mA) | next release (ArcLab redesign) |
+| Getting around Feedback | Feedback · page | [Scribe](https://scribehow.com/shared/Navigating_the_Launchpad_Feedback_Module__RfNHSUB7RwmlPNwCVzhPlg) | next release (ArcLab redesign) |
+| Send feedback | Feedback · Send window | [Scribe](https://scribehow.com/shared/How_to_Submit_Feedback_for_LaunchPad__2wxi3HUJTzqw39o7ZUpNow) | next release (ArcLab redesign) |
+
+Still to record (ARC-480): accept an invite (ARC-484), Asset Attributes (ARC-497), Navigation
+Menu and project access (ARC-505), update equipment (ARC-508).
