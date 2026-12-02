@@ -53,7 +53,7 @@ const stOpt = (list, cur) => {
 };
 
 if (typeof PAGE_BANDS === 'object' && PAGE_BANDS && !PAGE_BANDS.settings) {
-    PAGE_BANDS.settings = { title: 'Settings', desc: 'Open item rules, phase rules and appearance for this project, plus each module\'s own settings.' };
+    PAGE_BANDS.settings = { title: 'Settings', desc: 'Open item rules and appearance for this project; admins also see phase rules and each module\'s own settings.' };
 }
 
 // ---------- Mount and routing ----------
@@ -85,6 +85,7 @@ function lpOpenSettings(section, opts) {
     stEnsureMount();
     if (section && ST_TITLES[section]) stUI.sec = section;
     if (!stIsAdmin() && stUI.sec === 'sched' && !section) stUI.sec = 'app';
+    if (!stIsAdmin() && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
     if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
     const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
     if (window.__currentView !== 'settings' && typeof switchMainView === 'function' && btn) switchMainView('settings', btn);
@@ -112,7 +113,7 @@ if (typeof updatePageBand === 'function') {
 // ---------- Loading ----------
 function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
-    if (stUI.sec === 'eq') stLoadEq();
+    if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
 }
 
 async function stLoadSched(force) {
@@ -456,6 +457,7 @@ function stRender() {
     const fa = document.activeElement;
     const fk = fa && box.contains(fa) ? fa.getAttribute('data-fk') : null;
     const admin = stIsAdmin();
+    if (!admin && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
     if (!admin && stUI.sec === 'sched' && !stUI.sched.draft && !stUI.sched.loading && !stUI.sched.loaded && !stUI.sched.err) { /* read-only view still loads */ }
     const S = stUI.sched;
     const sec = stUI.sec;
@@ -486,7 +488,7 @@ function stNavHtml(admin) {
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
         <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}
-        <span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}
+        ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
         ${admin && mods.length ? `<span class="grp">Module settings</span>${mods.map(m => link('mod:' + m[0], m[1], 'opens in module')).join('')}` : ''}
@@ -494,7 +496,7 @@ function stNavHtml(admin) {
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
         <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}</optgroup>
-        <optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>
+        ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
       </select></label>`;

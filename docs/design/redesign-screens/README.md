@@ -82,7 +82,8 @@ removed in the second review.)
 ### Settings
 - **A page inside the app**, opened from the nav's Settings button, not a
   separate page with "Back to LaunchPad". Every signed-in user can open it;
-  non-admins see Appearance and the rules read-only.
+  non-admins see Appearance and the open item rules read-only; phase rules
+  are shown to admins only (2026-12-02).
 - **Equipment phase rules are read-only.** They belong to each project's
   Google Sheet (system of record) and sync into LaunchPad, so they are shown
   with a note to change them in the Sheet. The preview shows the status the
