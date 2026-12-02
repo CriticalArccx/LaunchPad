@@ -607,7 +607,7 @@ export class SealFormView extends HTMLElement {
         sealToggle.innerText = 'Select seal(s)... ▾';
     }
 
-    // Why no seal can be picked (ARC-551): which statuses this form lists,
+    // Why no seal can be picked (ARC-560): which statuses this form lists,
     // and which statuses the chosen assets' seals are actually in, so a
     // project whose seals are all at another step (or at a status that isn't
     // in any workflow) isn't left guessing.
