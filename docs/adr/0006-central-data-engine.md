@@ -26,6 +26,24 @@ Checklist Type Mapping, status lists, Phase Rules, Duration, area prefix), which
 the same way. A copy of one site's script with its API credentials was found in this
 public repo (ARC-548).
 
+## Update 2026-12-02: first step is a central Apps Script
+
+The product owner chose to start with one central Apps Script, in a "LaunchPad Engine"
+Google Sheet, instead of the Node job in Actions. It computes the Equipment Tracker
+results for every listed site and writes them back to each site's Sheet, with the same
+`off` / `shadow` / `live` switch per site, kept on the Engine Sheet's Sites tab.
+
+- The code lives in this repo, in `apps-script/central-engine/Engine.gs`, and is changed
+  by PR. The Engine Sheet holds the only deployed copy.
+- It needs no secrets.
+- Sites keep their own CxAlloy fetch, their `doGet` and their settings tabs for now, so
+  LaunchPad and the sync job need no change.
+- The Run Log tab is append-only.
+
+The rest of this ADR (Supabase output table, settings in LaunchPad, CxAlloy fetch in one
+place) still describes where this is heading. Whether the engine later moves from Apps
+Script to Actions is decided then. Setup steps are in `apps-script/central-engine/README.md`.
+
 ## Decision
 
 - **One engine, in this repo.** The CxAlloy fetch and every calculation move into
