@@ -207,6 +207,7 @@ function brRender() {
           <div class="seg" role="group" aria-label="View">${views.map(v => `<button type="button" class="seg-btn${brUI.view === v[0] ? ' on' : ''}" aria-pressed="${brUI.view === v[0]}" data-brview="${v[0]}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">${v[2]}</svg>${v[1]}</button>`).join('')}</div>
           <div style="flex: 1 1 220px; max-width: 360px;"><label for="br-search" class="lp-sr">Search the pull plan</label><input id="br-search" class="input" type="search" placeholder="Search" value="${brEsc(brUI.q)}"></div>
           ${lpFilterButton('br', nF, brUI.filtersOpen)}
+          ${typeof brEditToggleHtml === 'function' ? brEditToggleHtml() : ''}
           ${modeSeg}
           <span class="lp-muted lp-count">${list.length} of ${all.length} activities</span>
         </div>

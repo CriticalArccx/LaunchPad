@@ -74,6 +74,13 @@ function brSetEdit(on) {
     brRender();
     if (brUI.sel) brOpenLine(brUI.sel);
 }
+// The Edit plan button sits in the toolbar next to Filters (product owner,
+// 2026-12-02); the editing tools show in the bar below it while editing.
+function brEditToggleHtml() {
+    if (!brCanEdit()) return '';
+    return `<button type="button" class="btn ${brUI.edit ? 'btn-primary' : 'btn-outline'} br-edit-toggle" aria-pressed="${brUI.edit}" data-bre="toggle">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">${brUI.edit ? '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' : '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5"/>'}</svg>${brUI.edit ? 'Editing' : 'Edit plan'}</button>`;
+}
 function brEditBarHtml() {
     if (!brCanEdit()) return '';
     const n = brPendingCount();
@@ -85,10 +92,7 @@ function brEditBarHtml() {
         <button type="button" class="btn btn-outline" data-bre="optimize" title="Move every activity to the earliest date its predecessors allow">Optimize</button>
         ${brUI.multi.size ? `<span class="br-multi">${brUI.multi.size} selected <button type="button" class="fclear" data-bre="clearsel">Clear</button></span>` : ''}
         <span class="lp-muted br-edit-hint">Drag a bar to move it, its edges to change its length, its dot to another bar to link them. Ctrl/Cmd-click to select several.</span>` : '';
-    return `<div class="br-editbar">
-        <button type="button" class="btn ${brUI.edit ? 'btn-primary' : 'btn-outline'} br-edit-toggle" aria-pressed="${brUI.edit}" data-bre="toggle">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">${brUI.edit ? '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' : '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5"/>'}</svg>${brUI.edit ? 'Editing' : 'Edit plan'}</button>
-        ${tools}</div>${pending}`;
+    return (tools ? `<div class="br-editbar">${tools}</div>` : '') + pending;
 }
 
 async function brEditAction(a, d) {
