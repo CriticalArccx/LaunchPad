@@ -161,21 +161,27 @@ function eqRecord(row) {
 
 function eqIncomplete(r) { return ['l2', 'l3', 'l4'].some(k => eqTone(r[k], k === 'l4' ? 'test' : 'checklist') !== 'ok'); }
 
-// The Filters panel: one filter per column (product owner, 2026-12-01).
-// [key, label, value of a record]
+// The Filters panel: a filter for every column header of the list, in the
+// same order, plus Building phase (product owner, 2026-12-02). Each is a
+// searchable list that can pick several values, so the Asset and Location
+// lists can be narrowed to any set. [key, label, value of a record]
 const EQ_FILTERS = [
+    ['asset', 'Asset', r => r.ref],
+    ['title', 'Description', r => r.title || '(none)'],
+    ['area', 'Location', r => r.area || '(none)'],
     ['status', 'Status', r => EQ_STATE_LABELS[r.state]],
-    ['area', 'Area', r => r.area],
-    ['title', 'Description', r => r.title],
-    ['phase', 'Building phase', r => r.phase],
-    ['l2', 'L2 overall status', r => String(r.l2 || '').trim() || 'N/A'],
-    ['l3', 'L3 overall status', r => String(r.l3 || '').trim() || 'N/A'],
-    ['l4', 'L4 overall status', r => String(r.l4 || '').trim() || 'N/A'],
-    ['iss', 'Issues', r => r.gating ? 'Has open Gating Issues' : r.nonGating ? 'Only Non-Gating Issues open' : 'No open issues'],
-    ['next', 'Next activity', r => r.next ? 'Scheduled' : 'Not scheduled']
+    ['l2', 'L2', r => String(r.l2 || '').trim() || 'N/A'],
+    ['l3', 'L3', r => String(r.l3 || '').trim() || 'N/A'],
+    ['l4', 'L4', r => String(r.l4 || '').trim() || 'N/A'],
+    ['openChk', 'Open CHK', r => String(r.openChk)],
+    ['gating', 'Gating Issues', r => String(r.gating)],
+    ['nonGating', 'Non-Gating Issues', r => String(r.nonGating)],
+    ['next', 'Next activity', r => r.next || 'Not scheduled'],
+    ['phase', 'Building phase', r => r.phase || '(none)']
 ];
-function eqFilterCount() { return EQ_FILTERS.filter(f => eqUI.f[f[0]]).length + (eqUI.incOnly ? 1 : 0); }
-function eqPassesFilters(r) { return EQ_FILTERS.every(f => !eqUI.f[f[0]] || String(f[2](r) || '') === eqUI.f[f[0]]); }
+const eqSel = k => Array.isArray(eqUI.f[k]) ? eqUI.f[k] : [];
+function eqFilterCount() { return EQ_FILTERS.filter(f => eqSel(f[0]).length).length + (eqUI.incOnly ? 1 : 0); }
+function eqPassesFilters(r) { return EQ_FILTERS.every(f => { const v = eqSel(f[0]); return !v.length || v.includes(String(f[2](r) == null ? '' : f[2](r))); }); }
 
 function eqFiltered() {
     const q = eqUI.q.trim().toLowerCase();
@@ -227,25 +233,37 @@ function eqRender() {
     eqWire(box);
 }
 
-// One select per column. Each lists the values found in the assets, with
-// how many assets have that value.
+// A pick-several list per column. Each lists the values found in the
+// assets, with how many assets have each, and a search box.
 function eqFilterFields(all) {
     const order = { status: EQ_STATE_ORDER.map(k => EQ_STATE_LABELS[k]) };
-    return EQ_FILTERS.map(([k, label, get]) => {
+    return `<div class="eq-mf-grid">${EQ_FILTERS.map(([k, label, get]) => {
         const cnt = {};
-        all.forEach(r => { const v = String(get(r) || ''); if (v) cnt[v] = (cnt[v] || 0) + 1; });
+        all.forEach(r => { const v = String(get(r) == null ? '' : get(r)); if (v) cnt[v] = (cnt[v] || 0) + 1; });
         let vals = Object.keys(cnt);
         if (order[k]) vals = order[k].filter(v => cnt[v]);
         else vals.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-        if (eqUI.f[k] && !vals.includes(eqUI.f[k])) vals.unshift(eqUI.f[k]);
-        if (vals.length < 2 && !eqUI.f[k]) return '';
-        return `<label class="fl"><span class="lbl">${eqEsc(label)}</span><select class="input" style="width: auto; min-width: 170px; max-width: 260px;" data-eqf="${k}"><option value="">All</option>${vals.map(v => `<option value="${eqEsc(v)}"${eqUI.f[k] === v ? ' selected' : ''}>${eqEsc(v)} (${cnt[v] || 0})</option>`).join('')}</select></label>`;
-    }).join('') + `<button type="button" class="btn btn-outline toggle${eqUI.incOnly ? ' on' : ''}" aria-pressed="${eqUI.incOnly}" data-eqinc="1">Incomplete only</button>`;
+        const sel = eqSel(k);
+        sel.forEach(v => { if (!vals.includes(v)) vals.unshift(v); });
+        const open = eqUI.pop === k;
+        const text = !sel.length ? 'All' : sel.length === 1 ? sel[0] : sel.length + ' selected';
+        const id = 'eq-mf-' + k;
+        const q = open ? (eqUI.popQ || '').trim().toLowerCase() : '';
+        const shown = q ? vals.filter(v => v.toLowerCase().includes(q)) : vals;
+        return `<div class="eq-mf"><span class="lbl" id="${id}-l">${eqEsc(label)}</span>
+          <button type="button" class="eq-mf-btn${sel.length ? ' has' : ''}" aria-haspopup="listbox" aria-expanded="${open}" aria-labelledby="${id}-l ${id}-v" data-eqms="${k}"><span class="eq-mf-v" id="${id}-v">${eqEsc(text)}</span><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 4.5 6 7.5l3-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          ${open ? `<div class="eq-mf-pop" role="group" aria-label="${eqEsc(label)}">
+            ${vals.length > 6 ? `<label class="lp-sr" for="${id}-q">Search ${eqEsc(label)}</label><input id="${id}-q" class="input eq-mf-q" type="search" placeholder="Search ${eqEsc(label.toLowerCase())}" value="${eqEsc(eqUI.popQ || '')}" data-eqmsq="${k}">` : ''}
+            <div class="eq-mf-list" role="listbox" aria-multiselectable="true">${shown.length ? shown.map(v => `<label class="lp-chk"><input type="checkbox" data-eqmsv="${k}" value="${eqEsc(v)}"${sel.includes(v) ? ' checked' : ''}> <span>${eqEsc(v)}</span> <span class="lp-muted">${cnt[v] || 0}</span></label>`).join('') : '<span class="lp-muted">No matches.</span>'}</div>
+            <div class="eq-mf-foot"><button type="button" class="fclear" data-eqmsclear="${k}">Clear</button><button type="button" class="btn btn-primary lp-mini" data-eqmsdone="1">Done</button></div>
+          </div>` : ''}
+        </div>`;
+    }).join('')}</div><button type="button" class="btn btn-outline toggle${eqUI.incOnly ? ' on' : ''}" aria-pressed="${eqUI.incOnly}" data-eqinc="1">Incomplete only</button>`;
 }
 
 function eqViewHtml(list) {
     if (eqUI.view === 'list') {
-        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Area</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
+        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Location</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
           ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td><td>${eqLvBadge(r.l2)}</td><td>${eqLvBadge(r.l3)}</td><td>${eqLvBadge(r.l4, 'test')}</td><td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
         </tbody></table></div>`;
     }
@@ -267,7 +285,7 @@ function eqViewHtml(list) {
         const lv = ['L2', 'L3', 'L4'].filter(l => eqUI.groups[l]);
         const cols = ['140px', '160px'].concat(lv.flatMap(() => ['120px', '170px'])).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
         return `${eqGroupToggles()}<div class="view-box eq-mx-box"><div class="mx" role="table" aria-label="Equipment status matrix">
-          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">Area</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${l}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">Issues</span>' : ''}</div>
+          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">Location</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${l}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">Issues</span>' : ''}</div>
           <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateLabel(l))} CL</span><span class="mx-cell lbl">Overall</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating Issues</span><span class="mx-cell lbl">Non-Gating Issues</span>' : ''}</div>
           ${list.map(r => `<div class="mx-line mx-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}">
             <span class="mx-cell"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></span><span class="mx-cell eq-ell">${eqEsc(r.area)}</span>
@@ -286,7 +304,7 @@ function eqViewHtml(list) {
     const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
     const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
     const sum = (v, type) => `<span class="ck-sum ck-${eqTone(v, type)}">${eqEsc(v || '–')}</span>`;
-    const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">Area</span>
+    const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">Location</span>
       ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};"><button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>${l}</span>`).join('')}
       ${eqUI.groups.ISS ? `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${1 + maxI};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}">${eqUI.open.ISS ? '−' : '+'}</button>Issues</span>` : ''}</div>`;
     const sub = `<div class="ck-line ck-subrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz"></span><span class="ck-h ck-frz2"></span>
@@ -322,7 +340,12 @@ function eqWire(box) {
         const v = t.closest('[data-eqview]'); if (v) { eqUI.view = v.dataset.eqview; eqRender(); return; }
         if (t.closest('[data-eqinc]')) { eqUI.incOnly = !eqUI.incOnly; eqRender(); return; }
         if (t.closest('[data-eqfilters]')) { eqUI.filtersOpen = !eqUI.filtersOpen; eqRender(); const b = document.querySelector('#eq-ds [data-eqfilters].fbtn'); if (b) b.focus(); return; }
-        if (t.closest('[data-eqclear]')) { eqUI.f = {}; eqUI.incOnly = false; eqRender(); return; }
+        if (t.closest('[data-eqclear]')) { eqUI.f = {}; eqUI.incOnly = false; eqUI.pop = null; eqRender(); return; }
+        const ms = t.closest('[data-eqms]');
+        if (ms) { eqUI.pop = eqUI.pop === ms.dataset.eqms ? null : ms.dataset.eqms; eqUI.popQ = ''; eqRender(); const q = document.querySelector('#eq-ds .eq-mf-q, #eq-ds [data-eqmsv]'); if (q) q.focus(); return; }
+        const mc = t.closest('[data-eqmsclear]'); if (mc) { delete eqUI.f[mc.dataset.eqmsclear]; eqRender(); return; }
+        if (t.closest('[data-eqmsdone]')) { const k = eqUI.pop; eqUI.pop = null; eqRender(); const b = document.querySelector(`#eq-ds [data-eqms="${k}"]`); if (b) b.focus(); return; }
+        if (eqUI.pop && !t.closest('.eq-mf-pop')) { eqUI.pop = null; eqRender(); return; }
         const g = t.closest('[data-eqgroup]'); if (g) { eqUI.groups[g.dataset.eqgroup] = !eqUI.groups[g.dataset.eqgroup]; eqRender(); return; }
         const o = t.closest('[data-eqopen]'); if (o) { eqUI.open[o.dataset.eqopen] = !eqUI.open[o.dataset.eqopen]; eqRender(); return; }
         if (t.closest('[data-eqexpand]')) { const all = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]); ['L2', 'L3', 'L4', 'ISS'].forEach(k => { eqUI.open[k] = !all; }); eqRender(); return; }
@@ -332,12 +355,24 @@ function eqWire(box) {
     const q = box.querySelector('#eq-search');
     if (q) q.oninput = () => { eqUI.q = q.value; clearTimeout(eqUI._t); eqUI._t = setTimeout(() => { eqRender(); const n = document.getElementById('eq-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     box.onchange = e => {
-        const s = e.target.closest('[data-eqf]');
-        if (!s) return;
-        const k = s.dataset.eqf;
-        if (s.value) eqUI.f[k] = s.value; else delete eqUI.f[k];
+        const c = e.target.closest('[data-eqmsv]');
+        if (!c) return;
+        const k = c.dataset.eqmsv;
+        const sel = eqSel(k).filter(v => v !== c.value);
+        if (c.checked) sel.push(c.value);
+        if (sel.length) eqUI.f[k] = sel; else delete eqUI.f[k];
         eqRender();
-        const n = document.querySelector(`#eq-ds [data-eqf="${k}"]`); if (n) n.focus();
+        const n = document.querySelector(`#eq-ds [data-eqmsv="${k}"][value="${CSS.escape(c.value)}"]`); if (n) n.focus();
+    };
+    box.oninput = e => {
+        const q = e.target.closest('[data-eqmsq]');
+        if (!q) return;
+        eqUI.popQ = q.value;
+        eqRender();
+        const n = document.querySelector('#eq-ds .eq-mf-q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+    };
+    box.onkeydown = e => {
+        if (e.key === 'Escape' && eqUI.pop) { const k = eqUI.pop; eqUI.pop = null; eqRender(); const b = document.querySelector(`#eq-ds [data-eqms="${k}"]`); if (b) b.focus(); }
     };
 }
 
@@ -359,7 +394,7 @@ function eqExport() {
         filtered: () => list, all: () => all,
         value: (r, k) => k === 'state' ? EQ_STATE_LABELS[r.state] : r[k],
         groups: { label: 'Statuses', list: EQ_STATE_ORDER.map(k => [EQ_STATE_LABELS[k], EQ_STATE_LABELS[k]]), of: r => EQ_STATE_LABELS[r.state] },
-        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', 'Area'], ['phase', 'Building phase'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']]
+        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', 'Location'], ['phase', 'Building phase'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']]
     });
 }
 

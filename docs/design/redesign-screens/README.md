@@ -181,6 +181,13 @@ removed in the second review.)
 - **Dashboard:** no "Classic dashboard" button; Refresh data and the data
   date sit in the filter bar.
 
+### Equipment
+- **A filter for every column** (2026-12-02): Asset, Description, Location,
+  Status, L2, L3, L4, Open CHK, Gating Issues, Non-Gating Issues, Next
+  activity, plus Building phase. Each is a searchable list that can pick
+  several values (so any set of assets or locations), with a count beside
+  each value. The Area column is called Location throughout.
+
 ### Tamper Seals
 - **The seal log has the existing log's columns** (2026-12-02): Asset Name,
   Location, Sub Area, Seal #, Inspection Date, Signoff, Inspection Notes,

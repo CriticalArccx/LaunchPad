@@ -595,7 +595,7 @@ export class SealFormView extends HTMLElement {
         `).join('');
 
         if (eligible.length === 0) {
-            optionsHtml = '<p class="empty-note">No eligible seals found for the selected asset(s).</p>';
+            optionsHtml = this.noEligibleSealsHtml(section, checkedAssets);
         }
 
         panel.innerHTML = `
@@ -605,6 +605,35 @@ export class SealFormView extends HTMLElement {
             <a class="back-link" style="margin-top:8px;" onclick="this.getRootNode().host.showNewSealBox('${section}')">+ This seal isn't listed / add a new one</a>
         `;
         sealToggle.innerText = 'Select seal(s)... ▾';
+    }
+
+    // Why no seal can be picked (ARC-551): which statuses this form lists,
+    // and which statuses the chosen assets' seals are actually in, so a
+    // project whose seals are all at another step (or at a status that isn't
+    // in any workflow) isn't left guessing.
+    noEligibleSealsHtml(section, checkedAssets) {
+        const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const known = new Map();
+        (this.workflows || []).forEach(w => (w.statuses || []).forEach(st => { if (st && st.name) known.set(st.name.toLowerCase(), st.name); }));
+        const allow = this.sectionFilterStatuses[section];
+        const wanted = Array.isArray(allow)
+            ? allow.map(k => known.get(k) || k)
+            : [...new Set(this.getActiveTransitions().filter(t => t.formTrigger === section).map(t => t.fromName))];
+        const counts = {};
+        this.allSeals.concat(this.newlyCreatedSeals).filter(x => checkedAssets.includes(x.asset_name)).forEach(x => {
+            const n = this.effectiveStatusName(x) || '(no status)';
+            counts[n] = (counts[n] || 0) + 1;
+        });
+        const have = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+        const unknown = have.filter(n => n !== '(no status)' && !known.has(n.toLowerCase()));
+        const title = (sectionConfig[section] && sectionConfig[section].title) || 'this form';
+        return `<div class="empty-note" style="text-align: left;">
+            <p style="margin: 0 0 6px;"><strong>No seals on the selected asset(s) can be used on ${esc(title)}.</strong></p>
+            <p style="margin: 0 0 6px;">${wanted.length ? `This form lists seals that are: <strong>${wanted.map(esc).join(', ')}</strong>.` : 'No status is set to show on this form yet.'}</p>
+            ${have.length ? `<p style="margin: 0 0 6px;">The seals on the selected asset(s) are: ${have.map(n => `${esc(n)} (${counts[n]})`).join(', ')}.</p>` : ''}
+            ${unknown.length ? `<p style="margin: 0 0 6px;">${unknown.map(n => `“${esc(n)}”`).join(', ')} ${unknown.length === 1 ? 'is not a status' : 'are not statuses'} in this project's seal workflows, so ${unknown.length === 1 ? 'it' : 'they'} can't move on from any form.</p>` : ''}
+            <p style="margin: 0;">An admin can change which statuses each form lists, and the workflow steps, in the Tamper Seals settings.</p>
+        </div>`;
     }
 
     updateSealToggleLabel(section) {

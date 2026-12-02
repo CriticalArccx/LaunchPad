@@ -320,3 +320,21 @@ body.dark-mode .br-hist .sub, body.dark-mode .br-hist .dp-note { color: #b2aea4;
 .ts-ds .ts-table-wrap { overflow-x: auto; }
 .ts-ds .ts-table td, .ts-ds .ts-table th { white-space: nowrap; }
 .ts-ds .ts-table td.ts-notes { white-space: normal; min-width: 200px; }
+
+/* Equipment Filters: a pick-several list per column (2026-12-02). */
+.eq-ds .eq-mf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 10px 12px; width: 100%; }
+.eq-ds .eq-mf { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.eq-ds .eq-mf-btn { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 40px; padding: 0 10px; border: 1px solid #b2aea4; border-radius: 6px; background: #ffffff; color: #141718; font: 430 14px/1.4 'Roboto', sans-serif; cursor: pointer; text-align: left; }
+.eq-ds .eq-mf-btn.has { border-color: #4ebd4f; background: #eaf6ea; font-weight: 600; }
+.eq-ds .eq-mf-btn:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 1px; }
+.eq-ds .eq-mf-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eq-ds .eq-mf-pop { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; width: max(100%, 260px); display: flex; flex-direction: column; gap: 6px; padding: 8px; background: #ffffff; border: 1px solid #d6d3cb; border-radius: 10px; box-shadow: 0 12px 28px rgba(20, 23, 24, .18); }
+.eq-ds .eq-mf-list { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; }
+.eq-ds .eq-mf-list .lp-chk { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: 13px; }
+.eq-ds .eq-mf-list .lp-chk:hover { background: #f3f2ee; }
+.eq-ds .eq-mf-foot { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e7e5df; padding-top: 6px; }
+body.dark-mode .eq-ds .eq-mf-btn { background: #24272a; color: #f3f2ee; border-color: #4a4f52; }
+body.dark-mode .eq-ds .eq-mf-btn.has { background: #173222; border-color: #4ebd4f; }
+body.dark-mode .eq-ds .eq-mf-pop { background: #1c1f21; border-color: #3a3f42; }
+body.dark-mode .eq-ds .eq-mf-list .lp-chk:hover { background: #24272a; }
+body.dark-mode .eq-ds .eq-mf-foot { border-color: #3a3f42; }
