@@ -99,3 +99,10 @@ body.hw-docked .hw-wrap { display: none; }
 #sched-drawer .tr-ver.cur { border-color: #4ebd4f; background: #f6faf6; }
 #sched-drawer .tr-vt { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #6a675f; }
 #sched-drawer .tr-ver code { font-size: 11px; color: #6a675f; word-break: break-all; }
+
+/* Planned trainings (Jira items with no Scribe yet), owners only. */
+.tr-ds .tr-plan { margin-top: 16px; border-style: dashed; }
+.tr-ds .tr-key { font: 600 12px/1 'Roboto Mono', ui-monospace, monospace; color: #6a675f; background: #f3f1ec; border-radius: 4px; padding: 4px 6px; }
+.tr-ds .tr-plan-tag { font-size: 12px; font-weight: 600; color: #8a5a00; background: #fff4d6; border-radius: 999px; padding: 3px 8px; }
+body.dark-mode .tr-ds .tr-key { background: var(--dk-surface-2, #2a2e31); color: var(--dk-text-2, #b8b4ab); }
+body.dark-mode .tr-ds .tr-plan-tag { background: #3a3220; color: #f2c66d; }

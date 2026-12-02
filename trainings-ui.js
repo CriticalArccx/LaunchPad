@@ -17,7 +17,9 @@ const TR_SCREENS = [
     ['sealform', 'Seal Form', [['break-request', 'Break Request'], ['break-seals', 'Break Seals'], ['work-completed', 'Work Completed']]],
     ['feedback', 'Feedback', [['page', 'Feedback page'], ['send', 'Send window']]], ['powerflow', 'Power Flow', []],
     ['attributes', 'Asset Attributes', []],
-    ['settings', 'Settings', [['schedule-rules', 'Schedule · open item rules'], ['phase-rules', 'Equipment · phase rules'], ['appearance', 'Appearance']]],
+    ['settings', 'Settings', [['schedule-rules', 'Schedule · open item rules'], ['phase-rules', 'Equipment · phase rules'], ['appearance', 'Appearance'],
+        ['project-access', 'Project access'], ['dashboard', 'Dashboard'], ['bridge', 'The Bridge'], ['seals', 'Tamper Seal Log'], ['sealform', 'Tamper Seal Forms'],
+        ['attributes', 'Asset Attributes'], ['feedback', 'Feedback']]],
     ['library', 'Trainings', []]
 ];
 const TR_AUD = [
@@ -70,10 +72,43 @@ const TR_FALLBACK = [
     ['Send feedback', 'How_to_Submit_Feedback_for_LaunchPad__2wxi3HUJTzqw39o7ZUpNow', 'feedback', 'send', 'signed_in', 1]
 ].map((r, i) => ({ id: -(i + 1), title: r[0], scribe_url: 'https://scribehow.com/shared/' + r[1], screen_key: r[2], section_key: r[3], audience: r[4], sort_order: r[5], status: 'active', supersedes_id: null, created_by: 'system', created_at: null }));
 
+// Trainings planned in Jira that have no Scribe yet (epics ARC-480, ARC-509,
+// ARC-516). Platform owners see them on the Trainings page under "Planned
+// trainings", each with an Add Scribe button that fills in the add form. A
+// planned training drops off the list once a current training has the same
+// title on the same screen. When a Jira item is finished, nothing here needs
+// to change; remove its line in a later clean-up.
+const TR_PLANNED = [
+    ['ARC-484', 'ARC-480', 'Accept an invite to LaunchPad', 'signin', null, 'everyone'],
+    ['ARC-508', 'ARC-480', 'Update equipment in the Equipment Status Tracker', 'equipment', null, 'signed_in'],
+    ['ARC-497', 'ARC-480', 'Asset Attributes', 'attributes', null, 'signed_in'],
+    ['ARC-505', 'ARC-480', 'Navigation Menu and project access (members, invites, requests)', 'settings', 'project-access', 'admins'],
+    ['ARC-515', 'ARC-509', 'How LaunchPad admins manage trainings', 'library', null, 'ca_staff'],
+    ['ARC-517', 'ARC-516', 'Add activities to The Bridge', 'bridge', null, 'ca_staff'],
+    ['ARC-518', 'ARC-516', 'Link dependencies between activities in The Bridge', 'bridge', null, 'ca_staff'],
+    ['ARC-519', 'ARC-516', 'Create milestones in The Bridge', 'bridge', null, 'ca_staff'],
+    ['ARC-520', 'ARC-516', 'Add tamper seals to the Tamper Seal Log', 'seals', null, 'ca_staff'],
+    ['ARC-521', 'ARC-516', 'Schedule settings: how to use them and what they change', 'settings', 'schedule-rules', 'ca_staff'],
+    ['ARC-522', 'ARC-516', 'Equipment Status Tracker settings: how to use them and what they change', 'settings', 'phase-rules', 'ca_staff'],
+    ['ARC-523', 'ARC-516', 'Dashboard settings: how to use them and what they change', 'settings', 'dashboard', 'ca_staff'],
+    ['ARC-524', 'ARC-516', 'The Bridge settings: how to use them and what they change', 'settings', 'bridge', 'ca_staff'],
+    ['ARC-525', 'ARC-516', 'Tamper Seal Log settings: how to use them and what they change', 'settings', 'seals', 'ca_staff'],
+    ['ARC-526', 'ARC-516', 'Tamper Seal Forms settings: how to use them and what they change', 'settings', 'sealform', 'ca_staff'],
+    ['ARC-527', 'ARC-516', 'Asset Attributes settings: how to use them and what they change', 'settings', 'attributes', 'ca_staff'],
+    ['ARC-528', 'ARC-516', 'Feedback settings: how to use them and what they change', 'settings', 'feedback', 'ca_staff'],
+    ['ARC-529', 'ARC-516', 'Critical Arc staff FAQ for LaunchPad processes', 'nav', null, 'ca_staff']
+].map(r => ({ key: r[0], epic: r[1], title: r[2], screen_key: r[3], section_key: r[4], audience: r[5] }));
+const TR_EPIC_LABEL = { 'ARC-480': 'LaunchPad user guides', 'ARC-509': 'Trainings module', 'ARC-516': 'Critical Arc staff' };
+const trNorm = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function trPlannedOpen() {
+    const have = new Set(trCurrent().filter(r => r.status === 'active').map(r => r.screen_key + '|' + trNorm(r.title)));
+    return TR_PLANNED.filter(p => !have.has(p.screen_key + '|' + trNorm(p.title)));
+}
+
 const trUI = {
     rows: [], loaded: false, loading: null, tableOk: true, owner: false, ownerFor: null,
     help: { on: false, docked: false, guide: null, w: 460 },
-    q: '', screen: '', aud: '', showArch: false, closed: {}, panel: null, form: null, saving: false, saved: ''
+    q: '', screen: '', aud: '', showArch: false, closed: {}, panel: null, form: null, saving: false, saved: '', planOpen: true
 };
 const trEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scribe links come in several forms: /shared/<slug>, /o/<team>/viewer/<slug>,
@@ -301,7 +336,7 @@ function trRenderLib() {
               <div class="tr-row${r.status === 'archived' ? ' is-arch' : ''}">
                 ${canEdit ? `<span class="tr-mv"><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} up" data-tr="up" data-id="${r.id}"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} down" data-tr="down" data-id="${r.id}"${i === rows.length - 1 ? ' disabled' : ''}>▼</button></span>` : ''}
                 <span class="tr-ord">${i + 1}</span>
-                <span class="tr-tt"><span class="tr-tt-t">${trEsc(r.title)}</span><span class="lp-muted">${trEsc(r.created_at ? `Updated ${schedFmtDate(new Date(r.created_at))}${r.created_by && r.created_by !== 'system' ? ' by ' + (typeof lpDisplayName === 'function' ? lpDisplayName(r.created_by) : r.created_by) : ''}` : 'From the old help windows')}</span></span>
+                <span class="tr-tt"><span class="tr-tt-t">${trEsc(r.title)}</span><span class="lp-muted">${trEsc(r.created_at ? `Updated ${schedFmtDate(new Date(r.created_at))}${r.created_by && r.created_by !== 'system' ? ' by ' + (typeof lpDisplayName === 'function' ? lpDisplayName(r.created_by) : r.created_by) : ''}` : 'Built-in list (the trainings table could not be read)')}</span></span>
                 <span class="tr-aud tr-aud-${trEsc(r.audience)}">${trEsc(TR_AUD_LABEL[r.audience] || r.audience)}</span>
                 ${r.status === 'archived' ? '<span class="tr-arch">Archived</span>' : ''}
                 <span class="tr-acts">
@@ -314,8 +349,21 @@ function trRenderLib() {
           }).join('') : ''}
         </section>`;
     }).join('');
+    const planned = canEdit ? trPlannedOpen().filter(p => (!trUI.screen || p.screen_key === trUI.screen) && (!trUI.aud || p.audience === trUI.aud) &&
+        (!q || (p.title + ' ' + p.key + ' ' + (TR_SCREEN_LABEL[p.screen_key] || '')).toLowerCase().includes(q))) : [];
+    const planHtml = planned.length ? `<section class="al-card tr-grp tr-plan">
+          <button type="button" class="tr-grp-head" aria-expanded="${trUI.planOpen}" data-tr="plantoggle"><span class="caret${trUI.planOpen ? ' open' : ''}">›</span><span class="tr-grp-t">Planned trainings</span><span class="lp-muted">${planned.length} still to record · only LaunchPad admins see this list</span></button>
+          ${trUI.planOpen ? planned.map(p => `
+            <div class="tr-row">
+              <span class="tr-key">${trEsc(p.key)}</span>
+              <span class="tr-tt"><span class="tr-tt-t">${trEsc(p.title)}</span><span class="lp-muted">${trEsc(TR_SCREEN_LABEL[p.screen_key] || p.screen_key)}${p.section_key ? ' · ' + trEsc(TR_SECTION_LABEL[p.screen_key + ':' + p.section_key] || p.section_key) : ''} · ${trEsc(TR_EPIC_LABEL[p.epic] || p.epic)} (${trEsc(p.epic)})</span></span>
+              <span class="tr-aud tr-aud-${trEsc(p.audience)}">${trEsc(TR_AUD_LABEL[p.audience] || p.audience)}</span>
+              <span class="tr-plan-tag">No Scribe yet</span>
+              <span class="tr-acts"><button type="button" class="btn btn-outline tr-sm" data-tr="plan" data-key="${trEsc(p.key)}">Add Scribe</button></span>
+            </div>`).join('') : ''}
+        </section>` : '';
     box.innerHTML = `
-      ${!trUI.tableOk ? `<div class="banner" role="note"><span>${trUI.owner || window.userRole === 'admin' ? 'Trainings need a one-time database setup: run sync/trainings.sql in Supabase. Until then this list shows the Scribes from the old help windows.' : 'These are the Scribes from the old help windows.'}</span></div>` : ''}
+      ${!trUI.tableOk ? `<div class="banner" role="note"><span>${trUI.owner || window.userRole === 'admin' ? 'Trainings need a one-time database setup: run sync/trainings.sql in Supabase. Until then this list shows the built-in LaunchPad guides.' : 'This is the built-in list of LaunchPad guides.'}</span></div>` : ''}
       ${trUI.saved ? `<span class="tr-saved" role="status">${trEsc(trUI.saved)}</span>` : ''}
       <div class="filter-dock"><div class="lp-tb-row">
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="tr-q" class="lp-sr">Search trainings</label><input id="tr-q" class="input" type="search" placeholder="Search trainings" value="${trEsc(trUI.q)}"></div>
@@ -324,7 +372,8 @@ function trRenderLib() {
         ${canEdit ? `<button type="button" class="btn btn-outline toggle${trUI.showArch ? ' on' : ''}" aria-pressed="${trUI.showArch}" data-tr="showarch">Show archived (${archCount})</button>` : ''}
         <span class="lp-muted lp-count">${vis.length} training${vis.length === 1 ? '' : 's'}</span>
       </div></div>
-      ${groups || `<div class="lp-empty">No trainings match.${canEdit ? ' Use "Add training" to add one.' : ''}</div>`}`;
+      ${groups || `<div class="lp-empty">No trainings match.${canEdit ? ' Use "Add training" to add one.' : ''}</div>`}
+      ${planHtml}`;
     box.onclick = e => {
         const a = e.target.closest('[data-tr]'); if (!a) return;
         const id = Number(a.dataset.id);
@@ -332,6 +381,8 @@ function trRenderLib() {
         switch (a.dataset.tr) {
             case 'toggle': trUI.closed[a.dataset.k] = !trUI.closed[a.dataset.k]; trRenderLib(); break;
             case 'showarch': trUI.showArch = !trUI.showArch; trRenderLib(); break;
+            case 'plantoggle': trUI.planOpen = !trUI.planOpen; trRenderLib(); break;
+            case 'plan': { const p = TR_PLANNED.find(x => x.key === a.dataset.key); if (p) trOpenForm(null, p); break; }
             case 'preview': trOpenPreview(row); break;
             case 'edit': trOpenForm(row); break;
             case 'history': trOpenHistory(row); break;
@@ -366,12 +417,14 @@ function trOpenHistory(r) {
       ${chain.map((v, i) => `<div class="tr-ver${i === 0 ? ' cur' : ''}"><span class="tr-vt">${i === 0 ? 'Current' : 'Version ' + (chain.length - i)}${v.status === 'archived' ? ' · archived' : ''}</span><span class="tr-tt-t">${trEsc(v.title)}</span>
         <span class="lp-muted">${v.created_at ? trEsc(schedFmtDate(new Date(v.created_at))) : ''}${v.created_by ? ' · ' + trEsc(v.created_by) : ''} · ${trEsc(TR_SCREEN_LABEL[v.screen_key] || v.screen_key)} · ${trEsc(TR_AUD_LABEL[v.audience] || v.audience)} · order ${v.sort_order}</span><code>${trEsc(v.scribe_url)}</code></div>`).join('')}`);
 }
-function trOpenForm(r) {
+function trOpenForm(r, plan) {
     if (!trUI.owner || !trUI.tableOk) return;
-    const f = trUI.form = { row: r || null, url: r ? r.scribe_url : '', title: r ? r.title : '', screen: r ? r.screen_key : 'schedule', section: r ? (r.section_key || '') : '', aud: r ? r.audience : 'signed_in', err: '' };
+    const src = r || plan || null;
+    const f = trUI.form = { row: r || null, url: r ? r.scribe_url : '', title: src ? src.title : '', screen: src ? src.screen_key : 'schedule', section: src ? (src.section_key || '') : '', aud: src ? src.audience : 'signed_in', err: '' };
     const secs = (TR_SCREENS.find(s => s[0] === f.screen) || [, , []])[2];
     const el = trDrawer(r ? 'Edit training' : 'Add training', `
       ${r ? `<div class="tr-note">Saving creates a new version that replaces “${trEsc(r.title)}”. The old version stays in History.</div>` : ''}
+      ${plan ? `<div class="tr-note">Planned in ${trEsc(plan.key)}. Paste the Scribe link posted on that item; screen, section and audience are filled in from the plan.</div>` : ''}
       <form id="tr-form" class="lp-form" novalidate>
         <label class="lp-field"><span class="lbl">Scribe link *</span><input name="url" class="input" type="url" placeholder="https://scribehow.com/shared/…" value="${trEsc(f.url)}"><span class="lp-help">Paste the Scribe share, viewer or embed link (or the whole embed code). It's saved as the share link.</span></label>
         <label class="lp-field"><span class="lbl">Title *</span><input name="title" class="input" type="text" maxlength="160" value="${trEsc(f.title)}"></label>
