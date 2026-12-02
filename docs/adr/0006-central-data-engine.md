@@ -40,8 +40,17 @@ results for every listed site and writes them back to each site's Sheet, with th
   LaunchPad and the sync job need no change.
 - The Run Log tab is append-only.
 
-The rest of this ADR (Supabase output table, settings in LaunchPad, CxAlloy fetch in one
-place) still describes where this is heading. Whether the engine later moves from Apps
+Engine 2.0 (same day) also takes over the CxAlloy fetch and the data LaunchPad reads:
+
+- Fetch: it fetches each site's CxAlloy project into the site's raw tabs. One set of
+  CxAlloy API keys is kept in the Engine script's Script Properties.
+- Data LaunchPad reads: it builds the Equipment Tracker data and the Dashboard data
+  (ports of the site's `doGet` and `buildDashboardJson_`) as JSON tabs in the site Sheet.
+- Site switch-over: a live site adds the shared `SiteReader.gs` to its script and serves
+  those tabs, with the same web app URL. LaunchPad and the sync job still need no change.
+
+The rest of this ADR (Supabase output table, settings in LaunchPad) still describes
+where this is heading. Whether the engine later moves from Apps
 Script to Actions is decided then. Setup steps are in `apps-script/central-engine/README.md`.
 
 ## Decision
