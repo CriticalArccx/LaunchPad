@@ -8,8 +8,11 @@
 // the library; LaunchPad platform owners add, edit, re-order, archive and
 // restore there. Every change inserts a new version (append-only).
 //
-// If the table can't be read, the help panel shows the ARC-480 guides from
-// TR_FALLBACK below.
+// The ARC-480 guides are built in (TR_FALLBACK below): any of them not yet in
+// the table is shown as if it were, in place of the original Scribe it
+// replaces. Once sync/trainings_guides.sql is run, the table rows take over
+// and the built-in copies drop away. If the table can't be read at all, the
+// built-in list is shown on its own.
 
 const TR_SCREENS = [
     ['signin', 'Sign-in', []], ['picker', 'Project picker', []], ['nav', 'Every screen (navigation)', []], ['schedule', 'Schedule', []],
@@ -17,9 +20,7 @@ const TR_SCREENS = [
     ['sealform', 'Seal Form', [['break-request', 'Break Request'], ['break-seals', 'Break Seals'], ['work-completed', 'Work Completed']]],
     ['feedback', 'Feedback', [['page', 'Feedback page'], ['send', 'Send window']]], ['powerflow', 'Power Flow', []],
     ['attributes', 'Asset Attributes', []],
-    ['settings', 'Settings', [['schedule-rules', 'Schedule · open item rules'], ['phase-rules', 'Equipment · phase rules'], ['appearance', 'Appearance'],
-        ['project-access', 'Project access'], ['dashboard', 'Dashboard'], ['bridge', 'The Bridge'], ['seals', 'Tamper Seal Log'], ['sealform', 'Tamper Seal Forms'],
-        ['attributes', 'Asset Attributes'], ['feedback', 'Feedback']]],
+    ['settings', 'Settings', [['schedule-rules', 'Schedule · open item rules'], ['phase-rules', 'Equipment · phase rules'], ['appearance', 'Appearance']]],
     ['library', 'Trainings', []]
 ];
 const TR_AUD = [
@@ -48,67 +49,35 @@ const TR_HELP = {
     signin: ['LaunchPad', 'Sign in with your email and PIN. New to a project? Request access from the project picker; an admin approves it.', ['Email + PIN Sign-in', 'Request Access', 'Admin Approval'], 'Request', ['Project', 'Company', 'Role']],
     picker: ['LaunchPad', 'Pick a project to open, or request access to a new one with its access code.', ['Request Access', 'Admin Approval'], 'Request', ['Project', 'Company', 'Role']]
 };
-// The ARC-480 guides (sync/trainings_guides.sql), shown if the table can't be read.
+// The ARC-480 guides (same list as sync/trainings_guides.sql). Last column:
+// the original Scribe (share-link slug) the guide replaces, if any.
 const TR_FALLBACK = [
-    ['Create your account and PIN', 'How_To_Register_And_Verify_Your_LaunchPad_Account__Gd_7W2vkSXaj_b9xMnbuuw', 'signin', null, 'everyone', 1],
-    ['Reset a forgotten PIN', 'How_to_Reset_Your_LaunchPad_PIN__P0QRzUKaTh6NpiovtJub6A', 'signin', null, 'everyone', 2],
-    ['Pick a project and request access', 'Requesting_Access_To_a_new_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA', 'picker', null, 'everyone', 1],
-    ['How to navigate LaunchPad', 'General_LaunchPad_Navigation___og-1EuxTq-BJXm3qYIFsQ', 'nav', null, 'signed_in', 1],
-    ['Schedule tour: views and buttons', 'Navigating_Launchpad_Schedule_ViewsButtons__D7BwZdnwRUGOUQpxiErMQw', 'schedule', null, 'signed_in', 1],
-    ['Add activities to the Schedule', 'Adding_Activities_in_LaunchPad__DZ3tQ7ohSu6D4-QXUFaD4Q', 'schedule', null, 'signed_in', 2],
-    ['Work with Schedule items and export', 'Navigating_Launchpad_Schedule_Export__ig0Df0IATsGKV6y2-dg9gA', 'schedule', null, 'signed_in', 3],
-    ['Getting around the Dashboard', 'Navigating_LaunchPad_Dashboard__pCJc4WykRWaSBpRY_FdS4g', 'dashboard', null, 'signed_in', 1],
-    ['Work with and export the Dashboard', 'How_to_Export_LaunchPad_Dashboard_Information__k2odemcmTuy2hSGMj7NKQA', 'dashboard', null, 'signed_in', 2],
-    ['Getting around The Bridge', 'Navigating_LaunchPad_Bridge_Module__vqEyhyPFSMqooAob_my_Lw', 'bridge', null, 'signed_in', 1],
-    ['Work with and export The Bridge', 'Exporting_Launchpad_Bridge_Data__tgbqX2jeQ8-vweFA5oCEIA', 'bridge', null, 'signed_in', 2],
-    ['Getting around the Equipment Status Tracker', 'How_to_Navigate_LaunchPad_Equipment_Status_Tracker_Module__a8W8AtKdQbebEovA65GqcQ', 'equipment', null, 'signed_in', 1],
-    ['Filter and export the Equipment Status Tracker', 'How_to_Generate_a_Report_for_the_LaunchPad_Equipment_Status_Tracker_Module__zrPSmtQJTYuvJNG8j7YIIg', 'equipment', null, 'signed_in', 2],
-    ['Getting around the Tamper Seal Log', 'How_to_Navigate_LaunchPad_Tamper_Seal_Log__fZNSxORJTNqy7jBCvakb6w', 'seals', null, 'signed_in', 1],
-    ['Work with, approve and export the Tamper Seal Log', 'How_to_Export_LaunchPad_Tamper_Seal_Log__B6Kg_Zy2T12jdjVEvROHbw', 'seals', null, 'signed_in', 2],
-    ['Request approval to break a seal', 'How_To_Submit_A_Seal_Break_Request___mI_1pGaQJ20Xi50-N14AA', 'sealform', 'break-request', 'signed_in', 1],
-    ['Log a seal you have broken', 'How_To_Log_Broken_Asset_Seals__qfIhI773SMSVYkN3tVf78A', 'sealform', 'break-seals', 'signed_in', 1],
-    ['Mark work complete and ready for reseal', 'How_To_Notify_For_Asset_Resealing_In_Launchpad__1qg6X7_zRwGuKjsM4Fv1mA', 'sealform', 'work-completed', 'signed_in', 1],
-    ['Getting around Feedback', 'Navigating_the_Launchpad_Feedback_Module__RfNHSUB7RwmlPNwCVzhPlg', 'feedback', 'page', 'signed_in', 1],
-    ['Send feedback', 'How_to_Submit_Feedback_for_LaunchPad__2wxi3HUJTzqw39o7ZUpNow', 'feedback', 'send', 'signed_in', 1]
-].map((r, i) => ({ id: -(i + 1), title: r[0], scribe_url: 'https://scribehow.com/shared/' + r[1], screen_key: r[2], section_key: r[3], audience: r[4], sort_order: r[5], status: 'active', supersedes_id: null, created_by: 'system', created_at: null }));
-
-// Trainings planned in Jira that have no Scribe yet (epics ARC-480, ARC-509,
-// ARC-516). Platform owners see them on the Trainings page under "Planned
-// trainings", each with an Add Scribe button that fills in the add form. A
-// planned training drops off the list once a current training has the same
-// title on the same screen. When a Jira item is finished, nothing here needs
-// to change; remove its line in a later clean-up.
-const TR_PLANNED = [
-    ['ARC-484', 'ARC-480', 'Accept an invite to LaunchPad', 'signin', null, 'everyone'],
-    ['ARC-508', 'ARC-480', 'Update equipment in the Equipment Status Tracker', 'equipment', null, 'signed_in'],
-    ['ARC-497', 'ARC-480', 'Asset Attributes', 'attributes', null, 'signed_in'],
-    ['ARC-505', 'ARC-480', 'Navigation Menu and project access (members, invites, requests)', 'settings', 'project-access', 'admins'],
-    ['ARC-515', 'ARC-509', 'How LaunchPad admins manage trainings', 'library', null, 'ca_staff'],
-    ['ARC-517', 'ARC-516', 'Add activities to The Bridge', 'bridge', null, 'ca_staff'],
-    ['ARC-518', 'ARC-516', 'Link dependencies between activities in The Bridge', 'bridge', null, 'ca_staff'],
-    ['ARC-519', 'ARC-516', 'Create milestones in The Bridge', 'bridge', null, 'ca_staff'],
-    ['ARC-520', 'ARC-516', 'Add tamper seals to the Tamper Seal Log', 'seals', null, 'ca_staff'],
-    ['ARC-521', 'ARC-516', 'Schedule settings: how to use them and what they change', 'settings', 'schedule-rules', 'ca_staff'],
-    ['ARC-522', 'ARC-516', 'Equipment Status Tracker settings: how to use them and what they change', 'settings', 'phase-rules', 'ca_staff'],
-    ['ARC-523', 'ARC-516', 'Dashboard settings: how to use them and what they change', 'settings', 'dashboard', 'ca_staff'],
-    ['ARC-524', 'ARC-516', 'The Bridge settings: how to use them and what they change', 'settings', 'bridge', 'ca_staff'],
-    ['ARC-525', 'ARC-516', 'Tamper Seal Log settings: how to use them and what they change', 'settings', 'seals', 'ca_staff'],
-    ['ARC-526', 'ARC-516', 'Tamper Seal Forms settings: how to use them and what they change', 'settings', 'sealform', 'ca_staff'],
-    ['ARC-527', 'ARC-516', 'Asset Attributes settings: how to use them and what they change', 'settings', 'attributes', 'ca_staff'],
-    ['ARC-528', 'ARC-516', 'Feedback settings: how to use them and what they change', 'settings', 'feedback', 'ca_staff'],
-    ['ARC-529', 'ARC-516', 'Critical Arc staff FAQ for LaunchPad processes', 'nav', null, 'ca_staff']
-].map(r => ({ key: r[0], epic: r[1], title: r[2], screen_key: r[3], section_key: r[4], audience: r[5] }));
-const TR_EPIC_LABEL = { 'ARC-480': 'LaunchPad user guides', 'ARC-509': 'Trainings module', 'ARC-516': 'Critical Arc staff' };
-const trNorm = t => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
-function trPlannedOpen() {
-    const have = new Set(trCurrent().filter(r => r.status === 'active').map(r => r.screen_key + '|' + trNorm(r.title)));
-    return TR_PLANNED.filter(p => !have.has(p.screen_key + '|' + trNorm(p.title)));
-}
+    ['Create your account and PIN', 'How_To_Register_And_Verify_Your_LaunchPad_Account__Gd_7W2vkSXaj_b9xMnbuuw', 'signin', null, 'everyone', 1, null],
+    ['Reset a forgotten PIN', 'How_to_Reset_Your_LaunchPad_PIN__P0QRzUKaTh6NpiovtJub6A', 'signin', null, 'everyone', 2, null],
+    ['Pick a project and request access', 'Requesting_Access_To_a_new_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA', 'picker', null, 'everyone', 1, 'Requesting_Access_To_A_New_LaunchPad_Project__mjQesHSsSQOJ1v8gtuFdlA'],
+    ['How to navigate LaunchPad', 'General_LaunchPad_Navigation___og-1EuxTq-BJXm3qYIFsQ', 'nav', null, 'signed_in', 1, null],
+    ['Schedule tour: views and buttons', 'Navigating_Launchpad_Schedule_ViewsButtons__D7BwZdnwRUGOUQpxiErMQw', 'schedule', null, 'signed_in', 1, 'Managing_Critical_Arc_Launchpad_Schedule_Views__D7BwZdnwRUGOUQpxiErMQw'],
+    ['Add activities to the Schedule', 'Adding_Activities_in_LaunchPad__DZ3tQ7ohSu6D4-QXUFaD4Q', 'schedule', null, 'signed_in', 2, 'Managing_Daily_Schedule_Activities_and_Asset_Assignments__pTzsOTWJTsm2jCAdlAU4HA'],
+    ['Work with Schedule items and export', 'Navigating_Launchpad_Schedule_Export__ig0Df0IATsGKV6y2-dg9gA', 'schedule', null, 'signed_in', 3, 'How_to_Export_Launchpad_Activity_Reports__lP7sBefDSAe8Zkgx7eU6iA'],
+    ['Getting around the Dashboard', 'Navigating_LaunchPad_Dashboard__pCJc4WykRWaSBpRY_FdS4g', 'dashboard', null, 'signed_in', 1, 'How_To_Navigate_The_KPI_Dashboard__o9CHagCtTWyRNvEXyggKgA'],
+    ['Work with and export the Dashboard', 'How_to_Export_LaunchPad_Dashboard_Information__k2odemcmTuy2hSGMj7NKQA', 'dashboard', null, 'signed_in', 2, null],
+    ['Getting around The Bridge', 'Navigating_LaunchPad_Bridge_Module__vqEyhyPFSMqooAob_my_Lw', 'bridge', null, 'signed_in', 1, null],
+    ['Work with and export The Bridge', 'Exporting_Launchpad_Bridge_Data__tgbqX2jeQ8-vweFA5oCEIA', 'bridge', null, 'signed_in', 2, null],
+    ['Getting around the Equipment Status Tracker', 'How_to_Navigate_LaunchPad_Equipment_Status_Tracker_Module__a8W8AtKdQbebEovA65GqcQ', 'equipment', null, 'signed_in', 1, 'How_to_Navigate_Equipment_Status_Tracker__Qv2TsgaERlG3B550sMuAVg'],
+    ['Filter and export the Equipment Status Tracker', 'How_to_Generate_a_Report_for_the_LaunchPad_Equipment_Status_Tracker_Module__zrPSmtQJTYuvJNG8j7YIIg', 'equipment', null, 'signed_in', 2, 'How_To_Filter_Assets_And_Export_Reports_To_PDF__VxLiZFDQSUWgyVAmV2OgaA'],
+    ['Getting around the Tamper Seal Log', 'How_to_Navigate_LaunchPad_Tamper_Seal_Log__fZNSxORJTNqy7jBCvakb6w', 'seals', null, 'signed_in', 1, null],
+    ['Work with, approve and export the Tamper Seal Log', 'How_to_Export_LaunchPad_Tamper_Seal_Log__B6Kg_Zy2T12jdjVEvROHbw', 'seals', null, 'signed_in', 2, null],
+    ['Request approval to break a seal', 'How_To_Submit_A_Seal_Break_Request___mI_1pGaQJ20Xi50-N14AA', 'sealform', 'break-request', 'signed_in', 1, null],
+    ['Log a seal you have broken', 'How_To_Log_Broken_Asset_Seals__qfIhI773SMSVYkN3tVf78A', 'sealform', 'break-seals', 'signed_in', 1, null],
+    ['Mark work complete and ready for reseal', 'How_To_Notify_For_Asset_Resealing_In_Launchpad__1qg6X7_zRwGuKjsM4Fv1mA', 'sealform', 'work-completed', 'signed_in', 1, null],
+    ['Getting around Feedback', 'Navigating_the_Launchpad_Feedback_Module__RfNHSUB7RwmlPNwCVzhPlg', 'feedback', 'page', 'signed_in', 1, null],
+    ['Send feedback', 'How_to_Submit_Feedback_for_LaunchPad__2wxi3HUJTzqw39o7ZUpNow', 'feedback', 'send', 'signed_in', 1, null]
+].map((r, i) => ({ id: -(i + 1), title: r[0], scribe_url: 'https://scribehow.com/shared/' + r[1], screen_key: r[2], section_key: r[3], audience: r[4], sort_order: r[5], status: 'active', supersedes_id: null, created_by: 'system', created_at: null, builtin: true, replaces: r[6] }));
 
 const trUI = {
     rows: [], loaded: false, loading: null, tableOk: true, owner: false, ownerFor: null,
     help: { on: false, docked: false, guide: null, w: 460 },
-    q: '', screen: '', aud: '', showArch: false, closed: {}, panel: null, form: null, saving: false, saved: '', planOpen: true
+    q: '', screen: '', aud: '', showArch: false, closed: {}, panel: null, form: null, saving: false, saved: ''
 };
 const trEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Scribe links come in several forms: /shared/<slug>, /o/<team>/viewer/<slug>,
@@ -130,11 +99,24 @@ function trLoad(force) {
         if (!sb) { trUI.rows = TR_FALLBACK; trUI.tableOk = false; trUI.loaded = true; return; }
         const { data, error } = await sb.from('launchpad_trainings').select('*').order('id', { ascending: true });
         if (error) { trUI.rows = TR_FALLBACK; trUI.tableOk = false; }
-        else { trUI.rows = data || []; trUI.tableOk = true; }
+        else { trUI.rows = trWithBuiltins(data || []); trUI.tableOk = true; }
         trUI.loaded = true;
         await trCheckOwner();
     })().catch(e => { console.warn('Trainings could not be loaded', e); trUI.rows = TR_FALLBACK; trUI.tableOk = false; trUI.loaded = true; });
     return trUI.loading;
+}
+// Table rows plus every built-in guide whose Scribe isn't in the table in any
+// version (so an archived or edited guide never comes back). A built-in that
+// replaces an original Scribe stands in as that row's newer version.
+function trWithBuiltins(data) {
+    const inTable = new Set(data.map(r => trSlug(r.scribe_url)).filter(Boolean));
+    const sup = new Set(data.filter(r => r.supersedes_id).map(r => r.supersedes_id));
+    const current = data.filter(r => !sup.has(r.id));
+    const add = TR_FALLBACK.filter(b => !inTable.has(trSlug(b.scribe_url))).map(b => {
+        const old = b.replaces ? current.filter(r => trSlug(r.scribe_url) === b.replaces).sort((x, y) => y.id - x.id)[0] : null;
+        return Object.assign({}, b, { supersedes_id: old ? old.id : null });
+    });
+    return data.concat(add);
 }
 async function trCheckOwner() {
     const email = trEmail();
@@ -334,14 +316,14 @@ function trRenderLib() {
             const rows = list.filter(r => (r.section_key || '') === sec).sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
             return `${sec ? `<div class="tr-sec">${trEsc(TR_SECTION_LABEL[k + ':' + sec] || sec)}</div>` : ''}${rows.map((r, i) => `
               <div class="tr-row${r.status === 'archived' ? ' is-arch' : ''}">
-                ${canEdit ? `<span class="tr-mv"><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} up" data-tr="up" data-id="${r.id}"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} down" data-tr="down" data-id="${r.id}"${i === rows.length - 1 ? ' disabled' : ''}>▼</button></span>` : ''}
+                ${canEdit && !r.builtin ? `<span class="tr-mv"><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} up" data-tr="up" data-id="${r.id}"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" class="tr-ib" aria-label="Move ${trEsc(r.title)} down" data-tr="down" data-id="${r.id}"${i === rows.length - 1 ? ' disabled' : ''}>▼</button></span>` : ''}
                 <span class="tr-ord">${i + 1}</span>
-                <span class="tr-tt"><span class="tr-tt-t">${trEsc(r.title)}</span><span class="lp-muted">${trEsc(r.created_at ? `Updated ${schedFmtDate(new Date(r.created_at))}${r.created_by && r.created_by !== 'system' ? ' by ' + (typeof lpDisplayName === 'function' ? lpDisplayName(r.created_by) : r.created_by) : ''}` : 'Built-in list (the trainings table could not be read)')}</span></span>
+                <span class="tr-tt"><span class="tr-tt-t">${trEsc(r.title)}</span><span class="lp-muted">${trEsc(r.created_at ? `Updated ${schedFmtDate(new Date(r.created_at))}${r.created_by && r.created_by !== 'system' ? ' by ' + (typeof lpDisplayName === 'function' ? lpDisplayName(r.created_by) : r.created_by) : ''}` : r.builtin ? 'Built into LaunchPad · run sync/trainings_guides.sql to manage it here' : '')}</span></span>
                 <span class="tr-aud tr-aud-${trEsc(r.audience)}">${trEsc(TR_AUD_LABEL[r.audience] || r.audience)}</span>
                 ${r.status === 'archived' ? '<span class="tr-arch">Archived</span>' : ''}
                 <span class="tr-acts">
                   <button type="button" class="btn btn-outline tr-sm" data-tr="preview" data-id="${r.id}">Preview</button>
-                  ${canEdit ? `<button type="button" class="btn btn-outline tr-sm" data-tr="edit" data-id="${r.id}">Edit</button>
+                  ${canEdit && !r.builtin ? `<button type="button" class="btn btn-outline tr-sm" data-tr="edit" data-id="${r.id}">Edit</button>
                   <button type="button" class="btn btn-outline tr-sm" data-tr="history" data-id="${r.id}">History (${trChain(r).length})</button>
                   <button type="button" class="btn btn-outline tr-sm" data-tr="arch" data-id="${r.id}">${r.status === 'archived' ? 'Restore' : 'Archive'}</button>` : ''}
                 </span>
@@ -349,19 +331,6 @@ function trRenderLib() {
           }).join('') : ''}
         </section>`;
     }).join('');
-    const planned = canEdit ? trPlannedOpen().filter(p => (!trUI.screen || p.screen_key === trUI.screen) && (!trUI.aud || p.audience === trUI.aud) &&
-        (!q || (p.title + ' ' + p.key + ' ' + (TR_SCREEN_LABEL[p.screen_key] || '')).toLowerCase().includes(q))) : [];
-    const planHtml = planned.length ? `<section class="al-card tr-grp tr-plan">
-          <button type="button" class="tr-grp-head" aria-expanded="${trUI.planOpen}" data-tr="plantoggle"><span class="caret${trUI.planOpen ? ' open' : ''}">›</span><span class="tr-grp-t">Planned trainings</span><span class="lp-muted">${planned.length} still to record · only LaunchPad admins see this list</span></button>
-          ${trUI.planOpen ? planned.map(p => `
-            <div class="tr-row">
-              <span class="tr-key">${trEsc(p.key)}</span>
-              <span class="tr-tt"><span class="tr-tt-t">${trEsc(p.title)}</span><span class="lp-muted">${trEsc(TR_SCREEN_LABEL[p.screen_key] || p.screen_key)}${p.section_key ? ' · ' + trEsc(TR_SECTION_LABEL[p.screen_key + ':' + p.section_key] || p.section_key) : ''} · ${trEsc(TR_EPIC_LABEL[p.epic] || p.epic)} (${trEsc(p.epic)})</span></span>
-              <span class="tr-aud tr-aud-${trEsc(p.audience)}">${trEsc(TR_AUD_LABEL[p.audience] || p.audience)}</span>
-              <span class="tr-plan-tag">No Scribe yet</span>
-              <span class="tr-acts"><button type="button" class="btn btn-outline tr-sm" data-tr="plan" data-key="${trEsc(p.key)}">Add Scribe</button></span>
-            </div>`).join('') : ''}
-        </section>` : '';
     box.innerHTML = `
       ${!trUI.tableOk ? `<div class="banner" role="note"><span>${trUI.owner || window.userRole === 'admin' ? 'Trainings need a one-time database setup: run sync/trainings.sql in Supabase. Until then this list shows the built-in LaunchPad guides.' : 'This is the built-in list of LaunchPad guides.'}</span></div>` : ''}
       ${trUI.saved ? `<span class="tr-saved" role="status">${trEsc(trUI.saved)}</span>` : ''}
@@ -372,8 +341,7 @@ function trRenderLib() {
         ${canEdit ? `<button type="button" class="btn btn-outline toggle${trUI.showArch ? ' on' : ''}" aria-pressed="${trUI.showArch}" data-tr="showarch">Show archived (${archCount})</button>` : ''}
         <span class="lp-muted lp-count">${vis.length} training${vis.length === 1 ? '' : 's'}</span>
       </div></div>
-      ${groups || `<div class="lp-empty">No trainings match.${canEdit ? ' Use "Add training" to add one.' : ''}</div>`}
-      ${planHtml}`;
+      ${groups || `<div class="lp-empty">No trainings match.${canEdit ? ' Use "Add training" to add one.' : ''}</div>`}`;
     box.onclick = e => {
         const a = e.target.closest('[data-tr]'); if (!a) return;
         const id = Number(a.dataset.id);
@@ -381,8 +349,6 @@ function trRenderLib() {
         switch (a.dataset.tr) {
             case 'toggle': trUI.closed[a.dataset.k] = !trUI.closed[a.dataset.k]; trRenderLib(); break;
             case 'showarch': trUI.showArch = !trUI.showArch; trRenderLib(); break;
-            case 'plantoggle': trUI.planOpen = !trUI.planOpen; trRenderLib(); break;
-            case 'plan': { const p = TR_PLANNED.find(x => x.key === a.dataset.key); if (p) trOpenForm(null, p); break; }
             case 'preview': trOpenPreview(row); break;
             case 'edit': trOpenForm(row); break;
             case 'history': trOpenHistory(row); break;
@@ -417,14 +383,12 @@ function trOpenHistory(r) {
       ${chain.map((v, i) => `<div class="tr-ver${i === 0 ? ' cur' : ''}"><span class="tr-vt">${i === 0 ? 'Current' : 'Version ' + (chain.length - i)}${v.status === 'archived' ? ' · archived' : ''}</span><span class="tr-tt-t">${trEsc(v.title)}</span>
         <span class="lp-muted">${v.created_at ? trEsc(schedFmtDate(new Date(v.created_at))) : ''}${v.created_by ? ' · ' + trEsc(v.created_by) : ''} · ${trEsc(TR_SCREEN_LABEL[v.screen_key] || v.screen_key)} · ${trEsc(TR_AUD_LABEL[v.audience] || v.audience)} · order ${v.sort_order}</span><code>${trEsc(v.scribe_url)}</code></div>`).join('')}`);
 }
-function trOpenForm(r, plan) {
+function trOpenForm(r) {
     if (!trUI.owner || !trUI.tableOk) return;
-    const src = r || plan || null;
-    const f = trUI.form = { row: r || null, url: r ? r.scribe_url : '', title: src ? src.title : '', screen: src ? src.screen_key : 'schedule', section: src ? (src.section_key || '') : '', aud: src ? src.audience : 'signed_in', err: '' };
+    const f = trUI.form = { row: r || null, url: r ? r.scribe_url : '', title: r ? r.title : '', screen: r ? r.screen_key : 'schedule', section: r ? (r.section_key || '') : '', aud: r ? r.audience : 'signed_in', err: '' };
     const secs = (TR_SCREENS.find(s => s[0] === f.screen) || [, , []])[2];
     const el = trDrawer(r ? 'Edit training' : 'Add training', `
       ${r ? `<div class="tr-note">Saving creates a new version that replaces “${trEsc(r.title)}”. The old version stays in History.</div>` : ''}
-      ${plan ? `<div class="tr-note">Planned in ${trEsc(plan.key)}. Paste the Scribe link posted on that item; screen, section and audience are filled in from the plan.</div>` : ''}
       <form id="tr-form" class="lp-form" novalidate>
         <label class="lp-field"><span class="lbl">Scribe link *</span><input name="url" class="input" type="url" placeholder="https://scribehow.com/shared/…" value="${trEsc(f.url)}"><span class="lp-help">Paste the Scribe share, viewer or embed link (or the whole embed code). It's saved as the share link.</span></label>
         <label class="lp-field"><span class="lbl">Title *</span><input name="title" class="input" type="text" maxlength="160" value="${trEsc(f.title)}"></label>
@@ -463,7 +427,7 @@ function trSaveVersion(r, changes, msg) {
     return trInsert([next], msg);
 }
 function trMove(r, dir) {
-    const list = trCurrent().filter(x => x.screen_key === r.screen_key && (x.section_key || '') === (r.section_key || '') && (trUI.showArch || x.status === 'active'))
+    const list = trCurrent().filter(x => !x.builtin && x.screen_key === r.screen_key && (x.section_key || '') === (r.section_key || '') && (trUI.showArch || x.status === 'active'))
         .sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
     const i = list.findIndex(x => x.id === r.id); const j = i + dir;
     if (i < 0 || j < 0 || j >= list.length) return;
