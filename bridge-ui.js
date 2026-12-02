@@ -197,6 +197,7 @@ function brRender() {
       </div>
       <div class="br-view">${!all.length ? '<div class="lp-empty">No activities in the pull plan yet. Open Planning tools to add some.</div>' : list.length ? brViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     brWire(box);
+    if (brUI.view === 'gantt') brCheckTrack();
 }
 
 function brViewHtml(list) {
@@ -242,6 +243,58 @@ function brViewHtml(list) {
     return brGanttHtml(list);
 }
 
+// Date labels along the Gantt, spaced to the room the timeline has (product
+// owner, 2026-12-02: weekly labels on a long plan ran into each other).
+// Every 1, 2 or 4 weeks (Mondays), or for long plans every 1, 2, 3 or 6
+// months (the 1st, with the year on January and on the first label).
+const BR_TICK_PX = 72; // room one label needs, in pixels
+// The timeline's width: measured from the drawn Gantt when there is one,
+// else estimated (brRender redraws once if the estimate was well off).
+function brTrackWidth() {
+    const drawn = document.querySelector('#br-ds .g-ticks');
+    if (drawn && drawn.clientWidth) return drawn.clientWidth;
+    const box = document.getElementById('br-ds');
+    return Math.max(160, (box && box.clientWidth ? box.clientWidth : 1200) - 330);
+}
+function brTicks(lo, hi) {
+    const track = brUI._trackW = brTrackWidth();
+    const fits = n => n * BR_TICK_PX <= track;
+    const weeks = Math.ceil((hi - lo) / (7 * BR_DAY));
+    const step = [1, 2, 4].find(w => fits(Math.ceil(weeks / w)));
+    const out = [];
+    if (step) {
+        for (let v = lo; v < hi; v += step * 7 * BR_DAY) out.push({ v, label: brFmt(v) });
+        return out;
+    }
+    const start = new Date(lo); start.setDate(1); start.setHours(0, 0, 0, 0);
+    if (start.getTime() < lo) start.setMonth(start.getMonth() + 1);
+    const months = Math.max(1, Math.ceil((hi - start.getTime()) / (30.44 * BR_DAY)));
+    const mStep = [1, 2, 3, 6].find(m => fits(Math.ceil(months / m))) || 12;
+    const d = new Date(start);
+    if (mStep > 1) d.setMonth(Math.ceil(d.getMonth() / mStep) * mStep);
+    while (d.getTime() < hi) {
+        const v = d.getTime();
+        out.push({ v, label: d.toLocaleDateString(undefined, (d.getMonth() === 0 || !out.length) ? { month: 'short', year: 'numeric' } : { month: 'short' }) });
+        d.setMonth(d.getMonth() + mStep);
+    }
+    return out;
+}
+// Redraw the labels when the window is resized.
+let _brResizeT = null;
+window.addEventListener('resize', () => {
+    clearTimeout(_brResizeT);
+    _brResizeT = setTimeout(() => { if (window.__currentView === 'bridge' && brUI.view === 'gantt' && typeof brRender === 'function') brRender(); }, 200);
+});
+
+function brCheckTrack() {
+    const drawn = document.querySelector('#br-ds .g-ticks');
+    if (!drawn || !drawn.clientWidth || brUI._trackFix) return;
+    if (Math.abs(drawn.clientWidth - (brUI._trackW || 0)) > drawn.clientWidth * 0.15) {
+        brUI._trackFix = true;
+        try { brRender(); } finally { brUI._trackFix = false; }
+    }
+}
+
 function brGanttHtml(list) {
     const ms = brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : [];
     let lo = Math.min(...brUI.items.map(x => x.start));
@@ -252,11 +305,23 @@ function brGanttHtml(list) {
     const span = Math.max(BR_DAY, hi - lo);
     const pctN = v => Math.max(0, Math.min(1, (v - lo) / span)) * 100;
     const pct = v => pctN(v).toFixed(2) + '%';
-    const ticks = [];
-    for (let v = lo; v < hi; v += 7 * BR_DAY) ticks.push(`<span class="lbl g-tick" style="left: ${pct(v)};">${brEsc(brFmt(v))}</span>`);
+    const tickRoomPct = (BR_TICK_PX - 12) / Math.max(1, brUI._trackW || 1000) * 100;
+    const ticks = brTicks(lo, hi).filter(t => pctN(t.v) <= 100 - tickRoomPct).map(t => `<span class="lbl g-tick" style="left: ${pct(t.v)};">${brEsc(t.label)}</span>`);
     const todayMs = brDayStart(Date.now());
     const showToday = todayMs >= lo && todayMs <= hi;
-    const msMarks = ms.map(m => ({ name: m.name, date: brFmt(m.t), left: pct(m.t + BR_DAY / 2) }));
+    const msMarks = ms.map(m => ({ name: m.name, date: brFmt(m.t), left: pct(m.t + BR_DAY / 2), at: pctN(m.t + BR_DAY / 2) }));
+    // Labels that would run into each other go on separate lines.
+    const trackW = Math.max(1, brUI._trackW || 1000);
+    const lanes = [];
+    msMarks.slice().sort((a, b) => a.at - b.at).forEach(m => {
+        const w = ((String(m.name).length + String(m.date).length) * 7 + 34) / trackW * 100;
+        m.flip = m.at + w > 100;
+        const from = m.flip ? m.at - w : m.at, to = m.flip ? m.at : m.at + w;
+        let lane = lanes.findIndex(end => end < from);
+        if (lane < 0) { lane = lanes.length; lanes.push(to); } else lanes[lane] = to;
+        m.lane = lane;
+    });
+    const msRowH = Math.max(40, lanes.length * 24 + 16);
     const sel = brUI.sel ? brUI.items.find(x => x.id === brUI.sel) : null;
     const chain = sel ? brChain(sel) : null;
     const RH = 48;
@@ -287,7 +352,7 @@ function brGanttHtml(list) {
     }).join('');
     return `<div class="view-box lp-gantt br-gantt"><div style="min-width: 860px;">
         <div class="g-head"><span class="lbl" style="padding: 8px 12px;">Activity</span><span class="g-ticks">${ticks.join('')}</span></div>
-        ${msMarks.length ? `<div class="br-ms-row"><span class="br-ms-lab">Milestones</span><span class="br-ms-track">${msMarks.map(m => `<span class="br-ms" style="left: ${m.left};"><span class="br-ms-dia"></span><strong>${brEsc(m.name)}</strong><span class="lp-muted">${brEsc(m.date)}</span></span>`).join('')}</span></div>` : ''}
+        ${msMarks.length ? `<div class="br-ms-row" style="min-height: ${msRowH}px;"><span class="br-ms-lab">Milestones</span><span class="br-ms-track">${msMarks.map(m => `<span class="br-ms${m.flip ? ' flip' : ''}" style="left: ${m.left}; top: ${9 + m.lane * 24}px;"><span class="br-ms-dia"></span><strong>${brEsc(m.name)}</strong><span class="lp-muted">${brEsc(m.date)}</span></span>`).join('')}</span></div>` : ''}
         <div style="position: relative;">
           ${links.length ? `<div class="g-links" style="height: ${gH}px;" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 100 ${gH}" preserveAspectRatio="none" style="display: block; overflow: visible;">${links.join('')}</svg>${arrows.join('')}</div>` : ''}
           ${rowsHtml}

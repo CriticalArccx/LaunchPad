@@ -151,6 +151,10 @@ removed in the second review.)
 - **The project picker is always the first page** after sign-in, including
   for people with no project memberships who were only in CASB's old editor
   list (they used to be taken straight into CASB; CASB is now a card).
+- **The Bridge Gantt dates** are spaced to the width of the timeline: a
+  label every 1, 2 or 4 weeks, or every 1–6 months on long plans, redrawn
+  on resize. Milestone labels that would overlap go on separate lines, and
+  one near the right edge sits left of its diamond.
 - **PDF export** on Equipment, The Bridge, Tamper Seals, Power Flow and the
   Dashboard: a print view of the chosen rows and columns, saved from the
   browser's print dialog (as the Schedule's PDF). Landscape when there are

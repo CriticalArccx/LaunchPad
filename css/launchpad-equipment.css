@@ -262,3 +262,6 @@ body.dark-mode #sealform-view > div:not(.sf-prev) { background: #141718 !importa
 body.dark-mode #sealFormQrModal .qr-img { background: #24272a; border-color: #4a4f52; }
 body.dark-mode #sealFormQrModal .qr-ph, body.dark-mode #sealFormQrModal .qr-ph small { color: #b2aea4; }
 body.dark-mode #sealFormQrModal .qr-x:hover { background: #24272a; }
+
+/* Milestone labels near the right edge sit to the left of their diamond. */
+.br-ds .br-ms.flip { flex-direction: row-reverse; transform: translateX(calc(-100% + 7px)); }
