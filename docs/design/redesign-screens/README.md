@@ -43,9 +43,22 @@ removed in the second review.)
 ## Deviations (flag to Arc Lab)
 
 ### The Bridge
-- **Read-only screen.** Dragging, adding, linking, baselines, publishing and
-  editing milestones stay in the existing planner, opened from "Planning
-  tools" and "Add activity".
+- **Editing is in the new screen** (2026-12-02, replacing "Planning tools"),
+  with everything the old planner could do: Edit plan (viewers can't edit);
+  add, edit and delete activities; bulk add (assets × activities) and
+  import pasted sheet rows; drag a bar to move it (Ctrl/Cmd-click several
+  to move them together; Day 1 of a multi-day activity moves the whole
+  activity); drag a bar's edges to change its length; drag its dot to
+  another bar to link them; click a link, or the ✕ on a predecessor, to
+  remove it; Optimize; Publish to Schedule / Discard; Timeline range and
+  Critical path only in Filters; milestones add, edit and remove; the
+  line's Schedule history. Saving goes through the old planner's own data
+  layer, so drafts, cascading successors and publishing work as before.
+  The canvas only draws Add activity; the rest follows the redesign's
+  patterns (edit bar, drawer forms). The old Completion Plan report is a
+  "Report" choice in Export (one section per contractor). Not carried
+  over: the separate Excel export (CSV opens in Excel) and row-height
+  dragging (it wasn't saved before either).
 - **No BR- item numbers.** Pull plan activities have no reference numbers,
   so the asset tag is shown where the canvas shows the item number.
 - **Status.** Done / In progress come from the line's Schedule Result,

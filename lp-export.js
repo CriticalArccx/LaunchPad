@@ -15,12 +15,15 @@
 // CSV (downloaded) or PDF (a print view of the chosen rows and columns,
 // saved from the browser's print dialog, as the Schedule's export does).
 // groupHeadings: true puts a heading above each Include group in the PDF.
+// variants: [[key, label, () => opts]] adds a "Report" choice at the top
+// (e.g. The Bridge's pull plan or completion plan); defaultRange picks the
+// date range a report opens with.
 
 const LP_EXP_RANGES = { all: 'All dates', week: 'Next 7 days', '3w': 'Next 3 weeks', past7: 'Last 7 days', past30: 'Last 30 days', past90: 'Last 90 days', custom: 'Custom' };
 const lpExp = { opts: null, fmt: 'csv', range: 'all', from: '', to: '', scope: 'filtered', cols: [], groups: [], done: '' };
 
 function lpOpenExportPanel(opts) {
-    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [] });
+    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: opts.defaultRange || 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [] });
     lpExp.opts = opts;
     lpExp.done = '';
     lpRenderExportPanel();
@@ -60,6 +63,7 @@ function lpRenderExportPanel() {
         : lpExpDay(from) + ' to ' + lpExpDay(to) + ' · ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') + ' in range, by ' + (o.dateLabel || 'date').toLowerCase();
     el.innerHTML = '<div class="al-card lp-drawer-card">' +
         '<div class="lp-drawer-top"><h2 class="lp-form-h">' + schedEsc(o.title) + '</h2><button type="button" class="icon-btn" aria-label="Close export" onclick="schedCloseDrawer()">' + SCHED_ICON_X + '</button></div>' +
+        (o.variants ? '<div class="lp-form-f"><span class="lbl">Report</span>' + seg('variant', o.variants.map(v => [v[0], v[1]]), o.variantKey || o.variants[0][0]) + '</div>' : '') +
         '<div class="lp-form-f"><span class="lbl">Format</span>' + seg('fmt', [['csv', 'CSV'], ['pdf', 'PDF']], lpExp.fmt) + '</div>' +
         (o.dateOf ? '<div class="lp-form-f"><span class="lbl">Date range</span>' + seg('range', (o.ranges || ['all', 'week', '3w', 'past30', 'custom']).map(k => [k, LP_EXP_RANGES[k]]), lpExp.range) +
             (lpExp.range === 'custom' ? '<div class="lp-form-row"><label class="lp-form-l"><span>Start date</span><input class="input" type="date" data-lpexpd="from" value="' + schedEsc(from) + '"></label><label class="lp-form-l"><span>End date</span><input class="input" type="date" data-lpexpd="to" value="' + schedEsc(to) + '"></label></div>' : '') +
@@ -82,6 +86,11 @@ function lpRenderExportPanel() {
         '</div>';
     el.onclick = e => {
         const s = e.target.closest('[data-lpexp]');
+        if (s && s.dataset.lpexp === 'variant') {
+            const v = (o.variants || []).find(x => x[0] === s.dataset.v);
+            if (v) { const fmt = lpExp.fmt; lpOpenExportPanel(Object.assign(v[2](), { variants: o.variants, variantKey: v[0] })); lpExp.fmt = fmt; lpRenderExportPanel(); }
+            return;
+        }
         if (s) { lpExp[s.dataset.lpexp] = s.dataset.v; lpExp.done = ''; lpRenderExportPanel(); return; }
         const a = e.target.closest('[data-lpexpall]');
         if (a) { lpExp.cols = a.dataset.lpexpall === '1' ? o.cols.map(c => c[0]) : []; lpRenderExportPanel(); return; }

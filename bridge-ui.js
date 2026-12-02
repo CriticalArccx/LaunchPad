@@ -2,14 +2,14 @@
 //
 // Draws the canvas Bridge from the data the existing <bridge-view> element
 // already loads (its pull plan items, critical path and milestones), plus
-// each line's Result from the Schedule. Read-only: Schedule | Milestones,
-// stat cards, status bar, and Gantt (predecessor links, critical path, a
-// picked line's chain), List, Cards and Calendar views. A line opens its
-// panel with its open items from the readiness rules.
+// each line's Result from the Schedule: Schedule | Milestones, stat cards,
+// status bar, and Gantt (predecessor links, critical path, a picked line's
+// chain), List, Cards and Calendar views. A line opens its panel with its
+// open items from the readiness rules.
 //
-// Editing the plan (drag, add, links, baseline, publish, milestone editing)
-// stays in the existing planner, opened from the page band ("Planning
-// tools", "Add activity").
+// Editing (edit mode, add/edit/delete, bulk add, import, drag, resize,
+// links, optimize, publish, milestones) is in bridge-edit.js and saves
+// through the element's own data layer.
 //
 // Status: Done / In progress / Blocked from the line's Schedule Result;
 // otherwise Ready or Blocked from the readiness rules; Superseded when the
@@ -37,6 +37,7 @@ async function brLoad(force) {
         const el = brHost();
         if (!el) throw new Error('The Bridge did not load');
         await el.whenReady();
+        if (typeof brHook === 'function') brHook(el);
         const raw = (el.DATA && el.DATA.items) || [];
         let cp = null;
         try { cp = el.computeCriticalPath(); } catch (e) { cp = null; }
@@ -119,10 +120,26 @@ const BR_COLS = [
     ['area', 'Area', x => x.area], ['critical', 'Critical path', x => x.critical ? 'On the critical path' : 'Not on the critical path'],
     ['feeds', 'Required for', x => brFeeds(x.id).join(', ') || 'No milestone']
 ];
+// Timeline range (Filters panel): the dates the Gantt shows; lines outside
+// it are left out of every view.
+const BR_RANGES = [['all', 'Whole plan'], ['2w', 'Next 2 weeks'], ['6w', 'Next 6 weeks'], ['3m', 'Next 3 months'], ['custom', 'Custom']];
+function brRange() {
+    const r = brUI.range || 'all';
+    if (r === 'all') return null;
+    const today = brDayStart(Date.now());
+    if (r === 'custom') {
+        const lo = brUI.rFrom ? new Date(brUI.rFrom + 'T00:00').getTime() : today;
+        const hi = brUI.rTo ? new Date(brUI.rTo + 'T00:00').getTime() : today + 27 * BR_DAY;
+        return hi >= lo ? { lo, hi } : null;
+    }
+    return { lo: today, hi: today + ({ '2w': 13, '6w': 41, '3m': 90 }[r]) * BR_DAY };
+}
 function brFiltered() {
     const q = brUI.q.trim().toLowerCase();
     brUI.cf = brUI.cf || {};
+    const rg = brRange();
     return brUI.items.filter(x => (!brUI.status || x.status === brUI.status) && lpColPass(BR_COLS, brUI.cf, x) &&
+        (!brUI.critOnly || x.critical) && (!rg || (x.end >= rg.lo && x.start <= rg.hi)) &&
         (!q || [x.asset, x.title, x.contractor, x.area, x.notes, BR_STATE_LABELS[x.status]].some(v => String(v || '').toLowerCase().includes(q))))
         .sort((a, b) => a.start - b.start || a.asset.localeCompare(b.asset));
 }
@@ -178,7 +195,7 @@ function brRender() {
     }
     const list = brFiltered();
     brUI.cf = brUI.cf || {};
-    const nF = (brUI.status ? 1 : 0) + lpColCount(brUI.cf);
+    const nF = (brUI.status ? 1 : 0) + lpColCount(brUI.cf) + (brUI.critOnly ? 1 : 0) + (brUI.range && brUI.range !== 'all' ? 1 : 0);
     const views = [['gantt', 'Gantt', '<path d="M2 4h6M5 8h7M8 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'], ['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['calendar', 'Calendar', '<rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>']];
     box.innerHTML = head + stats + `
       <div class="lp-dist">
@@ -193,9 +210,14 @@ function brRender() {
           ${modeSeg}
           <span class="lp-muted lp-count">${list.length} of ${all.length} activities</span>
         </div>
-        ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>` + lpColFields('br', BR_COLS, all, brUI.cf), nF, `${list.length} of ${all.length} activities`) : ''}
+        ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>` +
+            `<label class="fl"><span class="lbl">Timeline</span><select id="br-range" class="input" style="width: auto; min-width: 160px;">${BR_RANGES.map(r => `<option value="${r[0]}"${(brUI.range || 'all') === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>` +
+            (brUI.range === 'custom' ? `<label class="fl"><span class="lbl">From</span><input type="date" id="br-rfrom" class="input" value="${brEsc(brUI.rFrom || '')}"></label><label class="fl"><span class="lbl">To</span><input type="date" id="br-rto" class="input" value="${brEsc(brUI.rTo || '')}"></label>` : '') +
+            `<label class="lp-chk fl" style="align-self: center;"><input type="checkbox" id="br-crit"${brUI.critOnly ? ' checked' : ''}> Critical path only</label>` +
+            lpColFields('br', BR_COLS, all, brUI.cf), nF, `${list.length} of ${all.length} activities`) : ''}
       </div>
-      <div class="br-view">${!all.length ? '<div class="lp-empty">No activities in the pull plan yet. Open Planning tools to add some.</div>' : list.length ? brViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
+      ${typeof brEditBarHtml === 'function' ? brEditBarHtml() : ''}
+      <div class="br-view">${!all.length ? `<div class="lp-empty">No activities in the pull plan yet.${typeof brCanEdit === 'function' && brCanEdit() ? ' <button type="button" class="btn btn-primary" data-bre="add" style="margin-left: 8px;">Add activity</button>' : ''}</div>` : list.length ? brViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
     brWire(box);
     if (brUI.view === 'gantt') brCheckTrack();
 }
@@ -296,13 +318,15 @@ function brCheckTrack() {
 }
 
 function brGanttHtml(list) {
-    const ms = brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : [];
-    let lo = Math.min(...brUI.items.map(x => x.start));
-    let hi = Math.max(...brUI.items.map(x => x.end).concat(ms.map(m => m.t)));
+    const rg = brRange();
+    const ms = (brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : []).filter(m => !rg || (m.t >= rg.lo && m.t <= rg.hi));
+    let lo = rg ? rg.lo : Math.min(...brUI.items.map(x => x.start));
+    let hi = rg ? rg.hi + BR_DAY : Math.max(...brUI.items.map(x => x.end).concat(ms.map(m => m.t)));
     lo = lo - ((new Date(lo).getDay() + 6) % 7) * BR_DAY;
     hi = hi + (7 - ((new Date(hi).getDay() + 6) % 7)) * BR_DAY;
     if (ms.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
     const span = Math.max(BR_DAY, hi - lo);
+    brUI._g = { lo, span };
     const pctN = v => Math.max(0, Math.min(1, (v - lo) / span)) * 100;
     const pct = v => pctN(v).toFixed(2) + '%';
     const tickRoomPct = (BR_TICK_PX - 12) / Math.max(1, brUI._trackW || 1000) * 100;
@@ -338,23 +362,24 @@ function brGanttHtml(list) {
         const mid = f2(x1 + 0.6);
         const d = x2 - x1 > 1.2 ? `M ${x1} ${y1} H ${mid} V ${y2} H ${f2(x2 - 0.25)}` : `M ${x1} ${y1} H ${mid} V ${y1 + (y2 > y1 ? 20 : -20)} H ${f2(x2 - 0.6)} V ${y2} H ${f2(x2 - 0.25)}`;
         const cls = (crit ? ' crit' : '') + (hot ? ' hot' : '') + (sel && !hot ? ' faint' : '');
-        links.push(`<path class="g-link${cls}" d="${d}" fill="none" vector-effect="non-scaling-stroke"></path>`);
+        links.push(`<path class="g-link${cls}" d="${d}" fill="none" vector-effect="non-scaling-stroke"></path>` +
+            (brUI.edit ? `<path class="g-link-hit" data-brlink="${brEsc(g.x.id)}|${brEsc(p.x.id)}" d="${d}" fill="none" vector-effect="non-scaling-stroke"><title>${brEsc(`${p.x.asset} ${p.x.title} → ${g.x.asset} ${g.x.title}: click to remove`)}</title></path>` : ''));
         arrows.push(`<span class="g-arrow${cls}" style="left: ${x2}%; top: ${y2 - 5}px;"></span>`);
     }));
     const gH = rows.length * RH;
     const rowsHtml = rows.map(({ x, left, width }) => {
         const dates = brFmt(x.start) + (x.end !== x.start ? ' – ' + brFmt(x.end) : '');
-        return `<button type="button" class="g-row${brUI.sel === x.id ? ' sel' : ''}${chain && !chain.has(x.id) ? ' dim' : ''}" data-br="${brEsc(x.id)}" aria-label="${brEsc(`${x.asset} ${x.title}, ${dates}, ${BR_STATE_LABELS[x.status]}${x.critical ? ', critical path' : ''}`)}">
+        return `<button type="button" class="g-row${brUI.sel === x.id ? ' sel' : ''}${brUI.multi && brUI.multi.has(x.id) ? ' multi' : ''}${chain && !chain.has(x.id) ? ' dim' : ''}" data-br="${brEsc(x.id)}" aria-label="${brEsc(`${x.asset} ${x.title}, ${dates}, ${BR_STATE_LABELS[x.status]}${x.critical ? ', critical path' : ''}`)}">
           <span class="g-lab"><span class="g-lab1"><span class="g-ref">${brEsc(x.asset)}</span><span class="g-title">${brEsc(x.title)}</span></span>
             <span class="g-lab2">${brEsc(dates)} · ${BR_STATE_LABELS[x.status]}</span></span>
-          <span class="g-track">${msMarks.map(m => `<span class="g-ms" style="left: ${m.left};"></span>`).join('')}${showToday ? `<span class="g-today" style="left: ${pct(todayMs + BR_DAY / 2)};"></span>` : ''}<span class="g-bar tone-${x.status}${x.critical ? ' crit' : ''}" style="left: ${left.toFixed(2)}%; width: ${width.toFixed(2)}%;"></span></span>
+          <span class="g-track">${msMarks.map(m => `<span class="g-ms" style="left: ${m.left};"></span>`).join('')}${showToday ? `<span class="g-today" style="left: ${pct(todayMs + BR_DAY / 2)};"></span>` : ''}<span class="g-bar tone-${x.status}${x.critical ? ' crit' : ''}${brUI.edit ? ' editable' : ''}" style="left: ${left.toFixed(2)}%; width: ${width.toFixed(2)}%;">${brUI.edit ? '<span class="g-h l" data-brh="l" title="Drag to change the start"></span><span class="g-h r" data-brh="r" title="Drag to change the length"></span><span class="g-dot" data-brh="link" title="Drag to another activity to make this its predecessor"></span>' : ''}</span></span>
         </button>`;
     }).join('');
     return `<div class="view-box lp-gantt br-gantt"><div style="min-width: 860px;">
         <div class="g-head"><span class="lbl" style="padding: 8px 12px;">Activity</span><span class="g-ticks">${ticks.join('')}</span></div>
         ${msMarks.length ? `<div class="br-ms-row" style="min-height: ${msRowH}px;"><span class="br-ms-lab">Milestones</span><span class="br-ms-track">${msMarks.map(m => `<span class="br-ms${m.flip ? ' flip' : ''}" style="left: ${m.left}; top: ${9 + m.lane * 24}px;"><span class="br-ms-dia"></span><strong>${brEsc(m.name)}</strong><span class="lp-muted">${brEsc(m.date)}</span></span>`).join('')}</span></div>` : ''}
         <div style="position: relative;">
-          ${links.length ? `<div class="g-links" style="height: ${gH}px;" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 100 ${gH}" preserveAspectRatio="none" style="display: block; overflow: visible;">${links.join('')}</svg>${arrows.join('')}</div>` : ''}
+          ${links.length ? `<div class="g-links${brUI.edit ? ' editing' : ''}" style="height: ${gH}px;" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 100 ${gH}" preserveAspectRatio="none" style="display: block; overflow: visible;">${links.join('')}</svg>${arrows.join('')}</div>` : ''}
           ${rowsHtml}
         </div>
         <div class="g-legend">${showToday ? `<span><span class="g-key-today"></span>Today, ${brEsc(brFmt(todayMs))}</span>` : ''}${msMarks.length ? '<span><span class="br-key-ms"></span>Milestone</span>' : ''}${links.length ? '<span><span class="br-key-link"></span>Predecessor link (dark = critical path)</span>' : ''}<span><span class="br-key-crit"></span>Critical path</span><span>Bar colour follows status; the status is also written under each activity.</span></div>
@@ -365,7 +390,8 @@ function brMilestonesHtml() {
     if (!brUI.msOn) return '<div class="lp-empty">Milestones are off for this project. An admin can turn them on in Settings, The Bridge.</div>';
     if (brUI.msErr) return `<div class="lp-empty">${brEsc(brUI.msErr)}</div>`;
     const list = (brUI.ms && brUI.ms.milestones) || [];
-    if (!list.length) return '<div class="lp-empty">No milestones yet. Open Planning tools to add one.</div>';
+    const canMs = typeof brMsCanEdit === 'function' && brMsCanEdit();
+    if (!list.length) return `<div class="lp-empty">No milestones yet.${canMs ? ' <button type="button" class="btn btn-primary" data-brms="" style="margin-left: 8px;">Add milestone</button>' : ''}</div>`;
     let M;
     try { M = brUI.ms._model(); } catch (e) { return '<div class="lp-empty">Milestones could not be worked out from the plan.</div>'; }
     const byId = new Map(brUI.items.map(x => [x.id, x]));
@@ -377,7 +403,7 @@ function brMilestonesHtml() {
         return `<button type="button" class="dir-item br-msi${k.key === end.key ? ' sel' : ''}" data-brend="${brEsc(k.key)}">
           <span class="br-msi-top"><span class="br-msi-name">${brEsc(k.name)}</span><span class="lp-muted">${brEsc(brFmt(k.t))}</span></span>
           <span class="br-msi-bar"><span class="tone-success" style="width: ${p}%;"></span></span>
-          <span class="lp-muted">${d} of ${rq.length} lines done · ${p}%</span></button>`;
+          <span class="lp-muted">${d} of ${rq.length} lines done · ${p}%</span></button>${canMs ? `<button type="button" class="btn btn-outline lp-mini br-msi-edit" data-brms="${brEsc(k.key)}" aria-label="Edit milestone ${brEsc(k.name)}">Edit</button>` : ''}`;
     }).join('');
     const lines = (brUI.req === 'req' ? reqOf(end) : brUI.items.filter(x => x.status !== 'closed')).sort((a, b) => a.start - b.start);
     const done = lines.filter(x => x.status === 'success').length;
@@ -404,7 +430,7 @@ function brMilestonesHtml() {
         <span class="lp-muted" style="margin-left: auto;">Data date ${brEsc(brFmt(todayMs))}</span>
       </div>
       <div class="br-ms-cols">
-        <div class="br-ms-side"><span class="lbl">Milestones</span>${msList}<button type="button" class="btn btn-secondary" style="margin-top: 4px;" onclick="brOpenTools('milestones')">+ Add milestone</button></div>
+        <div class="br-ms-side"><span class="lbl">Milestones</span>${msList}${canMs ? '<button type="button" class="btn btn-secondary" style="margin-top: 4px;" data-brms="">+ Add milestone</button>' : ''}</div>
         <div class="br-ms-main">
           <div class="al-card br-ready"><div class="br-ready-n"><span class="lbl">Readiness for ${brEsc(end.name)}</span><span class="br-ready-pct">${lines.length ? Math.round(done / lines.length * 100) : 0}%</span><span class="lp-muted">${done} of ${lines.length} lines done · ${days >= 0 ? days + ' days to ' : Math.abs(days) + ' days past '}${brEsc(end.name)}</span></div>
             <div class="br-ready-counts">${counts.map(c => `<span><span class="dot tone-${c[0]}"></span>${BR_STATE_LABELS[c[0]]} <strong>${c[1]}</strong></span>`).join('')}</div></div>
@@ -418,10 +444,26 @@ function brMilestonesHtml() {
 function brWire(box) {
     box.onclick = e => {
         const t = e.target;
+        if (!t.closest) return;
         const m = t.closest('[data-brmode]'); if (m) { brUI.mode = m.dataset.brmode; brRender(); return; }
         const v = t.closest('[data-brview]'); if (v) { brUI.view = v.dataset.brview; brRender(); return; }
         if (t.closest('[data-brfilters]')) { brUI.filtersOpen = !brUI.filtersOpen; brRender(); return; }
-        if (t.closest('[data-brclear]')) { brUI.status = ''; brUI.cf = {}; brRender(); return; }
+        if (t.closest('[data-brclear]')) { brUI.status = ''; brUI.cf = {}; brUI.critOnly = false; brUI.range = 'all'; brRender(); return; }
+        const be = t.closest('[data-bre]'); if (be && typeof brEditAction === 'function') { brEditAction(be.dataset.bre, be.dataset); return; }
+        const bl = t.closest('[data-brlink]');
+        if (bl && brUI.edit && typeof brEditAction === 'function') {
+            const [succ, pred] = bl.dataset.brlink.split('|');
+            const a = brUI.items.find(x => x.id === pred), b = brUI.items.find(x => x.id === succ);
+            if (a && b && confirm(`Remove the link ${a.asset} ${a.title} → ${b.asset} ${b.title}?`)) brEditAction('unlink', { succ, pred });
+            return;
+        }
+        const ms = t.closest('[data-brms]'); if (ms && typeof brOpenMilestone === 'function') { brOpenMilestone(ms.dataset.brms || null); return; }
+        const sel = t.closest('[data-br]');
+        if (sel && brUI.edit && (e.ctrlKey || e.metaKey) && brUI.mode === 'schedule') {
+            const id = sel.dataset.br;
+            if (brUI.multi.has(id)) brUI.multi.delete(id); else brUI.multi.add(id);
+            brRender(); return;
+        }
         const c = t.closest('[data-brcal]'); if (c) { const k = Number(c.dataset.brcal); const d = new Date(); brUI.cal = k === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(brUI.cal.getFullYear(), brUI.cal.getMonth() + k, 1); brRender(); return; }
         const en = t.closest('[data-brend]'); if (en) { brUI.endMs = en.dataset.brend; brRender(); return; }
         const w = t.closest('[data-brwpc]'); if (w) { brUI.wpc = Number(w.dataset.brwpc) || 1; brRender(); return; }
@@ -431,6 +473,10 @@ function brWire(box) {
     const q = box.querySelector('#br-search');
     if (q) q.oninput = () => { brUI.q = q.value; clearTimeout(brUI._t); brUI._t = setTimeout(() => { brRender(); const n = document.getElementById('br-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const st = box.querySelector('#br-status'); if (st) st.onchange = () => { brUI.status = st.value; brRender(); };
+    const rg = box.querySelector('#br-range'); if (rg) rg.onchange = () => { brUI.range = rg.value; brRender(); const n = document.getElementById('br-range'); if (n) n.focus(); };
+    const rf = box.querySelector('#br-rfrom'); if (rf) rf.onchange = () => { brUI.rFrom = rf.value; brRender(); };
+    const rt = box.querySelector('#br-rto'); if (rt) rt.onchange = () => { brUI.rTo = rt.value; brRender(); };
+    const cr = box.querySelector('#br-crit'); if (cr) cr.onchange = () => { brUI.critOnly = cr.checked; brRender(); const n = document.getElementById('br-crit'); if (n) n.focus(); };
     box.onchange = e => { const k = lpColChange('br', e, brUI.cf); if (k) { brRender(); lpColRefocus('#br-ds', 'br', k); } };
     const en = box.querySelector('#br-end'); if (en) en.onchange = () => { brUI.endMs = en.value; brRender(); };
 }
@@ -441,9 +487,11 @@ function brOpenLine(id) {
     const el = schedEnsureDrawer();
     schedDrawerRowId = null;
     const byId = new Map(brUI.items.map(i => [i.id, i]));
-    const preds = x.preds.map(p => byId.get(p)).filter(Boolean).map(p => `${p.asset} ${p.title}`.trim());
+    const predItems = x.preds.map(p => byId.get(p)).filter(Boolean);
     const feeds = brFeeds(x.id);
-    const fields = [['Asset', x.asset], ['Contractor', x.contractor], ['Area', x.area], ['Start', brFmt(x.start)], ['Finish', brFmt(x.end)], ['Duration (h)', String(x.hours)], ['Predecessors', preds.join(', ')], ['Critical path', x.critical ? 'Yes' : 'No'], ['Required for', feeds.join(', ')]];
+    const editing = !!brUI.edit;
+    const fields = [['Asset', x.asset], ['Contractor', x.contractor], ['Area', x.area], ['Start', brFmt(x.start)], ['Finish', brFmt(x.end)], ['Duration', brDays(x.hours) + (brDays(x.hours) === 1 ? ' day' : ' days')], ['Critical path', x.critical ? 'Yes' : 'No'], ['Required for', feeds.join(', ')]];
+    const predHtml = `<div class="lp-drawer-sec"><span class="lbl">Predecessors</span>${predItems.length ? `<div class="br-chips">${predItems.map(p => `<span class="br-chip">${brEsc(p.asset)} · ${brEsc(p.title)}${editing ? `<button type="button" aria-label="Remove predecessor ${brEsc(p.asset)} ${brEsc(p.title)}" data-bre="unlink" data-succ="${brEsc(x.id)}" data-pred="${brEsc(p.id)}">✕</button>` : ''}</span>`).join('')}</div>` : '<span class="lp-muted">None</span>'}</div>`;
     const r = x.ready && !x.ready.noMatch ? x.ready : null;
     const open = r && r.items.length ? `<div class="lp-drawer-sec"><span class="lbl">Open items</span><ul class="open-list">${r.items.map(i => `<li>${brEsc(i)}</li>`).join('')}</ul></div>`
         : r ? '<div class="lp-drawer-sec"><span class="ready-chip">Ready: no open items</span></div>' : '';
@@ -454,13 +502,18 @@ function brOpenLine(id) {
         <div class="detail-band"><span class="lp-drawer-ref">${brEsc(x.asset || '—')}</span><h2>${brEsc(x.title || 'Activity')}</h2><div class="lp-drawer-badge">${brBadge(x, 'default')}</div></div>
         ${open}
         <dl class="lp-drawer-fields">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? brEsc(v) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}</dl>
+        ${predHtml}
         ${x.asset ? `<div class="lp-drawer-asset"><span class="lp-drawer-asset-t"><span class="lbl">Asset</span><span class="lp-drawer-asset-tag">${brEsc(x.asset)}</span></span><button type="button" class="btn btn-secondary" style="min-height: 36px;" onclick="brViewAsset('${tagArg}')">View asset</button></div>` : ''}
         ${x.notes ? `<div class="lp-drawer-sec"><span class="lbl">Notes</span><p>${brEsc(x.notes)}</p></div>` : ''}
+        <div class="lp-drawer-sec"><span class="lbl">History on the Schedule</span><div id="br-hist" class="br-hist"><span class="lp-muted">Loading…</span></div></div>
         <div class="lp-drawer-actions">
           ${x.launchpadId ? `<button type="button" class="btn btn-primary" onclick="brOpenInSchedule('${brEsc(x.launchpadId)}')">Open in Schedule</button>` : ''}
-          <button type="button" class="btn btn-secondary" onclick="brOpenTools()">Edit in Planning tools</button>
+          ${typeof brCanEdit === 'function' && brCanEdit() && x.status !== 'closed' ? `<button type="button" class="btn btn-secondary" data-bre="edit" data-id="${brEsc(x.id)}">Edit</button>${editing ? `<button type="button" class="btn btn-outline br-danger" data-bre="delete" data-id="${brEsc(x.id)}">Delete</button>` : ''}` : ''}
         </div>
       </div>`;
+    el.dataset.brPanel = 'line';
+    el.onclick = ev => { const b = ev.target.closest && ev.target.closest('[data-bre]'); if (b && typeof brEditAction === 'function') brEditAction(b.dataset.bre, b.dataset); };
+    if (typeof brLoadHistory === 'function') brLoadHistory(x);
     el.hidden = false;
     el.scrollTop = 0;
 }
@@ -477,14 +530,36 @@ function brOpenInSchedule(id) {
     setTimeout(() => { if (typeof schedOpenLineById === 'function') schedOpenLineById(id); }, 400);
 }
 
-function brExport() {
+// Export: the pull plan, or the completion plan (the old planner's report:
+// what each contractor owes in a date range, one section per contractor).
+function brExportPlanOpts() {
     const cols = [['asset', 'Asset'], ['title', 'Activity'], ['contractor', 'Contractor'], ['area', 'Area'], ['start', 'Start'], ['end', 'Finish'], ['hours', 'Duration (h)'], ['status', 'Status'], ['critical', 'Critical path'], ['feeds', 'Required for']];
-    lpOpenExportPanel({
+    return {
         title: 'Export the pull plan', report: 'The Bridge · Pull plan', slug: 'pull-plan', dateLabel: 'Start', cols,
         filtered: () => brFiltered(), all: () => brUI.items.slice(),
         dateOf: x => schedDayKey(new Date(x.start)),
         value: (x, k) => k === 'start' || k === 'end' ? schedDayKey(new Date(x[k])) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'critical' ? (x.critical ? 'Yes' : 'No') : k === 'feeds' ? brFeeds(x.id).join('; ') : x[k]
-    });
+    };
+}
+function brExportCompletionOpts() {
+    const per = list => list.filter(x => x.status !== 'closed').flatMap(x => {
+        const who = String(x.contractor || '').split('|').map(s => s.trim()).filter(Boolean);
+        return (who.length ? who : ['Unassigned']).map(c => Object.assign({}, x, { who: c }));
+    }).sort((a, b) => a.who.localeCompare(b.who) || a.start - b.start);
+    const all = per(brUI.items);
+    const names = [...new Set(all.map(r => r.who))].sort((a, b) => a === 'Unassigned' ? 1 : b === 'Unassigned' ? -1 : a.localeCompare(b));
+    return {
+        title: 'Export the completion plan', report: 'The Bridge · Completion plan', slug: 'completion-plan', dateLabel: 'Start',
+        defaultRange: 'custom', ranges: ['week', '3w', 'custom', 'all'],
+        filtered: () => per(brFiltered()), all: () => all,
+        dateOf: x => schedDayKey(new Date(x.start)),
+        groups: { label: 'Contractors', list: names.map(n => [n, n]), of: r => r.who }, groupHeadings: true,
+        cols: [['who', 'Contractor'], ['start', 'Date'], ['asset', 'Asset'], ['title', 'Activity'], ['area', 'Area'], ['days', 'Duration (days)'], ['status', 'Status'], ['notes', 'Notes']],
+        value: (x, k) => k === 'start' ? schedDayKey(new Date(x.start)) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'days' ? Math.round(x.hours / 24 * 100) / 100 : x[k]
+    };
+}
+function brExport() {
+    lpOpenExportPanel(Object.assign(brExportPlanOpts(), { variants: [['plan', 'Pull plan', brExportPlanOpts], ['completion', 'Completion plan', brExportCompletionOpts]], variantKey: 'plan' }));
 }
 
 // Planning tools: the existing planner, shown in place of the new screen
@@ -519,7 +594,7 @@ if (typeof schedBandActions === 'function') {
         _brBand(viewType);
         if (viewType !== 'bridge') return;
         const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="brOpenTools()">Planning tools</button><button type="button" class="btn btn-outline" onclick="brExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button><button type="button" class="btn btn-primary" onclick="brOpenTools()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add activity</button>`;
+        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="brExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>${typeof brCanEdit === 'function' && brCanEdit() ? `<button type="button" class="btn btn-primary" onclick="brEditAction('add', {})"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add activity</button>` : ''}`;
     };
 }
 if (typeof updatePageBand === 'function') {
