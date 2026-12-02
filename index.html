@@ -6799,6 +6799,23 @@ function clearRowElement(rowEl) {
     refreshRowVisibility(rowEl);
 }
 
+// A screen that was hidden for a while, or whose live updates dropped and
+// came back, may have missed other people's changes: reload the Schedule so
+// nothing is saved over a line it never received (ARC-550).
+let __scheduleHiddenAt = null;
+let __scheduleRealtimeDown = false;
+function reloadScheduleIfStale(reason) {
+    if (!window.LP_CONFIG || !window.LP_CONFIG.tablePrefix) return;
+    console.log('Reloading the Schedule:', reason);
+    loadData(true).catch(e => console.error('Schedule reload failed', e));
+}
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { __scheduleHiddenAt = Date.now(); return; }
+    if (__scheduleHiddenAt && Date.now() - __scheduleHiddenAt > 60000) reloadScheduleIfStale('back in view after ' + Math.round((Date.now() - __scheduleHiddenAt) / 1000) + 's');
+    __scheduleHiddenAt = null;
+});
+window.addEventListener('online', () => reloadScheduleIfStale('connection restored'));
+
 function initRealtimeSync() {
     // 1. MASTER SCHEDULE SYNC
     _supabase
@@ -6840,7 +6857,10 @@ function initRealtimeSync() {
                 if (rowEl) clearRowElement(rowEl);
             }
         })
-        .subscribe();
+        .subscribe(status => {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') __scheduleRealtimeDown = true;
+            else if (status === 'SUBSCRIBED' && __scheduleRealtimeDown) { __scheduleRealtimeDown = false; reloadScheduleIfStale('live updates reconnected'); }
+        });
 
     // 2. NEW: ADMIN USER REQUESTS SYNC
     if (window.isAdmin) {
@@ -9761,6 +9781,19 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
         // Double-check inside the async closure in case it was deleted during the 400ms delay
         if (deletingRows.has(parseInt(rowNum))) return;
 
+        // The first save into a slot that looked empty here: make sure no one
+        // else filled it meanwhile. If they did, this entry goes to the next
+        // free line instead of over theirs (ARC-550).
+        const typedNow = lpCellValue(cell, colIndex);
+        const slot = await lpClaimSlot(row, rowNum, dateId);
+        if (slot !== rowNum) {
+            // The claim already moved everything typed in this slot; a value
+            // typed after that moves on its own.
+            const r = __slotRedirects.get(rowNum);
+            if (slot && r && !(colIndex in r.moved)) lpMoveCellToSlot(colIndex, dateId, slot, typedNow, cell);
+            return;
+        }
+
         // --- UPDATED: Save the full innerHTML so the hyperlink is sent to the database ---
         const currentValue = (cell.tagName === 'SPAN') ? cell.innerHTML : (cell.getAttribute('data-selected') || cell.value);
         const oldValue = cell.getAttribute('data-before-edit') || "";
@@ -9791,7 +9824,10 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
             // view from it now rather than waiting for the realtime echo.
             patchScheduleCacheRow(data[0]);
             row.setAttribute('data-occupied', 'true');
-            document.getElementById('saveIndicator').innerText = `Saved at: ${new Date().toLocaleTimeString()}`;
+            // Keep the "moved to the next free line" notice readable (ARC-550).
+            document.getElementById('saveIndicator').innerText = (window.__slotNoticeUntil || 0) > Date.now()
+                ? 'Someone else just added a line in that spot, so yours went to the next free line.'
+                : `Saved at: ${new Date().toLocaleTimeString()}`;
             // This save may have just blanked the row (cleared its last
             // field) or filled in a previously-blank one — either way this
             // day's occupied/blank split may now have a gap in it. Debounced
@@ -9831,6 +9867,109 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
     if (window[timeoutKey]) clearTimeout(window[timeoutKey]);
     if (isImmediate) performSave();
     else window[timeoutKey] = setTimeout(performSave, 400);
+}
+
+// ---- Empty-slot claims (ARC-550) ----
+// Schedule lines live in fixed per-day slots (id = yyyymmdd * 100 + n). A
+// slot that looks empty in this browser may already hold a line someone
+// else just added (their update not here yet). Before the first save into
+// such a slot, it is read back from the database; if it holds a line, that
+// line is shown and this entry moves to the next slot that is free both
+// here and in the database. Later saves for the same slot within a few
+// seconds follow it there.
+const __slotClaims = new Map();    // rowNum -> Promise<rowNum to save into>
+const __slotRedirects = new Map(); // rowNum -> { to, until, moved: { col: value } }
+function lpCellValue(el, col) {
+    if (!el) return '';
+    if (col === 5) return el.innerHTML || '';
+    if (col === 6 || col === 11) return el.getAttribute('data-selected') || '';
+    return el.value || '';
+}
+const LP_SLOT_COLS = ['time', 'place', 'activity', 'asset', 'trade_partners', 'result', 'notes', 'duration', 'loto', 'people'];
+function lpDbRowIsBlank(r) {
+    if (!r) return true;
+    const st = String(r.status || '').replace(/<[^>]*>/g, '').trim();
+    return LP_SLOT_COLS.every(c => String(r[c] == null ? '' : r[c]).trim() === '') && (st === '' || st === '...');
+}
+async function lpClaimSlot(row, rowNum, dayLabel) {
+    const redirect = __slotRedirects.get(rowNum);
+    if (redirect && redirect.until > Date.now()) return redirect.to;
+    if (__slotClaims.has(rowNum)) return __slotClaims.get(rowNum);
+    if (row.getAttribute('data-occupied') === 'true') return rowNum;
+    const claim = (async () => {
+        const { data, error } = await _supabase.from(T('BackEndData')).select('*').eq('id', parseInt(rowNum, 10)).maybeSingle();
+        if (error) { console.warn('Could not check the Schedule slot before saving; saving as before.', error); return rowNum; }
+        if (lpDbRowIsBlank(data)) return rowNum;
+        // Taken. Keep what was typed here, then show the line that's really there.
+        const typed = {};
+        for (let col = 1; col <= 11; col++) {
+            if (col === 5) continue; // Status is looked up, not typed
+            const el = row.querySelector(`[data-col-index="${col}"]`);
+            const v = lpCellValue(el, col);
+            if (String(v).trim() !== '' && !/^(select\.\.\.|\+ add multi)$/i.test(String(v).trim())) typed[col] = v;
+        }
+        const hadFocusCol = row.contains(document.activeElement) ? parseInt(document.activeElement.getAttribute('data-col-index'), 10) : null;
+        applyScheduleDataToDom([data], { partial: true });
+        const active = document.activeElement;
+        if (active && row.contains(active) && active.getAttribute) {
+            const col = parseInt(active.getAttribute('data-col-index'), 10);
+            const field = { 1: 'time', 2: 'place', 3: 'activity', 4: 'asset', 7: 'result', 8: 'notes', 9: 'duration', 10: 'loto' }[col];
+            if (field && 'value' in active) active.value = data[field] || '';
+        }
+        row.setAttribute('data-occupied', 'true');
+        refreshRowVisibility(row);
+        const to = await lpFreeSlot(dayLabel, rowNum);
+        if (to === null) {
+            const ind = document.getElementById('saveIndicator');
+            if (ind) { ind.style.display = 'inline-block'; ind.innerText = 'Someone else just added a line there and this day has no free lines left. Your entry was not saved.'; }
+            return null;
+        }
+        __slotRedirects.set(rowNum, { to, until: Date.now() + 15000, moved: typed });
+        Object.keys(typed).forEach(col => lpMoveCellToSlot(Number(col), dayLabel, to, typed[col], null, Number(col) === hadFocusCol));
+        const ind = document.getElementById('saveIndicator');
+        if (ind) { window.__slotNoticeUntil = Date.now() + 8000; ind.style.display = 'inline-block'; ind.innerText = 'Someone else just added a line in that spot, so yours went to the next free line.'; }
+        return to;
+    })();
+    __slotClaims.set(rowNum, claim);
+    try { return await claim; } finally { setTimeout(() => __slotClaims.delete(rowNum), 15000); }
+}
+// The first slot of the day that is blank here, free in the database and
+// not being claimed by this browser for something else.
+async function lpFreeSlot(dayLabel, notRowNum) {
+    const { data, error } = await _supabase.from(T('BackEndData')).select('id').eq('day_label', dayLabel);
+    if (error) { console.error('Could not look up free Schedule lines', error); return null; }
+    const used = new Set((data || []).map(r => String(r.id)));
+    const base = parseInt(String(dayLabel).replace(/-/g, ''), 10) * 100;
+    const rowsDiv = document.getElementById(`rows-${dayLabel}`);
+    for (let i = 0; i < 99; i++) {
+        const id = String(base + i);
+        if (id === String(notRowNum) || used.has(id) || __slotClaims.has(id)) continue;
+        const r = document.getElementById(`row-wrapper-${id}`);
+        if (r && !isRowReallyBlank(r)) continue;
+        if (!r) ensureRowSlotExists(rowsDiv, dayLabel, base + i);
+        if (document.getElementById(`row-wrapper-${id}`)) return id;
+    }
+    return null;
+}
+// Puts `value` into column `colIndex` of slot `to`, then saves it there.
+function lpMoveCellToSlot(colIndex, dayLabel, to, value, fromCell, focus) {
+    if (!to) return;
+    const target = document.getElementById(`${dayLabel}-r${to}-c${colIndex}`);
+    if (!target) return;
+    if (colIndex === 5) target.innerHTML = value;
+    else if (colIndex === 6 || colIndex === 11) {
+        target.setAttribute('data-selected', value);
+        if (target.options && target.options[0]) target.options[0].text = value ? `Selected: ${value}` : '+ Add Multi';
+    } else {
+        if (target.tagName === 'SELECT' && value && !Array.from(target.options).some(o => o.value === value)) target.add(new Option(value, value));
+        target.value = value;
+    }
+    applyCellColor(target, value);
+    const wrap = target.closest('.cell-row');
+    if (wrap) { wrap.style.display = ''; refreshRowVisibility(wrap); }
+    const wasFocused = focus || (fromCell && document.activeElement === fromCell);
+    saveCell(target, value, colIndex, true);
+    if (wasFocused && target.focus) target.focus();
 }
 
 // data-occupied can go stale — saveCell() sets it to "true" on every
@@ -10304,102 +10443,16 @@ async function confirmReschedule() {
     closeRescheduleModal();
 }
 
-const __rowCompactionTimers = {};
-// Debounced per day — saveCell() calls this after every successful save, so
-// a user filling out several cells in one row would otherwise trigger a
-// compaction pass between almost every keystroke. Waiting 1.5s after the
-// last save in a given day collapses that into one pass, and re-checking
-// for focus inside the container means it never yanks a row out from under
-// someone who's still actively working in that day.
-function scheduleRowCompaction(dayLabel) {
-    clearTimeout(__rowCompactionTimers[dayLabel]);
-    __rowCompactionTimers[dayLabel] = setTimeout(() => compactDayRows(dayLabel), 1500);
-}
-
-// Keeps every occupied row bubbled up to the top of its day with no gaps,
-// and every blank row pushed to the bottom — same "scrape content, rewrite
-// into slots, clear the rest" technique orderChronologically() already uses
-// for its own reordering (see below), just without re-sorting by time:
-// occupied rows keep their existing relative order, they just stop leaving
-// a gap behind whichever row got cleared.
-//
-// Row-wrapper DOM nodes are never moved — their id/data-row-index encodes a
-// fixed slot tied to that row's day-encoded database id (see
-// generateNumericId()) — so "moving" a row here always means copying its
-// CONTENT into an earlier slot and blanking the slot it came from, exactly
-// like every other reordering path in this file already does.
-function compactDayRows(dayLabel) {
-    const container = document.getElementById(`rows-${dayLabel}`);
-    if (!container) return;
-    // Don't compact out from under someone actively editing in this day —
-    // the next save in this container will just re-schedule this anyway.
-    if (container.contains(document.activeElement)) { scheduleRowCompaction(dayLabel); return; }
-    // A row from this day is out in the Calendar edit panel (ARC-181).
-    if (__calEditRow && __calEditRow.getAttribute('data-date') === dayLabel) { scheduleRowCompaction(dayLabel); return; }
-
-    const allRows = Array.from(container.querySelectorAll('.cell-row'));
-    if (allRows.length < 2) return;
-
-    const occupiedRows = allRows.filter(r => !isRowReallyBlank(r));
-    const alreadyCompact = occupiedRows.every((r, i) => allRows[i] === r);
-    if (alreadyCompact) return;
-
-    const scraped = occupiedRows.map(row => {
-        const cols = {};
-        for (let col = 1; col <= 11; col++) {
-            const el = row.querySelector(`[data-col-index="${col}"]`);
-            if (!el) { cols[col] = { val: "", html: "" }; continue; }
-            if (col === 5) {
-                const txt = el.innerText || "";
-                cols[col] = { val: txt === "..." ? "" : txt, html: el.innerHTML || "" };
-            } else if (col === 6 || col === 11) {
-                cols[col] = { val: el.getAttribute('data-selected') || el.value || "", html: "" };
-            } else {
-                cols[col] = { val: el.value || "", html: "" };
-            }
-        }
-        return cols;
-    });
-
-    for (let i = 0; i < allRows.length; i++) {
-        const targetRow = allRows[i];
-        const sourceCols = i < scraped.length ? scraped[i] : null;
-
-        for (let col = 1; col <= 11; col++) {
-            const targetEl = targetRow.querySelector(`[data-col-index="${col}"]`);
-            if (!targetEl) continue;
-            const content = sourceCols ? sourceCols[col].val : "";
-
-            if (col === 5) {
-                if (sourceCols && sourceCols[col].html && sourceCols[col].html.includes('<a')) {
-                    targetEl.innerHTML = sourceCols[col].html;
-                } else {
-                    targetEl.innerText = content || "...";
-                }
-            } else if (col === 6 || col === 11) {
-                targetEl.setAttribute('data-selected', content);
-                if (targetEl.options && targetEl.options[0]) {
-                    targetEl.options[0].text = content ? `Selected: ${content}` : "+ Add Multi";
-                }
-            } else {
-                if (targetEl.tagName === 'SELECT' && content !== "") {
-                    const exists = Array.from(targetEl.options).some(opt => opt.value === content);
-                    if (!exists) targetEl.add(new Option(content, content));
-                }
-                targetEl.value = content;
-            }
-            applyCellColor(targetEl, content);
-            saveCell(targetEl, content, col, true);
-        }
-
-        if (sourceCols) targetRow.setAttribute('data-occupied', 'true');
-        else targetRow.removeAttribute('data-occupied');
-    }
-    // Content just moved between slots: show the ones that now hold a line,
-    // hide the ones left blank.
-    allRows.forEach(refreshRowVisibility);
-    scheduleCriticalPathResync();
-}
+// Automatic day compaction is off (ARC-550). It rewrote every slot of a day
+// from this browser's own copy of the Schedule and blanked the rest, 0.8s
+// after load (sometimes from the cached copy of a previous visit, before the
+// current data had arrived) and 1.5s after every save. A browser with an
+// out-of-date copy (cached data, or live updates that had dropped) then wrote
+// over lines other people had added: "I entered it and it disappeared".
+// Blank slots are hidden anyway (refreshRowVisibility()), so a gap in a day
+// doesn't show. The callers below are kept as no-ops. "Order by time" still
+// reorders a day on request, after reloading it (orderChronologically()).
+function scheduleRowCompaction(dayLabel) { /* off: see above (ARC-550) */ }
 
 // compactDayRows()/orderChronologically() both move ACTIVITY CONTENT
 // between fixed row-wrapper DOM slots by copying cell values — the
@@ -10419,16 +10472,7 @@ function scheduleCriticalPathResync() {
     }, 1200);
 }
 
-// One-time pass over every currently-rendered day, run right after initial
-// load (see the loader.style.display = 'none' points below) to fix up any
-// gaps that already existed before this feature shipped. Ongoing gaps from
-// then on are handled incrementally by scheduleRowCompaction() above.
-function compactAllRenderedDays() {
-    document.querySelectorAll('.rows-container').forEach(container => {
-        const dayLabel = container.id.replace('rows-', '');
-        compactDayRows(dayLabel);
-    });
-}
+function compactAllRenderedDays() { /* off: see scheduleRowCompaction() (ARC-550) */ }
 
 const contentArea = document.getElementById('main-content-area');
 
@@ -12095,40 +12139,6 @@ async function lookupColumn5Value(rowNum, dayLabel, isBackground = false) {
     }
 }
 
-async function saveRow(rowNum, dayLabel, col6Override = null) {
-    const syncKey = `${dayLabel}-${rowNum}`;
-    if (activeSyncs.has(syncKey)) return;
-    activeSyncs.add(syncKey);
-
-    const wrapper = document.getElementById(`row-wrapper-${rowNum}`);
-    if (wrapper) {
-        wrapper.setAttribute('data-occupied', 'true');
-    }
-
-    const rowData = {
-        id: rowNum,          // e.g., 2026042005
-        day_label: dayLabel, // e.g., "2026-04-20"
-        time: document.getElementById(`${dayLabel}-r${rowNum}-c1`)?.value || "",
-        place: document.getElementById(`${dayLabel}-r${rowNum}-c2`)?.value || "",
-        activity: document.getElementById(`${dayLabel}-r${rowNum}-c3`)?.value || "",
-        asset: document.getElementById(`${dayLabel}-r${rowNum}-c4`)?.value || "",
-        status: document.getElementById(`${dayLabel}-r${rowNum}-c5`)?.innerHTML || "",
-        trade_partners: col6Override !== null ? col6Override : (document.getElementById(`${dayLabel}-r${rowNum}-c6`)?.getAttribute('data-selected') || ""),
-        result: document.getElementById(`${dayLabel}-r${rowNum}-c7`)?.value || "",
-        notes: document.getElementById(`${dayLabel}-r${rowNum}-c8`)?.value || "",
-        duration: col6Override !== null ? col6Override : (document.getElementById(`${dayLabel}-r${rowNum}-c9`)?.value || "")
-    };
-
-    try {
-        const { error } = await _supabase.from(T('BackEndData')).upsert(rowData, { onConflict: 'id' });
-        if (!error) document.getElementById('saveIndicator').innerText = `Last saved at: ${getTimestamp()}`;
-    } catch (err) {
-        console.error("🔴 Save Error:", err);
-    } finally {
-        activeSyncs.delete(syncKey);
-    }
-}
-
 let currentView = 'view2'; // Default view
 
 // Look-ahead windows are calendar weeks, Monday to Sunday: "1 week" is the
@@ -13123,6 +13133,14 @@ function exportToPDF() {
 async function orderChronologically() {
     document.getElementById('saveIndicator').innerText = "Ordering...";
     document.getElementById('saveIndicator').style.display = 'inline-block';
+    // Reorder from the current Schedule, not this browser's copy of it: a
+    // copy missing someone else's new line would write over it (ARC-550).
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    const fresh = await loadData(true);
+    if (!fresh) {
+        document.getElementById('saveIndicator').innerText = "Couldn't reload the Schedule, so nothing was reordered. Try again.";
+        return;
+    }
 
     const dayContainers = document.querySelectorAll('.rows-container');
     let hasChanges = false;
@@ -13253,10 +13271,9 @@ async function cleanStatusOnlyRows() {
         }
     }
 
-    // Status is now blank on every row this touched, so each of those days
-    // may have newly-blank rows to compact away — same pass compactDayRows()
-    // already runs after every normal save.
-    dayLabelsTouched.forEach(dayLabel => compactDayRows(dayLabel));
+    // Rows this cleared are now blank, so refreshRowVisibility() hides them;
+    // they are not compacted (ARC-550).
+    document.querySelectorAll('.cell-row').forEach(refreshRowVisibility);
 
     saveIndicator.innerText = cleanedCount ? `Cleaned ${cleanedCount} row${cleanedCount === 1 ? '' : 's'}` : "Nothing to clean";
     setTimeout(() => { saveIndicator.style.display = 'none'; }, 2500);
