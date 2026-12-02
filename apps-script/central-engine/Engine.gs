@@ -7,7 +7,9 @@
  *   1. Fetch: reads the site's CxAlloy project (projects, equipment,
  *      attributes, checklist templates, checklists, tests, issues, people and
  *      status settings) into the site Sheet's raw tabs, and adds any new
- *      checklist templates to its Checklist Type Mapping tab.
+ *      checklist templates to its Checklist Type Mapping tab. Areas are not
+ *      worked out by the engine: each asset keeps the area already in the
+ *      site Sheet's Equipment tab.
  *   2. Equipment Tracker: works out Output, Open Counts and LP_Data.
  *   3. LaunchPad data: builds the Equipment Tracker data and the Dashboard
  *      data that LaunchPad reads, saved as JSON in the site Sheet, plus an
@@ -33,12 +35,12 @@
  * keys), never in code or in a Sheet.
  */
 
-const ENGINE_VERSION = '2.0.0';
+const ENGINE_VERSION = '2.1.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
 // older version keeps working.
-const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Last result', 'CxAlloy project ID', 'Area from'];
+const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Last result', 'CxAlloy project ID'];
 const RUN_LOG_HEADERS = ['Time', 'Site key', 'Mode', 'Engine version', 'Assets', 'Rows different from site', 'Seconds', 'Result', 'CxAlloy fetch'];
 const OUTPUT_TABS = {
   live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
@@ -75,7 +77,6 @@ function setupEngine() {
   const sites = ss.getSheetByName(SITES_TAB);
   const rows = Math.max(1, sites.getMaxRows() - 1);
   sites.getRange(2, 3, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['off', 'shadow', 'live'], true).build());
-  sites.getRange(2, 8, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['space', 'areas_served'], true).build());
   sites.setFrozenRows(1);
   ss.getSheetByName(RUN_LOG_TAB).setFrozenRows(1);
 }
@@ -141,8 +142,7 @@ function readSites_() {
     sites.push({
       row: r + 1, key: key, sheetId: sheetId,
       mode: (mode === 'shadow' || mode === 'live') ? mode : 'off',
-      projectId: String(data[r][6] == null ? '' : data[r][6]).trim(),
-      areaFrom: String(data[r][7] || '').trim().toLowerCase() === 'areas_served' ? 'areas_served' : 'space'
+      projectId: String(data[r][6] == null ? '' : data[r][6]).trim()
     });
   }
   return sites;
@@ -211,7 +211,7 @@ function runSite_(site) {
     //    a failed call leaves the site's tabs as they were.
     if (site.projectId) {
       const raw = fetchCxAlloy_(site.projectId);
-      if (site.areaFrom === 'areas_served') areaFromAreasServed_(raw.Equipment);
+      const areas = keepSiteAreas_(ss, raw.Equipment);
       const grids = {};
       Object.keys(raw).forEach(n => { grids[n] = toGrid_(raw[n]); });
       if (site.mode === 'live') {
@@ -222,6 +222,7 @@ function runSite_(site) {
       } else {
         fetchNote = compareRaw_(ss, grids);
       }
+      fetchNote += '. Areas: ' + areas;
     } else {
       fetchNote = 'No CxAlloy project ID; the site fetches its own data';
     }
@@ -295,8 +296,7 @@ function compareTabs_(ss, liveName, engineName, keyCols) {
 }
 
 // Shadow mode: what the engine fetched compared with the site's raw tabs,
-// without writing them. Row counts per tab, whether the columns match, and
-// for Equipment how many assets have a different area (space).
+// without writing them. Row counts per tab and whether the columns match.
 function compareRaw_(ss, grids) {
   const notes = [];
   Object.keys(grids).forEach(n => {
@@ -306,19 +306,7 @@ function compareRaw_(ss, grids) {
     const siteRows = site.length > 1 ? site.length - 1 : 0;
     const eng = Math.max(0, g.length - 1);
     const colsSame = !site.length || !g.length || site[0].slice().sort().join('|') === g[0].map(String).slice().sort().join('|');
-    let extra = '';
-    if (n === 'Equipment' && site.length > 1 && g.length > 1) {
-      const idx = (h, name) => h.map(x => String(x).toLowerCase().trim()).indexOf(name);
-      const sn = idx(site[0], 'name'), ss_ = idx(site[0], 'space'), gn = idx(g[0], 'name'), gs = idx(g[0], 'space');
-      if (sn > -1 && ss_ > -1 && gn > -1 && gs > -1) {
-        const siteSpace = {};
-        site.slice(1).forEach(r => { siteSpace[String(r[sn]).trim()] = String(r[ss_]).trim(); });
-        let d = 0;
-        g.slice(1).forEach(r => { const k = String(r[gn]).trim(); if (k in siteSpace && siteSpace[k] !== String(r[gs] == null ? '' : r[gs]).trim()) d++; });
-        extra = ', ' + d + ' area' + (d === 1 ? '' : 's') + ' differ';
-      }
-    }
-    notes.push(n + ' ' + eng + ' (site ' + siteRows + (colsSame ? '' : ', columns differ') + extra + ')');
+    notes.push(n + ' ' + eng + ' (site ' + siteRows + (colsSame ? '' : ', columns differ') + ')');
   });
   return notes.join('; ');
 }
@@ -1021,15 +1009,33 @@ function toGrid_(data) {
   return [headers].concat(data.map(item => headers.map(h => item[h] || '')));
 }
 
-// Sites whose area comes from "Areas served" (MSA3A): the asset's area is the
-// name of its first area served, or Other. Replaces the site script's
-// ifareaserved() + moveColumnData(), which did this by column number.
-function areaFromAreasServed_(equipment) {
-  (equipment || []).forEach(eq => {
-    const first = Array.isArray(eq.areas_served) ? eq.areas_served[0] : null;
-    const name = first && first.name != null ? String(first.name).replace(/}+$/, '').trim() : '';
-    eq.space = name || 'Other';
+// Areas come from the site Sheet, not from the engine. For each area column
+// in the site's current Equipment tab ("area" and/or "space"), every fetched
+// asset takes the value that asset has there now, matched by equipment_id,
+// or by name if the ID isn't found. An asset that isn't in the tab yet (new
+// in CxAlloy) keeps what CxAlloy sends for "space" and gets "" for "area";
+// the site sets its area in the Sheet. Returns a note for the Run Log.
+function keepSiteAreas_(ss, equipment) {
+  const sh = ss.getSheetByName('Equipment');
+  const data = sh ? sh.getDataRange().getValues() : [];
+  if (data.length < 2 || !(equipment || []).length) return 'no Equipment tab to keep areas from';
+  const h = data[0].map(x => String(x).toLowerCase().trim());
+  const idIdx = h.indexOf('equipment_id'), nameIdx = h.indexOf('name');
+  const cols = ['area', 'space'].filter(c => h.indexOf(c) > -1);
+  if (!cols.length) return 'the Equipment tab has no area or space column';
+  const byId = {}, byName = {};
+  data.slice(1).forEach(r => {
+    if (idIdx > -1 && r[idIdx] !== '' && r[idIdx] != null) byId[String(r[idIdx]).trim()] = r;
+    if (nameIdx > -1 && r[nameIdx]) byName[String(r[nameIdx]).trim()] = r;
   });
+  let kept = 0;
+  const fresh = [];
+  equipment.forEach(eq => {
+    const row = byId[String(eq.equipment_id == null ? '' : eq.equipment_id).trim()] || byName[String(eq.name || '').trim()];
+    cols.forEach(c => { eq[c] = row ? row[h.indexOf(c)] : (c === 'space' ? (eq.space || '') : ''); });
+    if (row) kept++; else fresh.push(eq.name || eq.equipment_id);
+  });
+  return kept + ' kept from the site Sheet' + (fresh.length ? '; ' + fresh.length + ' new asset(s) without one yet: ' + fresh.slice(0, 10).join(', ') + (fresh.length > 10 ? ', ...' : '') : '');
 }
 
 // ---------------------------------------------------------------------------
@@ -1448,4 +1454,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, fetchCxAlloy_, toGrid_, areaFromAreasServed_, appendTypeMapping_, writeJsonTab_, dashboardSummary_ };
+if (typeof module !== 'undefined') module.exports = { computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, fetchCxAlloy_, toGrid_, keepSiteAreas_, appendTypeMapping_, writeJsonTab_, dashboardSummary_ };

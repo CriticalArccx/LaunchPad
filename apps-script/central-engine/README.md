@@ -7,6 +7,8 @@ one "LaunchPad Engine" Google Sheet. Every 30 minutes, for each site, it:
    templates, checklists, tests, issues, people and status settings. These go
    into the site Sheet's raw tabs, with the same tab names and columns as
    today. New checklist templates are added to Checklist Type Mapping.
+   **Areas are not worked out by the engine.** Each asset keeps the area it
+   already has in the site Sheet's Equipment tab (see "Areas" below).
 2. **Works out the Equipment Tracker:** the Output, Open Counts and LP_Data tabs.
 3. **Builds the data LaunchPad reads:**
    - the Equipment Tracker data, in the **LP Equipment Data** tab;
@@ -43,7 +45,7 @@ tabs, which the engine keeps fresh.
 5. Click **LaunchPad Engine > Set up tabs** and approve the access Google asks for.
    This creates two tabs:
    - **Sites:** Site key, Sheet ID, Mode, Notes, Last run, Last result,
-     CxAlloy project ID, Area from.
+     CxAlloy project ID.
    - **Run Log:** each run adds a row here. Never edit or delete its rows.
 6. Click **LaunchPad Engine > Set CxAlloy API keys** and paste the identifier,
    then the secret.
@@ -65,7 +67,6 @@ and click **Set up tabs** again. It adds the new columns and keeps your rows.
    | Sheet ID | the site Sheet's link |
    | Mode | `shadow` |
    | CxAlloy project ID | the number from the site's CxAlloy project link (`.../project/45/...` is 45) |
-   | Area from | `space`, or `areas_served` for sites like MSA3A whose area is the asset's first area served |
 
    If you leave **CxAlloy project ID** blank, the engine skips the fetch and
    only does the calculations from the site's own raw tabs.
@@ -77,8 +78,8 @@ In `shadow` mode the engine changes nothing that LaunchPad reads.
 
 - It fetches CxAlloy but **does not write** the raw tabs. The Run Log's
   **CxAlloy fetch** column compares what it fetched with the site's tabs:
-  row counts, whether the columns match, and for Equipment how many areas
-  differ.
+  row counts and whether the columns match. It also says how many assets kept
+  their area from the site Sheet.
 - It writes its results to **Engine ...** tabs: Engine Output, Engine Open
   Counts, Engine LP_Data, Engine LP Equipment Data, Engine LP Dashboard Data
   and Engine LP Summary.
@@ -94,10 +95,23 @@ What to look for:
 - **Row counts close to the site's.** They can be a little different, because
   the site last fetched up to 30 minutes earlier.
 - **No "columns differ".**
-- **"0 areas differ"** for Equipment. If areas differ, try the other
-  **Area from** setting. MSA3A's old script also ran `combineColumnsWithPrefix`,
-  which worked on whichever tab happened to be open, so the engine does not
-  copy it. If the areas still differ, tell the LaunchPad team before going live.
+
+## Areas
+
+The engine never works out an asset's area. Each fetch reads the area
+columns (`area` and/or `space`) from the site Sheet's current Equipment tab
+and gives every asset the value it already has there. It matches assets by
+`equipment_id`, or by name if the ID isn't found. So areas stay exactly as
+the site Sheet has them.
+
+- **New assets:** an asset that's new in CxAlloy keeps CxAlloy's `space` value
+  until someone sets its area in the site Sheet. The Run Log lists these
+  assets ("new asset(s) without one yet").
+- **Changing an area:** edit it in the site Sheet's Equipment tab. The next run
+  keeps the edit.
+- **The site's own area scripts:** `ifareaserved`, `moveColumnData` and
+  `combineColumnsWithPrefix` are not part of the engine. Stop their triggers
+  with the others when the site goes live; the areas they already wrote stay.
 
 ## 4. Turn on the schedule (once)
 
