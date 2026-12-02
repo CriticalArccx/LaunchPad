@@ -55,7 +55,11 @@ removed in the second review.)
   The Bridge); otherwise it says so.
 
 ### Dashboard
-- **Export is CSV only.** No PDF and no column or section pickers.
+- **Export is CSV only** (no PDF). It uses the shared export panel and its
+  options follow the tab (2026-12-02): each tab picks its columns and what
+  to include (Issue tracking: statuses and a creation-date range;
+  Checklists: levels; Functional tests: results; Equipment: statuses;
+  Overview: sections), with or without the dashboard filters.
 - **"All …" record lists are tables only** (no card view), and the All
   checklists table has no checklist number (the synced rows have none).
 - **No advance actions** (close issue, verify, record pass) in the record

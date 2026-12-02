@@ -831,42 +831,120 @@ function dbWire(box) {
 }
 
 // ---------- Export (CSV of the current tab) ----------
+// Export (page band): the shared export panel (lp-export.js), with options
+// that follow the tab you're on (product owner, 2026-12-02): each tab picks
+// its own columns and what to include; Overview picks its sections.
+// "Filtered" uses the dashboard filters; "All" ignores them.
+function dbExportModels() {
+    const filtered = dbModel();
+    const f = dbUI.f; dbUI.f = {};
+    let all;
+    try { all = dbModel(); } finally { dbUI.f = f; }
+    return { filtered, all };
+}
 function dbExport() {
-    if (!dbUI.data) return;
-    const m = dbModel(); const tab = dbUI.tab;
-    let head, rows;
+    if (!dbUI.data || typeof lpOpenExportPanel !== 'function') return;
+    const tab = dbUI.tab;
+    const M = dbExportModels();
+    const tabName = DB_TABS.find(t => t[0] === tab)[1];
+    const base = { title: 'Export · ' + tabName, slug: 'dashboard-' + tab, scopeLabels: ['With dashboard filters', 'Everything'] };
+    const v = (r, k) => r[k];
+    const groupsFrom = (label, rows, of, order) => {
+        const keys = dbUniq(rows.map(of)).filter(x => x !== '' && x != null);
+        const ord = order ? order.filter(k => keys.includes(k)).concat(keys.filter(k => !order.includes(k)).sort()) : keys.sort();
+        return { label, list: ord.map(k => [k, k]), of };
+    };
     if (tab === 'issues') {
-        head = ['Issue #', 'Priority', 'Status', 'Division', 'Assigned to', 'Asset', 'Date created', 'In progress date', 'Date closed', 'Days open', 'Aging', 'Description'];
-        rows = m.iss.map(i => [i.name, i.priority, i.status, i.discipline, dbAssigned(i), m.assetOf(i), dbIso2(i.date_created), dbIso2(i.in_progress_date), dbIso2(i.date_closed), i.days_open, i.aging_category, i.description]);
+        const row = (m, i) => ({ name: i.name, priority: i.priority, gating: dbGating(i) ? 'Gating' : 'Non-Gating', status: i.status, discipline: i.discipline, assigned: dbAssigned(i), asset: m.assetOf(i), phase: m.phaseOf(i), created: dbIso2(i.date_created), progress: dbIso2(i.in_progress_date), closed: dbIso2(i.date_closed), days: i.days_open, aging: i.aging_category, description: i.description });
+        const f = M.filtered.iss.map(i => row(M.filtered, i)), a = M.all.d.issues.map(i => row(M.all, i));
+        lpOpenExportPanel(Object.assign(base, {
+            filtered: () => f, all: () => a, value: v, dateLabel: 'Date created', dateOf: r => r.created, ranges: ['all', 'past7', 'past30', 'past90', 'custom'],
+            groups: groupsFrom('Statuses', a, r => r.status || 'No status', DB_ISSUE_STATUS_ORDER),
+            cols: [['name', 'Issue #'], ['gating', 'Gating / Non-Gating'], ['priority', 'Priority'], ['status', 'Status'], ['discipline', 'Division'], ['assigned', 'Assigned to'], ['asset', 'Asset'], ['phase', 'Building phase'], ['created', 'Date created'], ['progress', 'In progress date'], ['closed', 'Date closed'], ['days', 'Days open'], ['aging', 'Aging'], ['description', 'Description']]
+        }));
     } else if (tab === 'checklists') {
-        head = ['Asset', 'Level', 'Type', 'Discipline', 'Assigned to', 'Building phase', 'Status'];
-        rows = m.chk.map(c => [m.assetOf(c), c.level, c.type_name, c.discipline, c.assigned_company, m.phaseOf(c), c.status]);
+        const row = (m, c) => ({ asset: m.assetOf(c), level: c.level, type: c.type_name, discipline: c.discipline, company: c.assigned_company, phase: m.phaseOf(c), status: c.status, verified: dbIsVerified(c) ? 'Yes' : 'No', complete: dbIsComplete(c) ? 'Yes' : 'No' });
+        const f = M.filtered.chk.map(c => row(M.filtered, c)), a = M.all.chkAll.map(c => row(M.all, c));
+        lpOpenExportPanel(Object.assign(base, {
+            filtered: () => f, all: () => a, value: v,
+            groups: groupsFrom('Levels', a, r => r.level || 'No level', DB_LEVEL_ORDER),
+            cols: [['asset', 'Asset'], ['level', 'Level'], ['type', 'Type'], ['discipline', 'Discipline'], ['company', 'Assigned to'], ['phase', 'Building phase'], ['status', 'Status'], ['complete', 'Contractor complete'], ['verified', 'Verified']]
+        }));
     } else if (tab === 'tests') {
-        head = ['Name', 'Status', 'Assigned to', 'Contractor', 'Discipline', 'Attempts', 'Asset'];
-        rows = m.tst.map(t => [t.name, t.status, t.assigned_name, t.assigned_company, t.discipline, t.attempt_count, t.asset_name]);
+        const row = (m, t) => ({ name: t.name, status: t.status, result: dbPass(t) ? 'Passed' : dbFail(t) ? 'Failed' : 'Outstanding', person: t.assigned_name, company: t.assigned_company, discipline: t.discipline, attempts: t.attempt_count, asset: t.asset_name || m.assetOf(t), phase: m.phaseOf(t) });
+        const f = M.filtered.tst.map(t => row(M.filtered, t)), a = M.all.d.tests.map(t => row(M.all, t));
+        lpOpenExportPanel(Object.assign(base, {
+            filtered: () => f, all: () => a, value: v,
+            groups: { label: 'Results', list: [['Passed', 'Passed'], ['Failed', 'Failed'], ['Outstanding', 'Outstanding']], of: r => r.result },
+            cols: [['name', 'Name'], ['status', 'Status'], ['result', 'Result'], ['person', 'Assigned to'], ['company', 'Contractor'], ['discipline', 'Discipline'], ['attempts', 'Attempts'], ['asset', 'Asset'], ['phase', 'Building phase']]
+        }));
     } else if (tab === 'equipment') {
-        head = ['Name', 'Type', 'Discipline', 'Status', 'Space', 'Building', 'Floor', 'Checklists', 'CL done', 'Tests', 'Tests passed', 'Issues', 'Issues open'];
-        rows = dbEquipmentRows(m).filter(e => (!dbUI.eqB || e.building_phase === dbUI.eqB) && (!dbUI.eqF || e.floor_parsed === dbUI.eqF))
-            .map(e => [e.name, e.type, e.discipline, e.status, e.space, e.building_phase, e.floor_parsed, e.cl_total, e.cl_done, e.ts_total, e.ts_passed, e.iss_total, e.iss_open]);
+        const row = e => ({ name: e.name, type: e.type, discipline: e.discipline, status: e.status, state: DB_LABELS.equipment[dbEqState(e.status)] || e.status || 'No status', space: e.space, phase: e.building_phase, floor: e.floor_parsed, cl_total: e.cl_total, cl_done: e.cl_done, ts_total: e.ts_total, ts_passed: e.ts_passed, iss_total: e.iss_total, iss_open: e.iss_open });
+        const onTab = e => (!dbUI.eqB || e.building_phase === dbUI.eqB) && (!dbUI.eqF || e.floor_parsed === dbUI.eqF);
+        const f = dbEquipmentRows(M.filtered).filter(onTab).map(row), a = dbEquipmentRows(M.all).map(row);
+        lpOpenExportPanel(Object.assign(base, {
+            filtered: () => f, all: () => a, value: v,
+            groups: groupsFrom('Equipment statuses', a, r => r.state, Object.values(DB_LABELS.equipment)),
+            cols: [['name', 'Name'], ['type', 'Type'], ['discipline', 'Discipline'], ['status', 'Status'], ['space', 'Space'], ['phase', 'Building phase'], ['floor', 'Floor'], ['cl_total', 'Checklists'], ['cl_done', 'Checklists done'], ['ts_total', 'Tests'], ['ts_passed', 'Tests passed'], ['iss_total', 'Issues'], ['iss_open', 'Issues open']]
+        }));
     } else {
-        // Overview: the headline numbers, one per row.
-        const open = m.iss.filter(i => i.status !== 'Closed');
-        const ver = m.chk.filter(dbIsVerified).length; const cdone = m.chk.filter(dbIsComplete).length;
-        const p = m.tst.filter(dbPass).length, f = m.tst.filter(dbFail).length;
-        head = ['Section', 'Measure', 'Value'];
-        rows = [['Issues', 'Open issues', open.length], ['Issues', 'High priority (open)', open.filter(i => String(i.priority || '').includes('High')).length], ['Issues', 'Open over 60 days', open.filter(i => dbDaysOpen(i) > 60).length],
-            ['Checklists', 'Total', m.chk.length], ['Checklists', 'Contractor complete', cdone], ['Checklists', 'Verified', ver],
-            ['Functional tests', 'Total', m.tst.length], ['Functional tests', 'Passed', p], ['Functional tests', 'Failed', f], ['Functional tests', 'Outstanding', m.tst.length - p - f],
-            ['Equipment', 'Total', m.eq.length]].concat(Object.keys(DB_LABELS.equipment).map(k => ['Equipment', DB_LABELS.equipment[k], m.eq.filter(e => dbEqState(e.status) === k).length]));
+        const f = dbOverviewRows(M.filtered), a = dbOverviewRows(M.all);
+        lpOpenExportPanel(Object.assign(base, {
+            filtered: () => f, all: () => a, value: v,
+            groups: { label: 'Sections', list: DB_OV_SECTIONS.map(x => [x, x]), of: r => r.section },
+            cols: [['section', 'Section'], ['measure', 'Measure'], ['value', 'Value'], ['note', 'Note']]
+        }));
     }
-    const esc = v => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
-    const text = '﻿' + [head].concat(rows).map(r => r.map(esc).join(',')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-    const label = DB_TABS.find(t => t[0] === tab)[1].toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    a.download = `launchpad-${String((window.LP_CONFIG && LP_CONFIG.projectKey) || 'launchpad').toLowerCase()}-dashboard-${label}-${dbIso(new Date())}.csv`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Overview export: the numbers behind each overview card, one per row.
+const DB_OV_SECTIONS = ['Project at a glance', 'Schedule this week', 'The Bridge', 'Tamper seals', 'Issues', 'Checklists', 'Functional tests', 'Equipment'];
+function dbOverviewRows(m) {
+    const out = [];
+    const add = (section, measure, value, note) => out.push({ section, measure, value, note: note || '' });
+    const open = m.iss.filter(i => i.status !== 'Closed');
+    const gating = open.filter(dbGating).length;
+    const ver = m.chk.filter(dbIsVerified).length, cdone = m.chk.filter(dbIsComplete).length;
+    const p = m.tst.filter(dbPass).length, fl = m.tst.filter(dbFail).length;
+    const released = m.eq.filter(e => dbEqState(e.status) === 'success').length;
+    add('Project at a glance', 'Open issues', open.length, gating + ' Gating · ' + (open.length - gating) + ' Non-Gating');
+    add('Project at a glance', 'Checklists verified', dbPct(ver, m.chk.length) + '%', ver + ' of ' + m.chk.length);
+    add('Project at a glance', 'Tests passed', p, fl + ' failed of ' + m.tst.length);
+    add('Project at a glance', 'Equipment released', released, 'of ' + m.eq.length);
+    const sw = dbScheduleWeek();
+    if (sw) {
+        const SL = typeof SCHED_STATE_LABELS !== 'undefined' ? SCHED_STATE_LABELS : {};
+        add('Schedule this week', 'Lines', sw.week.length, dbIso(sw.from) + ' to ' + dbIso(sw.to));
+        Object.keys(SL).forEach(k => { const n = sw.week.filter(r => r._st === k).length; if (n) add('Schedule this week', SL[k], n); });
+        add('Schedule this week', "Today's lines", sw.today.length);
+    } else add('Schedule this week', 'Lines', '', 'Open the Schedule first to include it');
+    const br = dbBridgeNow();
+    if (br) {
+        const BL = typeof BR_STATE_LABELS !== 'undefined' ? BR_STATE_LABELS : {};
+        add('The Bridge', 'Activities in plan', br.live.length);
+        Object.keys(BL).forEach(k => { const n = br.live.filter(x => x.status === k).length; if (n) add('The Bridge', BL[k], n); });
+        if (br.ms) { const d = br.req.filter(x => x.status === 'success').length; add('The Bridge', br.ms.name + ' readiness', dbPct(d, br.req.length) + '%', d + ' of ' + br.req.length + ' lines done'); }
+    } else add('The Bridge', 'Activities in plan', '', 'Open The Bridge first to include it');
+    const seals = dbSealsNow();
+    if (seals) {
+        const TL = typeof TS_STATE_LABELS !== 'undefined' ? TS_STATE_LABELS : {};
+        add('Tamper seals', 'Seals', seals.length);
+        Object.keys(TL).forEach(k => { const n = seals.filter(r => tsState(r.status) === k).length; if (n) add('Tamper seals', TL[k], n); });
+    } else add('Tamper seals', 'Seals', '', 'Open Tamper Seals first to include it');
+    add('Issues', 'Open', open.length);
+    add('Issues', 'Gating Issues (open)', gating);
+    add('Issues', 'Non-Gating Issues (open)', open.length - gating);
+    add('Issues', 'Open over 60 days', open.filter(i => dbDaysOpen(i) > 60).length, 'Escalate');
+    add('Checklists', 'Total', m.chk.length);
+    add('Checklists', 'Contractor complete', cdone, dbPct(cdone, m.chk.length) + '%');
+    add('Checklists', 'Verified', ver, dbPct(ver, m.chk.length) + '%');
+    dbOrderVals(m.chk.map(c => c.level), DB_LEVEL_ORDER).forEach(l => { const c = m.chk.filter(x => x.level === l); add('Checklists', l + ' verified', c.filter(dbIsVerified).length, 'of ' + c.length); });
+    add('Functional tests', 'Total', m.tst.length);
+    add('Functional tests', 'Passed', p);
+    add('Functional tests', 'Failed', fl);
+    add('Functional tests', 'Outstanding', m.tst.length - p - fl);
+    add('Equipment', 'Total', m.eq.length);
+    Object.keys(DB_LABELS.equipment).forEach(k => add('Equipment', DB_LABELS.equipment[k], m.eq.filter(e => dbEqState(e.status) === k).length));
+    return out;
 }
 const dbIso2 = v => { const d = dbDay(v); return d ? dbIso(d) : ''; };
 

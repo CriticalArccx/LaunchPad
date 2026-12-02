@@ -2,14 +2,22 @@
 // redesign, ARC-532; canvas 1796130077-6475 adds the date range).
 //
 // lpOpenExportPanel({ title, slug, dateLabel?, filtered(), all(),
-//   dateOf?(row) -> 'YYYY-MM-DD' | '', cols: [[key, label]], value(row, key) })
+//   dateOf?(row) -> 'YYYY-MM-DD' | '', cols: [[key, label]], value(row, key),
+//   groups?: { label, list: [[key, label]], of(row) -> key },
+//   scopeLabels?: [filteredLabel, allLabel], ranges?: ['all', 'past7', ...] })
+// ranges picks which date ranges to offer (default: All dates, Next 7 days,
+// Next 3 weeks, Last 30 days, Custom); past-dated data can offer Last 7 /
+// 30 / 90 days instead.
+// groups adds an "Include" list (sections, statuses, levels...) whose
+// unticked entries are left out of the file.
 // Date range: All dates, Next 7 days, Next 3 weeks, Last 30 days, Custom.
 // CSV only (the canvas also offers PDF).
 
-const lpExp = { opts: null, range: 'all', from: '', to: '', scope: 'filtered', cols: [], done: '' };
+const LP_EXP_RANGES = { all: 'All dates', week: 'Next 7 days', '3w': 'Next 3 weeks', past7: 'Last 7 days', past30: 'Last 30 days', past90: 'Last 90 days', custom: 'Custom' };
+const lpExp = { opts: null, range: 'all', from: '', to: '', scope: 'filtered', cols: [], groups: [], done: '' };
 
 function lpOpenExportPanel(opts) {
-    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]) });
+    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [] });
     lpExp.opts = opts;
     lpExp.done = '';
     lpRenderExportPanel();
@@ -19,15 +27,17 @@ function lpExportRange() {
     const today = schedDayKey(new Date());
     const add = n => { const d = new Date(today + 'T00:00:00'); d.setDate(d.getDate() + n); return schedDayKey(d); };
     const r = lpExp.range;
-    const from = r === 'custom' ? (lpExp.from || today) : (r === 'week' || r === '3w') ? today : r === 'past30' ? add(-30) : '';
-    const to = r === 'custom' ? (lpExp.to || add(14)) : r === 'week' ? add(6) : r === '3w' ? add(20) : r === 'past30' ? today : '';
+    const past = { past7: -7, past30: -30, past90: -90 }[r];
+    const from = r === 'custom' ? (lpExp.from || today) : (r === 'week' || r === '3w') ? today : past ? add(past) : '';
+    const to = r === 'custom' ? (lpExp.to || add(14)) : r === 'week' ? add(6) : r === '3w' ? add(20) : past ? today : '';
     return { from, to, bad: r === 'custom' && !!from && !!to && from > to };
 }
 
 function lpExportRows() {
     const o = lpExp.opts;
     const { from, to, bad } = lpExportRange();
-    const base = lpExp.scope === 'all' ? o.all() : o.filtered();
+    let base = lpExp.scope === 'all' ? o.all() : o.filtered();
+    if (o.groups) base = base.filter(r => lpExp.groups.includes(o.groups.of(r)));
     const rows = lpExp.range === 'all' || !o.dateOf ? base
         : base.filter(r => { const v = o.dateOf(r); return v && (!from || v >= from) && (!to || v <= to); });
     return { rows, from, to, bad };
@@ -48,11 +58,18 @@ function lpRenderExportPanel() {
     el.innerHTML = '<div class="al-card lp-drawer-card">' +
         '<div class="lp-drawer-top"><h2 class="lp-form-h">' + schedEsc(o.title) + '</h2><button type="button" class="icon-btn" aria-label="Close export" onclick="schedCloseDrawer()">' + SCHED_ICON_X + '</button></div>' +
         '<div class="lp-form-f"><span class="lbl">Format</span>' + seg('fmt', [['csv', 'CSV']], 'csv') + '</div>' +
-        (o.dateOf ? '<div class="lp-form-f"><span class="lbl">Date range</span>' + seg('range', [['all', 'All dates'], ['week', 'Next 7 days'], ['3w', 'Next 3 weeks'], ['past30', 'Last 30 days'], ['custom', 'Custom']], lpExp.range) +
+        (o.dateOf ? '<div class="lp-form-f"><span class="lbl">Date range</span>' + seg('range', (o.ranges || ['all', 'week', '3w', 'past30', 'custom']).map(k => [k, LP_EXP_RANGES[k]]), lpExp.range) +
             (lpExp.range === 'custom' ? '<div class="lp-form-row"><label class="lp-form-l"><span>Start date</span><input class="input" type="date" data-lpexpd="from" value="' + schedEsc(from) + '"></label><label class="lp-form-l"><span>End date</span><input class="input" type="date" data-lpexpd="to" value="' + schedEsc(to) + '"></label></div>' : '') +
             (bad ? '<span class="lp-err">The end date is before the start date.</span>' : '') +
             '<span class="lp-muted">' + schedEsc(rangeNote) + '</span></div>' : '') +
-        '<div class="lp-form-f"><span class="lbl">Rows</span>' + seg('scope', [['filtered', 'Filtered (' + fN + ')'], ['all', 'All (' + aN + ')']], lpExp.scope) + '</div>' +
+        '<div class="lp-form-f"><span class="lbl">Rows</span>' + seg('scope', [['filtered', ((o.scopeLabels || [])[0] || 'Filtered') + ' (' + fN + ')'], ['all', ((o.scopeLabels || [])[1] || 'All') + ' (' + aN + ')']], lpExp.scope) + '</div>' +
+        (o.groups ? (() => {
+            const src = lpExp.scope === 'all' ? o.all() : o.filtered();
+            const cnt = {}; src.forEach(r => { const k = o.groups.of(r); cnt[k] = (cnt[k] || 0) + 1; });
+            return '<div class="lp-form-f"><div class="lp-form-colhead"><span class="lbl" style="flex-grow: 1;">' + schedEsc(o.groups.label) + ' · ' + lpExp.groups.length + ' of ' + o.groups.list.length + '</span>' +
+                '<button type="button" class="btn btn-outline lp-mini" data-lpexpgall="1">All</button><button type="button" class="btn btn-outline lp-mini" data-lpexpgall="0">None</button></div>' +
+                '<div class="lp-form-cols">' + o.groups.list.map(g => '<label class="lp-chk"><input type="checkbox" data-lpexpgrp="' + schedEsc(g[0]) + '"' + (lpExp.groups.includes(g[0]) ? ' checked' : '') + '> ' + schedEsc(g[1]) + ' <span class="lp-muted">(' + (cnt[g[0]] || 0) + ')</span></label>').join('') + '</div></div>';
+        })() : '') +
         '<div class="lp-form-f"><div class="lp-form-colhead"><span class="lbl" style="flex-grow: 1;">Columns · ' + lpExp.cols.length + ' of ' + o.cols.length + '</span>' +
             '<button type="button" class="btn btn-outline lp-mini" data-lpexpall="1">All</button><button type="button" class="btn btn-outline lp-mini" data-lpexpall="0">None</button></div>' +
             '<div class="lp-form-cols">' + o.cols.map(c => '<label class="lp-chk"><input type="checkbox" data-lpexpcol="' + c[0] + '"' + (lpExp.cols.includes(c[0]) ? ' checked' : '') + '> ' + schedEsc(c[1]) + '</label>').join('') + '</div></div>' +
@@ -65,9 +82,13 @@ function lpRenderExportPanel() {
         if (s) { if (s.dataset.lpexp !== 'fmt') lpExp[s.dataset.lpexp] = s.dataset.v; lpExp.done = ''; lpRenderExportPanel(); return; }
         const a = e.target.closest('[data-lpexpall]');
         if (a) { lpExp.cols = a.dataset.lpexpall === '1' ? o.cols.map(c => c[0]) : []; lpRenderExportPanel(); return; }
+        const ga = e.target.closest('[data-lpexpgall]');
+        if (ga && o.groups) { lpExp.groups = ga.dataset.lpexpgall === '1' ? o.groups.list.map(g => g[0]) : []; lpRenderExportPanel(); return; }
         if (e.target.closest('[data-lpexpgo]')) lpDoExport();
     };
     el.onchange = e => {
+        const gb = e.target.closest('[data-lpexpgrp]');
+        if (gb && o.groups) { const k = gb.dataset.lpexpgrp; lpExp.groups = o.groups.list.map(g => g[0]).filter(x => x === k ? gb.checked : lpExp.groups.includes(x)); lpRenderExportPanel(); return; }
         const cb = e.target.closest('[data-lpexpcol]');
         if (cb) { const k = cb.dataset.lpexpcol; lpExp.cols = o.cols.map(c => c[0]).filter(x => x === k ? cb.checked : lpExp.cols.includes(x)); lpRenderExportPanel(); return; }
         const d = e.target.closest('[data-lpexpd]');
