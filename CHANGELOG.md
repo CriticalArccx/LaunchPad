@@ -1,5 +1,86 @@
 # Changelog
 
+## [1.23.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.22.1...v1.23.0) (2026-12-03)
+
+
+### Features
+
+* **ARC-455:** Design system phase 2 for the Schedule and app shell ([b42660e](https://github.com/CriticalArccx/LaunchPad/commit/b42660e5b1283331b09ad4c9868a837980d4a141))
+* **ARC-507:** Every finished ARC-480 Scribe guide on its screen's help panel ([8d86a0e](https://github.com/CriticalArccx/LaunchPad/commit/8d86a0e87a9e6c0027d9f67423f5aba7a76cbe33))
+* **ARC-507:** Planned trainings from ARC-480, ARC-509 and ARC-516 on the Trainings page ([fdc3e18](https://github.com/CriticalArccx/LaunchPad/commit/fdc3e1886287848a10b093187556790e0ed3d86b))
+* **ARC-507:** The 20 ARC-480 Scribe guides show now; planned list removed ([fcccc80](https://github.com/CriticalArccx/LaunchPad/commit/fcccc80ee83601c6c701fa2087def2fb9be199f6))
+* **ARC-532:** ArcLab redesign — full UI replacement (preview, do not merge yet) ([c8b6d2f](https://github.com/CriticalArccx/LaunchPad/commit/c8b6d2f268da0c8018bffb161afbf4483bdfe21f))
+* **ARC-532:** Batch add in the canvas's two-step dialog ([f276326](https://github.com/CriticalArccx/LaunchPad/commit/f276326552214ffe62500a988b9bb062652eeda2))
+* **ARC-532:** centred LaunchPad title; no System config inside Equipment ([5de5e45](https://github.com/CriticalArccx/LaunchPad/commit/5de5e45885f23242ff12101660c39e24d98975fc))
+* **ARC-532:** Dashboard export lets you pick what to include, per tab ([90271b1](https://github.com/CriticalArccx/LaunchPad/commit/90271b179faaa01055d1836927a27da7bdba03c3))
+* **ARC-532:** Dashboard filters and overview cards from canvas 1796130077-6475 ([9667db0](https://github.com/CriticalArccx/LaunchPad/commit/9667db055d2c71dc55aec38be5d1928144eab248))
+* **ARC-532:** Dashboard screen from the ArcLab redesign canvas ([eafbca2](https://github.com/CriticalArccx/LaunchPad/commit/eafbca2a0275761f1a1542002b032a9896b2196d))
+* **ARC-532:** Equipment filter per column (asset and location lists); Seal Form explains empty forms ([8260ed6](https://github.com/CriticalArccx/LaunchPad/commit/8260ed697b7143a32192cf31b59be6b725dbe7fb))
+* **ARC-532:** Equipment Tracker screen; fix sign-in overlay rule ([d602842](https://github.com/CriticalArccx/LaunchPad/commit/d60284213205ce6d9583f95be33ed4b0ed1ce3f3))
+* **ARC-532:** Feedback screen from the ArcLab redesign canvas ([0775bff](https://github.com/CriticalArccx/LaunchPad/commit/0775bff989102adf2bef82fb769e07a6d78ee69e))
+* **ARC-532:** PDF export on every screen that uses the export panel ([9241434](https://github.com/CriticalArccx/LaunchPad/commit/9241434226b8c944863551fa838cf5b072c239a8))
+* **ARC-532:** Power Flow screen from the ArcLab redesign canvas ([57de969](https://github.com/CriticalArccx/LaunchPad/commit/57de969ebb1a9e1b58c6c671d9ceeeb237ce939e))
+* **ARC-532:** Project picker as the canvas card ([71bd0ae](https://github.com/CriticalArccx/LaunchPad/commit/71bd0aedf10c45a911ab99b7ca8a2eecc3956667))
+* **ARC-532:** Redesign shell: header, nav rail, page band, help button ([edf3fb2](https://github.com/CriticalArccx/LaunchPad/commit/edf3fb2615f88a20d031fc836eb1a220ff3b53a8))
+* **ARC-532:** reloading the page returns to the same project and screen ([c0b4e11](https://github.com/CriticalArccx/LaunchPad/commit/c0b4e11ed31a0c636712f690bb347010eea275fd))
+* **ARC-532:** rename the Schedule's Status column to Cx Status (label only) ([9ff8aef](https://github.com/CriticalArccx/LaunchPad/commit/9ff8aef4510a618224d6af8318dd21e0b93eff87))
+* **ARC-532:** Schedule Cards, month Calendar and Gantt views ([16a0fc1](https://github.com/CriticalArccx/LaunchPad/commit/16a0fc121f1de234bf0627159b729f4c9d19a180))
+* **ARC-532:** Schedule Export dialog and Add line form ([ce48a4b](https://github.com/CriticalArccx/LaunchPad/commit/ce48a4b4dbdc366c4019cad599ac8697a1e262ce))
+* **ARC-532:** Schedule line side panel ([cc60fa9](https://github.com/CriticalArccx/LaunchPad/commit/cc60fa97df020272373e88e338ae4a12f9db0fda))
+* **ARC-532:** Schedule list in the canvas's editable-list style ([56b84f1](https://github.com/CriticalArccx/LaunchPad/commit/56b84f1e743ad58ae8f1c2327a2f2cd80f0fe7c6))
+* **ARC-532:** Schedule presentation mode ([42f9988](https://github.com/CriticalArccx/LaunchPad/commit/42f99884b4b38c9787fe7dea0bde1c32b6053c60))
+* **ARC-532:** Schedule readiness: Ready / open items from CxAlloy data ([3b7d294](https://github.com/CriticalArccx/LaunchPad/commit/3b7d2949557cfac6ec5d4fd33b71ddfdc6ed2392))
+* **ARC-532:** Schedule Status comes from the site Sheet, synced into Supabase by the GitHub sync ([c4623e0](https://github.com/CriticalArccx/LaunchPad/commit/c4623e0e604808c84b5e7aaa8cfcf6a0e6609a16))
+* **ARC-532:** Schedule top area: stat cards, status bar, filter dock and panel ([c80dda9](https://github.com/CriticalArccx/LaunchPad/commit/c80dda9e84e86a5a760ea9935e4b85aa19760555))
+* **ARC-532:** Seal Form in the canvas style ([5d75b22](https://github.com/CriticalArccx/LaunchPad/commit/5d75b22d375f344a70a020375fb1d8d4acd2f83e))
+* **ARC-532:** seal log uses the existing log's columns; Feedback has no Calendar view ([5df7836](https://github.com/CriticalArccx/LaunchPad/commit/5df7836ac55717ac244c7b019532582ef9fd4bc9))
+* **ARC-532:** second product owner review across all modules ([7ec01f7](https://github.com/CriticalArccx/LaunchPad/commit/7ec01f7ecac8e361c0d51b346a71a686bcc0435e))
+* **ARC-532:** Settings lets an admin resync every Schedule line's Status from the Google Sheet ([e78b316](https://github.com/CriticalArccx/LaunchPad/commit/e78b316056a54d986cb4e2097eea8b445a88e447))
+* **ARC-532:** Settings page, and product owner review fixes ([3939dca](https://github.com/CriticalArccx/LaunchPad/commit/3939dcaeead820d0ed9158fd7a0c4be7f3d24afc))
+* **ARC-532:** Sign-in screen in the canvas's split layout ([a7dce68](https://github.com/CriticalArccx/LaunchPad/commit/a7dce68f65ce1ed2520f5ee28d23d26903e7f59f))
+* **ARC-532:** Tamper Seals screen ([3754935](https://github.com/CriticalArccx/LaunchPad/commit/375493582e11d9945c0a9107eabc1d618e72aba9))
+* **ARC-532:** The Bridge edits in the new screen, matching the old planner ([54fc590](https://github.com/CriticalArccx/LaunchPad/commit/54fc59070d92eadc75bd3e17807b6c879461eda7))
+* **ARC-532:** The Bridge screen from the ArcLab redesign canvas ([4e71ab7](https://github.com/CriticalArccx/LaunchPad/commit/4e71ab70c8d29da301ff37d3de5de166e4c2b278))
+* **ARC-532:** The Bridge shows Float and "Waiting on", edits the bulk preview, and lets viewers request edit access ([f77860b](https://github.com/CriticalArccx/LaunchPad/commit/f77860be6bf28ad98acb88ac933e5ee8fb17908a))
+* **ARC-532:** The Bridge, Tamper Seals, Power Flow and Seal Form from canvas 1796130077-6475 ([958ca47](https://github.com/CriticalArccx/LaunchPad/commit/958ca47737f91f638a1b1dbc48d023b888d98cbc))
+* **ARC-532:** Trainings library and one help panel for every screen ([76cb9ab](https://github.com/CriticalArccx/LaunchPad/commit/76cb9ab6c26fad861b18afc330a1a5ec23b1f74e))
+
+
+### Bug Fixes
+
+* **ARC-464:** Email links wait for a tap, and unverified users can resend verification ([b06ab67](https://github.com/CriticalArccx/LaunchPad/commit/b06ab674b44c6e7479f120a950a80326d1a9a55e))
+* **ARC-532:** Add line, Batch add and bulk move/duplicate check the slot before saving ([bb4354b](https://github.com/CriticalArccx/LaunchPad/commit/bb4354bd2cc060297b4cde6373d56bfe693936c7))
+* **ARC-532:** Dashboard tab filters stay on their tab; Power Flow counts checklists and unmatched tags correctly ([d9b309b](https://github.com/CriticalArccx/LaunchPad/commit/d9b309baebadd12b2c11992315136fc1977c295c))
+* **ARC-532:** email lookups are exact matches (_ and % no longer wildcards) ([6f78ef1](https://github.com/CriticalArccx/LaunchPad/commit/6f78ef17223e2b2f07857af9249c9da906da9513))
+* **ARC-532:** Equipment counts and labels follow the old tracker's rules ([65926de](https://github.com/CriticalArccx/LaunchPad/commit/65926dee15e81d562c32fd084baebf06d9db47a8))
+* **ARC-532:** Equipment no longer freezes the page on large projects ([01abfc0](https://github.com/CriticalArccx/LaunchPad/commit/01abfc0cd180840a746e7cf77dab57af91936b0b))
+* **ARC-532:** Equipment tracker applies the project's System config like the live version ([0e2fd30](https://github.com/CriticalArccx/LaunchPad/commit/0e2fd30ce1425ad73499f2cf9db026f388ca8263))
+* **ARC-532:** Feedback edits keep hand-written titles and follow the database's edit rule ([a3403ac](https://github.com/CriticalArccx/LaunchPad/commit/a3403acab41fc0e8fced934849b5cd63a9870b01))
+* **ARC-532:** Feedback still sends before feedback_redesign.sql is run ([1350fb3](https://github.com/CriticalArccx/LaunchPad/commit/1350fb35771857fc16170f9824596c0856c6658d))
+* **ARC-532:** modules switched off for a project aren't shown or linked anywhere else ([265bf0d](https://github.com/CriticalArccx/LaunchPad/commit/265bf0dc7bb8286bf9dd05378fa23a3915f3f577))
+* **ARC-532:** phase rules in Settings are shown to admins only ([ad588c5](https://github.com/CriticalArccx/LaunchPad/commit/ad588c55472684f93b47da8ba879c0f29b7ecf4e))
+* **ARC-532:** project picker is always the first page after sign-in ([79ee17a](https://github.com/CriticalArccx/LaunchPad/commit/79ee17a2a8cb6eb49902d275017d6226c795458b))
+* **ARC-532:** Readiness loads on projects without Tamper Seals; the notice is styled ([8aae5c5](https://github.com/CriticalArccx/LaunchPad/commit/8aae5c5d707daa4ab0c66e4a9d99d84fd39b085f))
+* **ARC-532:** Schedule boxes grow to fit their text instead of cutting it off ([8022d44](https://github.com/CriticalArccx/LaunchPad/commit/8022d44bb95596b88e7468ec7e80fc31ca076a99))
+* **ARC-532:** Schedule shows the Sheet's status, survives a failed readiness load, and exports clean values ([c36388b](https://github.com/CriticalArccx/LaunchPad/commit/c36388b0f25b4848a2567a428306ee789201bbce))
+* **ARC-532:** Schedule stat cards count each Result by the badge it shows ([ac20e58](https://github.com/CriticalArccx/LaunchPad/commit/ac20e58a50e0774f3897b7fadd35d5a3429b5ddc))
+* **ARC-532:** Schedule Status reads the site Sheet the same way the live version does ([e53bc2c](https://github.com/CriticalArccx/LaunchPad/commit/e53bc2c16a61d1de862d41c6e8013c0bb2c7a720))
+* **ARC-532:** Schedule Status shows the Sheet's wording exactly as the live version ([a72b7ca](https://github.com/CriticalArccx/LaunchPad/commit/a72b7cabdbe244f6af43f1adc1e63fbc9f322ffe))
+* **ARC-532:** Tamper seal states follow what each status means; Schedule uses the same ([ed6fceb](https://github.com/CriticalArccx/LaunchPad/commit/ed6fcebc8104be6ad845696745a1628762d9e297))
+* **ARC-532:** The Bridge Gantt dates no longer crowd together ([9710c29](https://github.com/CriticalArccx/LaunchPad/commit/9710c2932628bfd80701b415c39ce70f7bf5d131))
+* **ARC-532:** The Bridge reconnects after a tab switch, keeps Areas, and reports failed saves ([e636e4f](https://github.com/CriticalArccx/LaunchPad/commit/e636e4f90d0de536496da24b0aa347d57b48bfd2))
+* **ARC-532:** The Bridge's Edit plan button sits next to Filters ([1a1c0b2](https://github.com/CriticalArccx/LaunchPad/commit/1a1c0b254d5368f26594dd42fa0be0b6fec0385a))
+* **ARC-532:** The Bridge's Schedule / Milestones switch stays visible in Milestones view ([0a3c9ba](https://github.com/CriticalArccx/LaunchPad/commit/0a3c9babe5e1d871b4d98ea648d50b0a46c4f49c))
+* **ARC-532:** trainings.sql sets up lp_is_platform_owner() itself ([b2ac831](https://github.com/CriticalArccx/LaunchPad/commit/b2ac831b9dc1a009b893071a11fee406095b9f84))
+* **ARC-550:** stop Schedule lines being overwritten by out-of-date screens ([448775f](https://github.com/CriticalArccx/LaunchPad/commit/448775fd7b9cb1fa007181df1c8958034064a5e8))
+* **auth:** Email links wait for a tap, and unverified users can resend verification ([c1d447b](https://github.com/CriticalArccx/LaunchPad/commit/c1d447bb4e0882b8463e358c1e4013455dd72c74))
+* the sign-in and picker layout rules could hold the full-screen overlay open after LaunchPad hid it; they now apply only while the overlay is showing. ([d602842](https://github.com/CriticalArccx/LaunchPad/commit/d60284213205ce6d9583f95be33ed4b0ed1ce3f3))
+
+
+### Performance Improvements
+
+* **ARC-532:** faster project load and day opening on the Schedule ([9c30dee](https://github.com/CriticalArccx/LaunchPad/commit/9c30deea9046107f784a207a63c5c0e62ab2b99e))
+
 ## [1.22.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.22.0...v1.22.1) (2026-11-21)
 
 
