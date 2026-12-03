@@ -1,63 +1,54 @@
 /**
  * LaunchPad central engine (ARC-549, ADR 0006).
  *
- * One copy of the CxAlloy work for every site. This script lives in one
- * "LaunchPad Engine" Google Sheet. On a timer, for each site on the Sites tab:
+ * One copy of the computations on CxAlloy data for every site. This script
+ * lives in one "LaunchPad Engine" Google Sheet. It does not call CxAlloy:
+ * each site's own API data Sheet keeps pulling its CxAlloy data (its own
+ * fetch script and triggers stay as they are). On a timer, for each site on
+ * the Sites tab, the engine reads that site's API data and settings tabs and:
  *
- *   1. Fetch: reads the site's CxAlloy project (projects, equipment,
- *      attributes, checklist templates, checklists, tests, issues, people and
- *      status settings) into the site Sheet's raw tabs, and adds any new
- *      checklist templates to its Checklist Type Mapping tab. Areas are not
- *      worked out by the engine: each asset keeps the area already in the
- *      site Sheet's Equipment tab.
- *   2. Equipment Tracker: works out Output, Open Counts and LP_Data.
- *   3. LaunchPad data: builds the Equipment Tracker data and the Dashboard
- *      data that LaunchPad reads, saved as JSON in the site Sheet, plus an
- *      LP Summary tab with the numbers behind the cards.
+ *   1. Equipment Status Tracker: works out Output, Open Counts and LP_Data.
+ *      LP_Data also feeds the Schedule's readiness lookups and Power Flow.
+ *   2. Builds the data LaunchPad reads: the Equipment Tracker data and the
+ *      Dashboard data, saved as JSON in the site Sheet, plus an LP Summary
+ *      tab with the numbers behind the cards.
  *
  * Mode per site (Sites tab):
- *   off     skipped; the site's own script does everything
- *   shadow  fetches CxAlloy and compares it with the site's raw tabs without
- *           writing them, then computes from the site's raw tabs into
- *           "Engine ..." tabs and logs how they differ from the site's own
- *   live    writes the raw tabs and every result; the site's own fetch and
- *           matrix triggers are removed and SiteReader.gs is added to the
- *           site's script so it serves the engine's data
+ *   off     skipped; the site's own script does the computations
+ *   shadow  writes its results to "Engine ..." tabs and logs how they differ
+ *           from the site's own results; LaunchPad still reads the site's
+ *   live    writes the real result tabs; the site no longer runs
+ *           generateChecklistMatrix, and serves the engine's data through
+ *           SiteReader.gs
  *
- * Everything here is a port of the site script (the fetch functions,
- * generateChecklistMatrix, buildChecklistTypeMapping, doGet's Equipment
- * Tracker data and buildDashboardJson_), with the same inputs and results.
- * Change it here only, by PR, then paste this file into the Engine Sheet's
- * script (see README.md).
+ * The computations are ports of the site script (generateChecklistMatrix,
+ * doGet's Equipment Tracker data and buildDashboardJson_), with the same
+ * inputs and the same results. Change them here only, by PR, then paste this
+ * file into the Engine Sheet's script (see README.md).
  *
- * CxAlloy has more than one instance (google.cxalloy.com, tq.cxalloy.com).
- * Each site names its instance on the Sites tab; the engine calls that
- * instance and builds every CxAlloy link with it.
- *
- * No secrets in this file. Each instance's API identifier and secret are kept
- * in the Engine script's Script Properties (LaunchPad Engine > Set CxAlloy API
- * keys), never in code or in a Sheet.
+ * The CxAlloy project ID and instance (google.cxalloy.com or tq.cxalloy.com)
+ * on the Sites tab are only used to build CxAlloy links and to pick the
+ * project for the Dashboard. No secrets and no API keys are needed.
  */
 
-const ENGINE_VERSION = '2.2.0';
+const ENGINE_VERSION = '3.0.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
 // older version keeps working.
 const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Last result', 'CxAlloy project ID', 'CxAlloy instance'];
-// The CxAlloy instances: <name>.cxalloy.com. A site with no instance set uses
-// the first one.
+// The CxAlloy instances, <name>.cxalloy.com, used for links. A site with no
+// instance set uses the first one.
 const CX_INSTANCES = ['google', 'tq'];
-const RUN_LOG_HEADERS = ['Time', 'Site key', 'Mode', 'Engine version', 'Assets', 'Rows different from site', 'Seconds', 'Result', 'CxAlloy fetch'];
+const RUN_LOG_HEADERS = ['Time', 'Site key', 'Mode', 'Engine version', 'Assets', 'Rows different from site', 'Seconds', 'Result', 'Data read'];
 const OUTPUT_TABS = {
   live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
   shadow: { matrix: 'Engine Output', counts: 'Engine Open Counts', lp: 'Engine LP_Data', summary: 'Engine LP Summary', eqJson: 'Engine LP Equipment Data', dashJson: 'Engine LP Dashboard Data' }
 };
-// Apps Script stops a run at 6 minutes. A site with its CxAlloy fetch can take
-// a couple of minutes, so no new site is started after 3 minutes; the rest
-// carry on in the next run.
-const TIME_BUDGET_MS = 3 * 60 * 1000;
-const RUN_EVERY_MINUTES = 30;
+// Apps Script stops a run at 6 minutes. No new site is started after 4
+// minutes; the rest carry on in the next run.
+const TIME_BUDGET_MS = 4 * 60 * 1000;
+const RUN_EVERY_MINUTES = 15;
 
 // ---------------------------------------------------------------------------
 // Menu and setup
@@ -66,8 +57,6 @@ const RUN_EVERY_MINUTES = 30;
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('LaunchPad Engine')
     .addItem('Set up tabs', 'setupEngine')
-    .addItem('Set CxAlloy API keys', 'setCxAlloyKeys')
-    .addItem('Test CxAlloy connection', 'testCxAlloy')
     .addSeparator()
     .addItem('Run selected site now', 'runSelectedSite')
     .addItem('Run all sites now', 'runAllSites')
@@ -98,37 +87,6 @@ function ensureTab_(ss, name, headers) {
     if (!String(have[i] || '').trim()) sh.getRange(1, i + 1).setValue(h).setFontWeight('bold');
   });
   return sh;
-}
-
-// The keys go into Script Properties, one pair per CxAlloy instance: only
-// people who can edit this script can see them, and they are never written
-// to a Sheet or to this file.
-function setCxAlloyKeys() {
-  const ui = SpreadsheetApp.getUi();
-  const i = ui.prompt('CxAlloy instance', 'Which CxAlloy instance are these keys for? Type one of: ' + CX_INSTANCES.join(', ') + ' (for ' + CX_INSTANCES.map(x => x + '.cxalloy.com').join(', ') + ').', ui.ButtonSet.OK_CANCEL);
-  if (i.getSelectedButton() !== ui.Button.OK) return;
-  const inst = i.getResponseText().trim() ? cxInstance_(i.getResponseText()) : null;
-  if (!inst) { ui.alert('Type one of: ' + CX_INSTANCES.join(', ') + '.'); return; }
-  const a = ui.prompt('CxAlloy API identifier (' + inst + ')', 'Paste the API identifier for ' + inst + '.cxalloy.com.', ui.ButtonSet.OK_CANCEL);
-  if (a.getSelectedButton() !== ui.Button.OK || !a.getResponseText().trim()) return;
-  const b = ui.prompt('CxAlloy API secret (' + inst + ')', 'Paste the API secret for ' + inst + '.cxalloy.com.', ui.ButtonSet.OK_CANCEL);
-  if (b.getSelectedButton() !== ui.Button.OK || !b.getResponseText().trim()) return;
-  const k = inst.toUpperCase();
-  PropertiesService.getScriptProperties().setProperties({ ['CXALLOY_IDENTIFIER_' + k]: a.getResponseText().trim(), ['CXALLOY_SECRET_' + k]: b.getResponseText().trim() });
-  ui.alert('Saved for ' + inst + '.cxalloy.com. Use "Test CxAlloy connection" to check them.');
-}
-
-function testCxAlloy() {
-  const ui = SpreadsheetApp.getUi();
-  const lines = CX_INSTANCES.map(inst => {
-    try {
-      cxKeys_(inst);
-    } catch (e) { return inst + '.cxalloy.com: no keys set'; }
-    try {
-      return inst + '.cxalloy.com: connected, ' + cxList_(cxRequest_(inst, '/project', 'get')).length + ' project(s) visible';
-    } catch (err) { return inst + '.cxalloy.com: could not connect (' + (err && err.message ? err.message : err) + ')'; }
-  });
-  ui.alert(lines.join('\n'));
 }
 
 function installSchedule() {
@@ -221,34 +179,19 @@ function runSelectedSite() {
 
 function runSite_(site) {
   const t0 = Date.now();
-  let assets = '', diffs = '', fetchNote = '', result;
+  let assets = '', diffs = '', readNote = '', result;
   try {
     if (!site.instance) throw new Error('Unknown CxAlloy instance "' + site.instanceText + '" on the Sites tab. Use one of: ' + CX_INSTANCES.join(', ') + '.');
     const ss = SpreadsheetApp.openById(site.sheetId);
     const tabs = OUTPUT_TABS[site.mode];
 
-    // 1. CxAlloy fetch. Everything is fetched before anything is written, so
-    //    a failed call leaves the site's tabs as they were.
-    if (site.projectId) {
-      const raw = fetchCxAlloy_(site.instance, site.projectId);
-      const areas = keepSiteAreas_(ss, raw.Equipment);
-      const grids = {};
-      Object.keys(raw).forEach(n => { grids[n] = toGrid_(raw[n]); });
-      if (site.mode === 'live') {
-        Object.keys(grids).forEach(n => writeTab_(ss, n, grids[n], { empty: 'No data available', bold: false }));
-        SpreadsheetApp.flush();
-        appendTypeMapping_(ss);
-        fetchNote = 'Written: ' + Object.keys(grids).map(n => n + ' ' + Math.max(0, grids[n].length - 1)).join(', ');
-      } else {
-        fetchNote = compareRaw_(ss, grids);
-      }
-      fetchNote += '. Areas: ' + areas;
-    } else {
-      fetchNote = 'No CxAlloy project ID; the site fetches its own data';
-    }
-    fetchNote = cxHost_(site.instance) + '. ' + fetchNote;
+    // What the engine read from the site's API data tabs (the site's own
+    // script keeps them up to date).
+    const count = name => { const sh = ss.getSheetByName(name); return sh ? Math.max(0, sh.getLastRow() - 1) : 'no tab'; };
+    readNote = cxHost_(site.instance) + ' project ' + (site.projectId || '(not set)') + '. ' +
+      ['Equipment', 'Checklists', 'Tests', 'Issues', 'Attributes', 'Projects'].map(n => n + ' ' + count(n)).join(', ');
 
-    // 2. Equipment Tracker results.
+    // 1. Equipment Status Tracker results.
     const out = computeEquipment_(Object.assign(readSiteInputs_(ss), { cxHost: cxHost_(site.instance) }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
@@ -256,7 +199,7 @@ function runSite_(site) {
     SpreadsheetApp.flush();
     assets = out.outputData.length - 1;
 
-    // 3. The data LaunchPad reads, from what the tabs now show.
+    // 2. The data LaunchPad reads, from what the tabs now show.
     const read = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : []; };
     const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance));
     const dash = computeDashboard_(read, site.projectId);
@@ -279,9 +222,9 @@ function runSite_(site) {
   const secs = Math.round((Date.now() - t0) / 100) / 10;
   const engine = SpreadsheetApp.getActiveSpreadsheet();
   // The log only ever gains rows.
-  engine.getSheetByName(RUN_LOG_TAB).appendRow([new Date(), site.key, site.mode, ENGINE_VERSION, assets, diffs, secs, result, fetchNote]);
+  engine.getSheetByName(RUN_LOG_TAB).appendRow([new Date(), site.key, site.mode, ENGINE_VERSION, assets, diffs, secs, result, readNote]);
   engine.getSheetByName(SITES_TAB).getRange(site.row, 5, 1, 2).setValues([[new Date(), result + (diffs !== '' ? ' (' + diffs + ' rows differ)' : '')]]);
-  return result + (diffs !== '' ? ', ' + diffs + ' rows differ from the site tabs' : '') + (fetchNote ? '. CxAlloy: ' + fetchNote : '');
+  return result + (diffs !== '' ? ', ' + diffs + ' rows differ from the site tabs' : '') + (readNote ? '. Read: ' + readNote : '');
 }
 
 function writeTab_(ss, name, rows, opts) {
@@ -314,22 +257,6 @@ function compareTabs_(ss, liveName, engineName, keyCols) {
   let n = 0;
   keys.forEach(k => { if (A.rows[k] !== B.rows[k]) n++; });
   return n;
-}
-
-// Shadow mode: what the engine fetched compared with the site's raw tabs,
-// without writing them. Row counts per tab and whether the columns match.
-function compareRaw_(ss, grids) {
-  const notes = [];
-  Object.keys(grids).forEach(n => {
-    const g = grids[n];
-    const sh = ss.getSheetByName(n);
-    const site = sh ? sh.getDataRange().getDisplayValues() : [];
-    const siteRows = site.length > 1 ? site.length - 1 : 0;
-    const eng = Math.max(0, g.length - 1);
-    const colsSame = !site.length || !g.length || site[0].slice().sort().join('|') === g[0].map(String).slice().sort().join('|');
-    notes.push(n + ' ' + eng + ' (site ' + siteRows + (colsSame ? '' : ', columns differ') + ')');
-  });
-  return notes.join('; ');
 }
 
 // ---------------------------------------------------------------------------
@@ -865,12 +792,8 @@ function computeEquipment_(inp) {
 
 
 // ---------------------------------------------------------------------------
-// CxAlloy fetch. Port of the site script's fetchAndUpdate* functions; the
-// tabs keep the same names and the same columns. Unlike the site script, a
-// failed call stops the run instead of writing an empty tab.
+// CxAlloy instance (for links only)
 // ---------------------------------------------------------------------------
-
-const CX_PAGE = 500;
 
 // A site's instance name; the first instance if blank; null if it isn't one
 // of CX_INSTANCES (so a typo stops the site instead of fetching from the
@@ -884,264 +807,6 @@ function cxHost_(instance) {
   const inst = cxInstance_(instance);
   if (!inst) throw new Error('Unknown CxAlloy instance "' + instance + '". Use one of: ' + CX_INSTANCES.join(', ') + '.');
   return inst + '.cxalloy.com';
-}
-
-function cxKeys_(instance) {
-  const inst = cxHost_(instance).split('.')[0];
-  const p = PropertiesService.getScriptProperties();
-  const k = inst.toUpperCase();
-  const id = p.getProperty('CXALLOY_IDENTIFIER_' + k), secret = p.getProperty('CXALLOY_SECRET_' + k);
-  if (!id || !secret) throw new Error('CxAlloy API keys for ' + inst + '.cxalloy.com are not set. Use LaunchPad Engine > Set CxAlloy API keys.');
-  return { id: id, secret: secret };
-}
-
-function cxSign_(str, secret) {
-  return Utilities.computeHmacSha256Signature(str, secret).map(b => {
-    const v = (b < 0 ? b + 256 : b).toString(16);
-    return v.length === 1 ? '0' + v : v;
-  }).join('');
-}
-
-function cxRequest_(instance, path, method, body) {
-  const k = cxKeys_(instance);
-  const ts = Math.floor(Date.now() / 1000).toString();
-  const opts = {
-    method: method,
-    muteHttpExceptions: true,
-    headers: {
-      'cache-control': 'no-cache', 'content-type': 'application/json',
-      'cxalloy-identifier': k.id, 'cxalloy-signature': cxSign_(body ? JSON.stringify(body) + ts : ts, k.secret), 'cxalloy-timestamp': ts
-    }
-  };
-  if (body) opts.payload = JSON.stringify(body);
-  const res = UrlFetchApp.fetch('https://' + cxHost_(instance) + '/api/v1' + path, opts);
-  const code = res.getResponseCode();
-  if (code !== 200) throw new Error(cxHost_(instance) + ' ' + path.split('?')[0] + ' returned HTTP ' + code);
-  return JSON.parse(res.getContentText());
-}
-
-function cxList_(r) { return Array.isArray(r) ? r : ((r && (r.records || r.data)) || []); }
-
-function cxGetAll_(instance, path) {
-  let all = [];
-  for (let page = 1; page <= 400; page++) {
-    const list = cxList_(cxRequest_(instance, path + '&page=' + page, 'get'));
-    all = all.concat(list);
-    if (list.length !== CX_PAGE) return all;
-  }
-  throw new Error('CxAlloy ' + path.split('?')[0] + ': more than 400 pages');
-}
-
-function cxPostAll_(instance, path, projectId, include) {
-  let all = [];
-  for (let page = 1; page <= 400; page++) {
-    const list = cxList_(cxRequest_(instance, path, 'post', { project_id: projectId, page: page, include: include }));
-    all = all.concat(list);
-    if (list.length !== CX_PAGE) return all;
-  }
-  throw new Error('CxAlloy ' + path + ': more than 400 pages');
-}
-
-// Returns { tab name: [record objects] } for every raw tab.
-function fetchCxAlloy_(instance, projectId) {
-  const pid = encodeURIComponent(projectId);
-  const out = {};
-
-  out['Projects'] = cxList_(cxRequest_(instance, '/project', 'get'));
-
-  const equipment = cxGetAll_(instance, '/equipment?project_id=' + pid + '&include=systems,zones,attributes,areas_served');
-  out['Equipment'] = equipment;
-  out['Attributes'] = attributesFrom_(equipment);
-
-  const templates = cxList_(cxRequest_(instance, '/checklisttemplate?project_id=' + pid, 'get'));
-  out['Checklist Templates'] = templates;
-  const templateName = {};
-  templates.forEach(t => {
-    const id = t.template_id != null ? t.template_id : (t.checklisttemplate_id != null ? t.checklisttemplate_id : t.id);
-    if (id !== '' && id != null) templateName[id] = t.name;
-  });
-
-  const checklists = cxPostAll_(instance, '/checklist', projectId, ['time_to_close', 'extended_status']);
-  checklists.forEach(c => {
-    const es = c.extended_status || {};
-    ['script_in_development_date', 'assigned_date', 'in_progress_date', 'pre_-_energization_complete_date', 'pre_-_energization_verified_date',
-      'checklist_complete_date', 'verified_date', 'verified_-_not_included_in_sampling_date'].forEach(f => { c[f] = es[f]; });
-    delete c.extended_status;
-    const tplId = c.template_id;
-    c.template_name = (tplId !== undefined && tplId !== null && templateName[tplId]) ? templateName[tplId] : '';
-  });
-  out['Checklists'] = checklists;
-
-  const tests = cxPostAll_(instance, '/test', projectId, ['attempts']);
-  tests.forEach(t => {
-    const a = Array.isArray(t.attempts) ? t.attempts : [];
-    t.status_change_date = a.length ? a[a.length - 1].status_change_date : '';
-  });
-  out['Tests'] = tests;
-
-  const issues = cxPostAll_(instance, '/issue', projectId, ['comments', 'time_to_close', 'extended_status', 'collaborators']);
-  issues.forEach(i => {
-    const es = i.extended_status || {};
-    ['open_date', 'open_person', 'in_progress_date', 'in_progress_person', 'pending_review_date', 'pending_review_person', 'closed_date', 'closed_person']
-      .forEach(f => { i[f] = es[f]; });
-    let comments = i.comments;
-    if (!comments) { i.comments = ''; comments = [{}]; }
-    const c = comments[0] || {};
-    i.created_name = c.created_name;
-    i.comment = c.comment;
-    i.issuecomment_id = c.issuecomment_id;
-    i.comment_date_created = c.date_created;
-    i.fk_issue = c.fk_issue;
-  });
-  out['Issues'] = issues;
-
-  out['People'] = cxGetAll_(instance, '/person?project_id=' + pid).map(p => ({ 'Name': ((p.first_name || '') + ' ' + (p.last_name || '')).trim(), 'Company': p.company || '' }));
-
-  out['CxAlloy Settings'] = cxSettings_(instance, pid);
-  return out;
-}
-
-// One row per asset: Asset Name, then every attribute name (sorted) with its
-// value and unit.
-function attributesFrom_(equipment) {
-  const names = new Set();
-  equipment.forEach(eq => (Array.isArray(eq.attributes) ? eq.attributes : []).forEach(a => { if (a.name) names.add(a.name); }));
-  const headers = Array.from(names).sort();
-  return equipment.map(eq => {
-    const o = { 'Asset Name': eq.name || '' };
-    headers.forEach(h => { o[h] = ''; });
-    (Array.isArray(eq.attributes) ? eq.attributes : []).forEach(a => {
-      let v = a.value || '';
-      if (a.unit && v !== '') v += ' ' + a.unit;
-      o[a.name] = v;
-    });
-    return o;
-  });
-}
-
-// Status and priority lists side by side. A list that can't be read is left
-// empty, as the site script did.
-function cxSettings_(instance, pid) {
-  const get = path => { try { return cxList_(cxRequest_(instance, path + '?project_id=' + pid, 'get')); } catch (e) { return []; } };
-  const cls = get('/checkliststatus'), clt = get('/checklisttype'), iss = get('/issuestatus'), pri = get('/priority');
-  const rows = [];
-  for (let i = 0; i < Math.max(cls.length, clt.length, iss.length, pri.length); i++) {
-    const a = cls[i] || {}, b = clt[i] || {}, c = iss[i] || {}, d = pri[i] || {};
-    rows.push({
-      'Checklist Status ID': a.checklistsectionstatus_id || a.id || '', 'Checklist Status Name': a.name || '', 'Checklist Status Color': a.color || '',
-      'Checklist Type ID': b.checklisttype_id || b.id || '', 'Checklist Type Name': b.name || '',
-      'Issue Status ID': c.issuestatus_id || c.id || '', 'Issue Status Name': c.name || '', 'Issue Status Color': c.color || '',
-      'Issue Priority ID': d.issuepriority_id || d.id || '', 'Issue Priority Name': d.name || '', 'Issue Priority Color': d.color || ''
-    });
-  }
-  return rows;
-}
-
-// Records to a grid the way the site script wrote them: headers from the
-// first record, empty for anything falsy.
-function toGrid_(data) {
-  if (!Array.isArray(data) || !data.length) return [];
-  const headers = Object.keys(data[0]);
-  return [headers].concat(data.map(item => headers.map(h => item[h] || '')));
-}
-
-// Areas come from the site Sheet, not from the engine. For each area column
-// in the site's current Equipment tab ("area" and/or "space"), every fetched
-// asset takes the value that asset has there now, matched by equipment_id,
-// or by name if the ID isn't found. An asset that isn't in the tab yet (new
-// in CxAlloy) keeps what CxAlloy sends for "space" and gets "" for "area";
-// the site sets its area in the Sheet. Returns a note for the Run Log.
-function keepSiteAreas_(ss, equipment) {
-  const sh = ss.getSheetByName('Equipment');
-  const data = sh ? sh.getDataRange().getValues() : [];
-  if (data.length < 2 || !(equipment || []).length) return 'no Equipment tab to keep areas from';
-  const h = data[0].map(x => String(x).toLowerCase().trim());
-  const idIdx = h.indexOf('equipment_id'), nameIdx = h.indexOf('name');
-  const cols = ['area', 'space'].filter(c => h.indexOf(c) > -1);
-  if (!cols.length) return 'the Equipment tab has no area or space column';
-  const byId = {}, byName = {};
-  data.slice(1).forEach(r => {
-    if (idIdx > -1 && r[idIdx] !== '' && r[idIdx] != null) byId[String(r[idIdx]).trim()] = r;
-    if (nameIdx > -1 && r[nameIdx]) byName[String(r[nameIdx]).trim()] = r;
-  });
-  let kept = 0;
-  const fresh = [];
-  equipment.forEach(eq => {
-    const row = byId[String(eq.equipment_id == null ? '' : eq.equipment_id).trim()] || byName[String(eq.name || '').trim()];
-    cols.forEach(c => { eq[c] = row ? row[h.indexOf(c)] : (c === 'space' ? (eq.space || '') : ''); });
-    if (row) kept++; else fresh.push(eq.name || eq.equipment_id);
-  });
-  return kept + ' kept from the site Sheet' + (fresh.length ? '; ' + fresh.length + ' new asset(s) without one yet: ' + fresh.slice(0, 10).join(', ') + (fresh.length > 10 ? ', ...' : '') : '');
-}
-
-// ---------------------------------------------------------------------------
-// Checklist Type Mapping: adds a row for each new checklist template, never
-// touching rows already there. Port of buildChecklistTypeMapping().
-// ---------------------------------------------------------------------------
-
-function normalizeTypeToken_(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function matchTemplateTypeForPhase_(name, phaseTypeCols) {
-  let working = name.replace(/^\s*[il]\d\s*-\s*/i, '');
-  working = working.replace(/-\s*v?\d+(\.\d+)*\s*$/i, '').trim();
-  const segNorms = working.split(/\s*-\s*/).map(s => s.trim()).filter(Boolean).map(normalizeTypeToken_).filter(Boolean);
-  const labelNorms = phaseTypeCols.map(tc => ({ tc: tc, norm: normalizeTypeToken_(tc.label) }));
-  const MAX_PREFIX_SLACK = 6;
-  for (const segNorm of segNorms) for (const e of labelNorms) {
-    if (e.norm && e.norm !== 'checklist' && segNorm === e.norm) return e.tc;
-  }
-  for (const segNorm of segNorms) for (const e of labelNorms) {
-    const norm = e.norm;
-    if (!norm || norm === 'checklist' || norm.length < 4) continue;
-    if (segNorm.startsWith(norm) && segNorm.length - norm.length <= MAX_PREFIX_SLACK) return e.tc;
-    if (norm.startsWith(segNorm) && segNorm.length >= 4 && norm.length - segNorm.length <= MAX_PREFIX_SLACK) return e.tc;
-  }
-  for (const segNorm of segNorms) for (const e of labelNorms) {
-    if (e.norm === 'checklist' && segNorm === 'checklist') return e.tc;
-  }
-  return null;
-}
-
-function appendTypeMapping_(ss) {
-  const templatesSheet = ss.getSheetByName('Checklist Templates');
-  const assetMatrixSheet = ss.getSheetByName('Asset Matrix');
-  if (!templatesSheet || !assetMatrixSheet) return;
-  const templateData = templatesSheet.getDataRange().getValues();
-  if (templateData.length < 2) return;
-  const nameIdx = templateData[0].map(h => String(h).toLowerCase().trim()).indexOf('name');
-  if (nameIdx === -1) return;
-  const distinctNames = Array.from(new Set(templateData.slice(1).map(r => String(r[nameIdx] || '').trim()).filter(Boolean)));
-
-  let mapSheet = ss.getSheetByName('Checklist Type Mapping');
-  if (!mapSheet) mapSheet = ss.insertSheet('Checklist Type Mapping');
-  if (mapSheet.getLastRow() < 2) {
-    const w = assetMatrixSheet.getLastColumn();
-    assetMatrixSheet.getRange(1, 1, 2, w).copyTo(mapSheet.getRange(1, 1, 2, w));
-    mapSheet.getRange(1, 1).setValue('Template Name');
-  }
-  const typeCols = parseMatrixTypeColumns_(mapSheet.getDataRange().getDisplayValues());
-  const width = mapSheet.getLastColumn();
-  const existing = mapSheet.getDataRange().getValues();
-  const existingNames = new Set();
-  if (existing.length > 2) existing.slice(2).forEach(r => { const n = String(r[0] || '').trim(); if (n) existingNames.add(n); });
-  const colsByPhase = {};
-  typeCols.forEach(tc => { (colsByPhase[tc.phase] = colsByPhase[tc.phase] || []).push(tc); });
-  const allPhases = Object.keys(colsByPhase);
-  const newRows = [];
-  distinctNames.forEach(name => {
-    if (existingNames.has(name)) return;
-    const forced = detectTemplatePhaseMarker_(name);
-    const row = new Array(width).fill('');
-    row[0] = name;
-    (forced ? [forced] : allPhases).forEach(phase => {
-      const m = matchTemplateTypeForPhase_(name, colsByPhase[phase] || []);
-      if (m) row[m.col] = 'x';
-    });
-    newRows.push(row);
-  });
-  if (newRows.length) mapSheet.getRange(mapSheet.getLastRow() + 1, 1, newRows.length, width).setValues(newRows);
 }
 
 // ---------------------------------------------------------------------------
@@ -1491,4 +1156,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, fetchCxAlloy_, toGrid_, keepSiteAreas_, appendTypeMapping_, writeJsonTab_, dashboardSummary_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_ };

@@ -40,16 +40,23 @@ results for every listed site and writes them back to each site's Sheet, with th
   LaunchPad and the sync job need no change.
 - The Run Log tab is append-only.
 
-Engine 2.0 (same day) also takes over the CxAlloy fetch and the data LaunchPad reads:
+Engine 3.0 (same day) settles the split:
 
-- Fetch: it fetches each site's CxAlloy project into the site's raw tabs. One set of
-  CxAlloy API keys is kept in the Engine script's Script Properties.
-- Data LaunchPad reads: it builds the Equipment Tracker data and the Dashboard data
-  (ports of the site's `doGet` and `buildDashboardJson_`) as JSON tabs in the site Sheet.
-- Site switch-over: a live site adds the shared `SiteReader.gs` to its script and serves
-  those tabs, with the same web app URL. LaunchPad and the sync job still need no change.
+- **Engine computes only.** It does not call CxAlloy. Each site's API data Sheet keeps
+  its own CxAlloy fetch, API keys, area handling and settings tabs.
+- **What it computes.** It reads those tabs and works out:
+  - the Equipment Status Tracker (Output, Open Counts, LP_Data, which also feeds
+    Schedule readiness and Power Flow);
+  - the Equipment Tracker data and the Dashboard data LaunchPad reads (ports of the
+    site's `doGet` and `buildDashboardJson_`), as JSON tabs in the site Sheet.
+- **Site switch-over.** A live site drops `generateChecklistMatrix` and adds the shared
+  `SiteReader.gs` to its script, which serves those tabs from the same web app URL.
+  LaunchPad and the sync job need no change.
+- **CxAlloy instance.** Each site names its project and instance (google.cxalloy.com or
+  tq.cxalloy.com), used only for links and the Dashboard's project.
 
-The rest of this ADR (Supabase output table, settings in LaunchPad) still describes
+The rest of this ADR (Supabase output table, settings in LaunchPad, CxAlloy fetch in one
+place) still describes
 where this is heading. Whether the engine later moves from Apps
 Script to Actions is decided then. Setup steps are in `apps-script/central-engine/README.md`.
 
