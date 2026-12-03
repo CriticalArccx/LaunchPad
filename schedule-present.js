@@ -59,10 +59,9 @@ function schedPresLongDate(key) {
     return new Date(key + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-const SCHED_PRES_COLS = [
-    [1, 'Time'], [2, 'Place'], [3, 'Activity'], [4, 'Asset'], [5, 'Status'], [6, 'Trade partners'],
-    [7, 'Result'], [8, 'Notes'], [9, 'Duration'], [10, 'LOTO'], [11, 'People']
-];
+const SCHED_PRES_BASE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+// The project's own column names, without its hidden columns.
+function schedPresCols() { return SCHED_PRES_BASE.filter(id => !schedColHidden(id)).map(id => [id, schedColName(id)]); }
 
 function schedPresRender() {
     const el = document.getElementById('sched-pres');
@@ -106,7 +105,7 @@ function schedPresRender() {
     const rowsHtml = days.map(day => {
         const rs = all.filter(r => r.day_label === day);
         return (schedPres.scope === 'week' ? `<div class="pr-day" role="row"><span role="cell">${schedEsc(schedPresLongDate(day))}</span><span class="pr-daycount">${rs.length} line${rs.length === 1 ? '' : 's'}</span></div>` : '') +
-            rs.map(r => `<div class="pr-row" role="row">${SCHED_PRES_COLS.map(c => cell(r, c[0])).join('')}</div>`).join('');
+            rs.map(r => `<div class="pr-row" role="row">${schedPresCols().map(c => cell(r, c[0])).join('')}</div>`).join('');
     }).join('');
     const now = new Date();
     el.className = 'pres lp-ds' + (schedPres.dark ? ' pr-dark' : '');
@@ -127,7 +126,7 @@ function schedPresRender() {
       </header>
       <div class="pr-kpis">${kpis.map(k => `<div class="pr-kpi ${k[2]}"><span class="pr-kv">${k[1]}</span><span class="pr-kl">${k[0]}</span></div>`).join('')}</div>
       <div class="pr-scroll"><div class="pr-table" role="table" aria-label="Schedule lines">
-        <div class="pr-row pr-head" role="row">${SCHED_PRES_COLS.map(c => `<span role="columnheader">${c[1]}</span>`).join('')}</div>
+        <div class="pr-row pr-head" role="row">${schedPresCols().map(c => `<span role="columnheader">${schedEsc(c[1])}</span>`).join('')}</div>
         ${rowsHtml || `<div class="pr-empty">No schedule lines for this ${schedPres.scope}.</div>`}
       </div></div>
       <footer class="pr-foot"><span>As of ${schedEsc(now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))} · changes save as you make them</span><span class="pr-pages">${all.length} line${all.length === 1 ? '' : 's'}</span></footer>`;

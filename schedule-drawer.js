@@ -14,6 +14,31 @@ const SCHED_COL_NAMES = {
     7: 'Result', 8: 'Notes', 9: 'Duration', 10: 'LOTO', 11: 'People'
 };
 
+// The project's own column name and visibility (Settings > Schedule
+// columns, scheduleColConfig in index.html), else the default name.
+function schedColCfg(id) {
+    const list = (typeof scheduleColConfig !== 'undefined' && Array.isArray(scheduleColConfig)) ? scheduleColConfig : [];
+    return list.find(c => Number(c.id) === Number(id)) || null;
+}
+function schedColName(id) { const c = schedColCfg(id); return (c && String(c.name || '').trim()) || SCHED_COL_NAMES[id] || ''; }
+function schedColHidden(id) { const c = schedColCfg(id); return !!(c && c.visible === false); }
+
+// The Status the site Sheet looked up for a line (saved as HTML with a link):
+// its text and link, or '' for the "..." placeholder.
+function schedStoredStatus(html) {
+    const raw = String(html == null ? '' : html);
+    if (!raw.trim()) return { text: '', link: '' };
+    let text = raw, link = '';
+    try {
+        const doc = new DOMParser().parseFromString(raw, 'text/html');
+        text = (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+        const a = doc.querySelector('a[href]');
+        if (a && /^https?:\/\//i.test(a.getAttribute('href'))) link = a.getAttribute('href');
+    } catch (e) { text = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+    if (/^\.{2,}$/.test(text)) text = '';
+    return { text, link };
+}
+
 let schedDrawerRowId = null;
 
 function schedCellValue(row, col) {
@@ -67,11 +92,12 @@ function schedOpenLine(row) {
     const state = schedRowState(row);
     const activity = v(3) || 'Schedule line';
     const asset = v(4);
-    const fields = [
-        ['Date', schedFmtLineDate(date)], ['Time', v(1)], ['Place', v(2)], ['Asset', asset],
-        ['Trade partners', v(6)], ['Result', v(7)], ['Duration', v(9)], ['LOTO', v(10)]
-    ];
-    if (row.querySelector('[data-col-index="11"]')) fields.push(['People', v(11)]);
+    const fields = [['Date', schedFmtLineDate(date)]].concat([[1, v(1)], [2, v(2)], [4, asset], [6, v(6)], [7, v(7)], [9, v(9)], [10, v(10)]]
+        .filter(([c]) => !schedColHidden(c)).map(([c, val]) => [schedColName(c), val]));
+    if (row.querySelector('[data-col-index="11"]') && !schedColHidden(11)) fields.push([schedColName(11), v(11)]);
+    // The Status the site Sheet looked up (the Status column shows readiness).
+    const statusCell = row.querySelector('.status-cell[data-col-index="5"]');
+    const stored = schedStoredStatus(statusCell ? statusCell.innerHTML : '');
     const lineRef = `${schedFmtDate(new Date(date + 'T00:00:00'))} · line ${row.getAttribute('data-row-index') || ''}`.trim();
     const notes = v(8).trim();
     const done = state === 'success';
@@ -91,6 +117,7 @@ function schedOpenLine(row) {
         </div>
         <dl class="lp-drawer-fields">
           ${fields.map(([k, val]) => `<div><dt>${schedEsc(k)}</dt><dd>${val ? schedEsc(val) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}
+          ${stored.text ? `<div><dt>Site Sheet status</dt><dd>${stored.link ? `<a href="${schedEsc(stored.link)}" target="_blank" rel="noopener">${schedEsc(stored.text)}</a>` : schedEsc(stored.text)}</dd></div>` : ''}
         </dl>
         <section class="lp-drawer-open" aria-label="Open items" hidden></section>
         ${asset ? `<div class="lp-drawer-asset"><span class="lp-drawer-asset-t"><span class="lbl">Asset</span><span class="lp-drawer-asset-tag">${schedEsc(asset)}</span></span>

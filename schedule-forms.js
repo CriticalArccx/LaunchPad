@@ -14,11 +14,24 @@ const SCHED_EXPORT_COLS = [
     ['status', 'Status'], ['state', 'Line status'], ['trade_partners', 'Trade partners'], ['result', 'Result'],
     ['notes', 'Notes'], ['duration', 'Duration'], ['loto', 'LOTO'], ['people', 'People']
 ];
-const schedExp = { fmt: 'csv', range: 'window', scope: 'filtered', cols: SCHED_EXPORT_COLS.map(c => c[0]).filter(k => k !== 'state'), from: '', to: '', done: '' };
+// Data key -> Schedule column number, for the project's own column names
+// and hidden columns (as the old export followed them).
+const SCHED_EXPORT_COL_ID = { time: 1, place: 2, activity: 3, asset: 4, status: 5, trade_partners: 6, result: 7, notes: 8, duration: 9, loto: 10, people: 11 };
+function schedExportCols() {
+    return SCHED_EXPORT_COLS.filter(c => !(SCHED_EXPORT_COL_ID[c[0]] && schedColHidden(SCHED_EXPORT_COL_ID[c[0]])))
+        .map(c => [c[0], SCHED_EXPORT_COL_ID[c[0]] ? (schedColName(SCHED_EXPORT_COL_ID[c[0]]) || c[1]) : c[1]]);
+}
+const schedExp = { fmt: 'csv', range: 'window', scope: 'filtered', cols: null, from: '', to: '', done: '' };
+function schedExpCols() {
+    if (!schedExp.cols) schedExp.cols = schedExportCols().map(c => c[0]).filter(k => k !== 'state');
+    return schedExp.cols;
+}
 
 function schedExportValue(r, key) {
     if (key === 'date') return r.day_label || '';
     if (key === 'state') return SCHED_STATE_LABELS[schedStateFrom(r.result, r.status)];
+    // Status is saved as the site Sheet's HTML (a link); export its text.
+    if (key === 'status') return schedStoredStatus(r.status).text;
     return r[key] == null ? '' : String(r[key]);
 }
 
@@ -65,6 +78,8 @@ function schedRenderExport() {
     const filteredN = schedFilteredLines(false).length;
     const allN = ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || []).filter(r => schedIsRealLine(r) && (!r.line_status || r.line_status === 'live')).length;
     const selN = schedSelectedRowId ? 1 : 0;
+    const allCols = schedExportCols();
+    schedExp.cols = schedExpCols().filter(k => allCols.some(c => c[0] === k));
     const colsN = schedExp.cols.length;
     el.innerHTML = `
       <div class="al-card lp-drawer-card">
@@ -76,9 +91,9 @@ function schedRenderExport() {
           ${bad ? '<span class="lp-err">The end date is before the start date.</span>' : ''}
           <span class="lp-muted">${rows.length} line${rows.length === 1 ? '' : 's'} in this range.</span></div>
         <div class="lp-form-f"><span class="lbl">Rows</span>${schedSeg('scope', [['filtered', `Filtered (${filteredN})`], ['all', `All (${allN})`], ['selected', `Selected (${selN})`]], schedExp.scope)}</div>
-        <div class="lp-form-f"><div class="lp-form-colhead"><span class="lbl" style="flex-grow: 1;">Columns · ${colsN} of ${SCHED_EXPORT_COLS.length}</span>
+        <div class="lp-form-f"><div class="lp-form-colhead"><span class="lbl" style="flex-grow: 1;">Columns · ${colsN} of ${allCols.length}</span>
             <button type="button" class="btn btn-outline lp-mini" data-expall="1">All</button><button type="button" class="btn btn-outline lp-mini" data-expall="0">None</button></div>
-          <div class="lp-form-cols">${SCHED_EXPORT_COLS.map(c => `<label class="lp-chk"><input type="checkbox" data-expcol="${c[0]}"${schedExp.cols.includes(c[0]) ? ' checked' : ''}> ${schedEsc(c[1])}</label>`).join('')}</div></div>
+          <div class="lp-form-cols">${allCols.map(c => `<label class="lp-chk"><input type="checkbox" data-expcol="${c[0]}"${schedExp.cols.includes(c[0]) ? ' checked' : ''}> ${schedEsc(c[1])}</label>`).join('')}</div></div>
         ${schedExp.done ? `<div class="banner" role="status"><span>${schedEsc(schedExp.done)}</span></div>` : ''}
         <div class="lp-drawer-actions">
           <button type="button" class="btn btn-primary" data-expgo="1"${bad || !colsN || !rows.length ? ' disabled' : ''}>${schedExp.fmt === 'csv' ? 'Download CSV' : 'Generate PDF'}</button>
@@ -89,14 +104,14 @@ function schedRenderExport() {
         const seg = e.target.closest('[data-exp]');
         if (seg) { schedExp[seg.dataset.exp] = seg.dataset.v; schedExp.done = ''; schedRenderExport(); return; }
         const all = e.target.closest('[data-expall]');
-        if (all) { schedExp.cols = all.dataset.expall === '1' ? SCHED_EXPORT_COLS.map(c => c[0]) : []; schedRenderExport(); return; }
+        if (all) { schedExp.cols = all.dataset.expall === '1' ? schedExportCols().map(c => c[0]) : []; schedRenderExport(); return; }
         if (e.target.closest('[data-expgo]')) schedDoExport();
     };
     el.onchange = e => {
         const cb = e.target.closest('[data-expcol]');
         if (cb) {
             const k = cb.dataset.expcol;
-            schedExp.cols = SCHED_EXPORT_COLS.map(c => c[0]).filter(x => x === k ? cb.checked : schedExp.cols.includes(x));
+            schedExp.cols = schedExportCols().map(c => c[0]).filter(x => x === k ? cb.checked : schedExp.cols.includes(x));
             schedRenderExport();
             return;
         }
@@ -108,7 +123,7 @@ function schedRenderExport() {
 
 function schedDoExport() {
     const { rows, from, to } = schedExportRows();
-    const cols = SCHED_EXPORT_COLS.filter(c => schedExp.cols.includes(c[0]));
+    const cols = schedExportCols().filter(c => schedExpCols().includes(c[0]));
     const proj = ((window.LP_CONFIG && LP_CONFIG.projectKey) || 'launchpad').toLowerCase();
     const per = from || to ? ` for ${from || '…'} to ${to || '…'}` : '';
     if (schedExp.fmt === 'csv') {

@@ -66,7 +66,7 @@ const SCHED_GATE_TYPE = 'Gate (Tag)';
 // Branch condition fields, read from the asset's CxAlloy equipment record.
 const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 
-const schedReady = { key: null, loading: false, loaded: false, promise: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
+const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
 
 const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
@@ -115,9 +115,12 @@ async function schedReadinessLoad() {
     const key = window.LP_CONFIG && LP_CONFIG.projectKey;
     if (!key || typeof _supabase === 'undefined') return;
     if (schedReady.loading && schedReady.promise) return schedReady.promise;
-    if (schedReady.key === key) return;
+    // Loaded, or already failed for this project: don't load again on every
+    // refresh (a failure would loop). Retry (button) or a Schedule reload does.
+    if (schedReady.key === key && (schedReady.loaded || schedReady.error)) return;
     schedReady.loading = true;
     schedReady.key = key;
+    schedReady.error = '';
     schedReady.promise = (async () => {
         try {
             const [rulesRes, dashRes, sealRes] = await Promise.all([
@@ -125,6 +128,10 @@ async function schedReadinessLoad() {
                 _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
                 LP_CONFIG.tablePrefix ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
             ]);
+            // A failed read must not look like "no open items" (every line Ready).
+            if (dashRes.error) throw dashRes.error;
+            if (sealRes && sealRes.error) throw sealRes.error;
+            if (rulesRes.error && rulesRes.error.code !== '42703') throw rulesRes.error;
             schedReady.rulesColumn = !(rulesRes.error && rulesRes.error.code === '42703');
             schedSetRules((rulesRes.data && rulesRes.data.readiness_rules) || {});
             const d = (dashRes.data && dashRes.data.data) || {};
@@ -133,8 +140,12 @@ async function schedReadinessLoad() {
             schedReady.loaded = true;
         } catch (e) {
             console.warn('Readiness data could not be loaded', e);
+            // Keep the last good data if there is any; otherwise lines show the
+            // site Sheet's own Status. Retry or a Schedule reload tries again.
+            schedReady.error = 'Readiness could not be loaded, so lines show the site Sheet\'s status.';
         } finally {
             schedReady.loading = false;
+            schedReadyNotice();
             if (typeof autoCleanUI === 'function') autoCleanUI();
         }
     })();
@@ -345,6 +356,8 @@ function schedPaintReadiness() {
         if (!cell) return;
         const res = isRowReallyBlank(row) ? null : schedReadinessForRow(row);
         if (isRowReallyBlank(row)) { cell.removeAttribute('data-lp-ready'); cell.removeAttribute('data-lp-text'); return; }
+        const stored = typeof schedStoredStatus === 'function' ? schedStoredStatus(cell.innerHTML).text : '';
+        if (stored) cell.setAttribute('title', 'Site Sheet status: ' + stored); else cell.removeAttribute('title');
         if (!res || res.noMatch) { cell.setAttribute('data-lp-ready', 'ready'); cell.setAttribute('data-lp-text', 'Ready'); return; }
         const w = res.warnings || [];
         cell.setAttribute('data-lp-ready', res.ready ? 'ready' : 'open');
@@ -364,6 +377,37 @@ function schedPaintReadiness() {
     });
 }
 
+// A notice above the Schedule when readiness couldn't be loaded, with Retry.
+function schedReadyNotice() {
+    const host = document.getElementById('main-content-area');
+    if (!host || !host.parentNode) return;
+    let n = document.getElementById('sched-ready-notice');
+    if (!schedReady.error) { if (n) n.remove(); return; }
+    if (!n) {
+        n = document.createElement('div');
+        n.id = 'sched-ready-notice';
+        n.className = 'banner';
+        n.setAttribute('role', 'status');
+        host.parentNode.insertBefore(n, host);
+    }
+    n.innerHTML = `<span>${schedEsc(schedReady.error)}${schedReadyOnly ? ' The "Ready activities" filter is off until it loads.' : ''}</span> <button type="button" class="btn btn-outline lp-mini" onclick="schedReadinessRetry()">Retry</button>`;
+}
+function schedReadinessRetry() {
+    schedReady.key = null;
+    schedReady.error = '';
+    schedReady.promise = null;
+    return schedReadinessLoad();
+}
+// Reloading the Schedule (back in view, connection restored) refreshes
+// readiness too, so it doesn't stay at the first load of the session.
+if (typeof reloadScheduleIfStale === 'function') {
+    const _schedReloadBase = reloadScheduleIfStale;
+    reloadScheduleIfStale = function (reason) {
+        _schedReloadBase(reason);
+        if (window.LP_CONFIG && LP_CONFIG.projectKey) schedReadinessRetry().catch(() => {});
+    };
+}
+
 // ---------- Ready activities filter ----------
 let schedReadyOnly = false;
 function schedToggleReady() {
@@ -374,6 +418,7 @@ const _schedExtraRowFilterBase = schedExtraRowFilter;
 schedExtraRowFilter = function (row) {
     if (!_schedExtraRowFilterBase(row)) return false;
     if (!schedReadyOnly) return true;
+    if (!schedReady.loaded) return true; // no readiness data: the filter can't tell (see the notice)
     return schedLineIsReady(schedReadinessForRow(row));
 };
 const _schedActiveFilterCountBase = schedActiveFilterCount;

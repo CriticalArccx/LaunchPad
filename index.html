@@ -9997,7 +9997,9 @@ function isRowReallyBlank(row) {
         if (!el) continue;
         let val;
         if (col === 5) {
-            val = (el.innerText || "").trim();
+            // textContent, not innerText: the readiness overlay hides the
+            // stored Status with CSS, and innerText would read it as blank.
+            val = (el.textContent || "").trim();
             if (val === "...") val = "";
         } else if (col === 6 || col === 11) {
             val = (el.getAttribute('data-selected') || el.value || "").trim();
@@ -13263,7 +13265,7 @@ async function cleanStatusOnlyRows() {
         for (const row of container.querySelectorAll('.cell-row')) {
             const col5 = row.querySelector('[data-col-index="5"]');
             if (!col5) continue;
-            const statusText = (col5.innerText || "").trim();
+            const statusText = (col5.textContent || "").trim(); // not innerText: see isRowReallyBlank()
             if (!statusText || statusText === "...") continue; // nothing to wipe
 
             let onlyStatusHasData = true;
