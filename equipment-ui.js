@@ -39,6 +39,7 @@ async function eqLoad(force) {
             phaseRules: (dataRes.data && dataRes.data.phase_rules) || [],
             checklistTypesByPhase: (dataRes.data && dataRes.data.checklist_types_by_phase) || {}
         });
+        eqDeriveLabels(eqUI.cfg);
         eqUI.eqByNorm = new Map();
         (((dashRes.data && dashRes.data.data) || {}).equipment || []).forEach(e => {
             [e.name, e.equipment_id, e.tag].forEach(n => { if (n) eqUI.eqByNorm.set(eqNorm(n), e); });
@@ -52,35 +53,65 @@ async function eqLoad(force) {
     }
 }
 
+// ---------- Gate and support labels ----------
+// Same as the old tracker: for each level, a "Tag" checklist type is the
+// gate and the other types are supports; with no types for a level (older
+// sites) the columns are "Gate" and "Support".
+function eqDeriveLabels(cfg) {
+    cfg.gateLabelByPhase = {};
+    cfg.supportTypesByPhase = {};
+    ['L2', 'L3', 'L4'].forEach(l => {
+        const types = ((cfg.checklistTypesByPhase || {})[l] || []).map(t => String((t && t.name) || t)).filter(Boolean);
+        if (types.length) {
+            const tag = types.find(t => t.toLowerCase() === 'tag');
+            cfg.gateLabelByPhase[l] = tag || 'Gate';
+            cfg.supportTypesByPhase[l] = tag ? types.filter(t => t !== tag) : types;
+        } else {
+            cfg.gateLabelByPhase[l] = 'Gate';
+            cfg.supportTypesByPhase[l] = ['Support'];
+        }
+    });
+}
+
 // ---------- Status words -> tones and states ----------
 function eqListNames(k) { return (eqUI.cfg[k] || []).map(s => String((s && s.name) || s).toLowerCase().trim()).filter(Boolean); }
 function eqTone(value, type) {
     const v = String(value == null ? '' : value).toLowerCase().trim();
     if (!v || v === 'n/a' || v === 'clear' || v === '-' || /no (cl|l3|l4)/.test(v)) return 'none';
     if (!isNaN(v)) return Number(v) === 0 ? 'ok' : 'bad';
-    const rule = (eqUI.cfg.phaseRules || []).find(r => r.resultingStatus && v === String(r.resultingStatus).toLowerCase().trim());
+    const rules = eqUI.cfg.phaseRules || [];
+    const rule = rules.find(r => r.resultingStatus && v === String(r.resultingStatus).toLowerCase().trim())
+        || rules.find(r => r.resultingStatus && String(r.resultingStatus).trim() && v.includes(String(r.resultingStatus).toLowerCase().trim()));
     if (rule && rule.color && typeof badgeFromColor === 'function') {
         const st = badgeFromColor(rule.color);
         return { success: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', notStarted: 'none', closed: 'ok' }[st] || 'info';
     }
-    const done = type === 'test' ? eqListNames('testClosedStatuses') : eqListNames('cxCompleteStatuses').concat(eqListNames('closedStatuses'));
-    const open = type === 'test' ? eqListNames('testOpenStatuses') : eqListNames('openStatuses');
+    const done = type === 'test' ? eqListNames('testClosedStatuses') : type === 'issue' ? eqListNames('issueClosedStatuses') : eqListNames('cxCompleteStatuses').concat(eqListNames('closedStatuses'));
+    const open = type === 'test' ? eqListNames('testOpenStatuses') : type === 'issue' ? eqListNames('issueOpenStatuses') : eqListNames('openStatuses');
     if (/not (yet )?started|^new$|^not scheduled/.test(v)) return 'none';
     if (/fail|reject|hold|block/.test(v)) return 'bad';
+    if (/\bincomplete\b|not complete/.test(v)) return 'warn';
     if (done.some(n => v === n || v.includes(n)) || /complete|verified|closed|passed|finished|done/.test(v)) return 'ok';
     if (open.some(n => v === n || v.includes(n)) || /open|progress|started|pending|review|scheduled/.test(v)) return 'warn';
     return 'info';
 }
 const eqToneState = { ok: 'success', warn: 'inProgress', bad: 'failure', info: 'partial', none: 'notStarted' };
 
-function eqAssetState(row) {
-    const e = eqUI.eqByNorm.get(eqNorm(row.Asset));
-    const s = String((e && e.status) || '').toLowerCase();
+// A CxAlloy equipment status as a state. The Dashboard uses this too, so an
+// asset has the same status on both screens.
+function eqCxState(status) {
+    const s = String(status || '').toLowerCase();
+    if (!s) return '';
     if (/hold|block/.test(s)) return 'failure';
     if (/release|turn ?over|accepted|complete/.test(s)) return 'success';
     if (/install|set in place|energi|start/.test(s)) return 'inProgress';
     if (/deliver|on ?site|received/.test(s)) return 'partial';
-    if (s) return 'notStarted';
+    return 'notStarted';
+}
+function eqAssetState(row) {
+    const e = eqUI.eqByNorm.get(eqNorm(row.Asset));
+    const cx = eqCxState(e && e.status);
+    if (cx) return cx;
     // No CxAlloy status: infer from the levels.
     const t = ['L4', 'L3', 'L2'].map(l => eqTone(row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist'));
     if (t[0] === 'ok') return 'success';
@@ -90,24 +121,47 @@ function eqAssetState(row) {
 }
 
 function eqSplit(val) {
-    const s = String(val == null ? '' : val).trim();
-    if (!s || s === 'N/A' || s === '-') return null;
+    const s = String(val == null ? '' : val).replace(/\(Unknown\)/ig, '').trim();
+    if (!s || s === 'N/A' || s === 'Clear' || s === '-') return null;
+    // "CHK-1234 (Open)" or "ISS-7 (High - Open)": the number, then its status.
+    const p = s.match(/^(.+?)\s*\((.+)\)\s*$/);
+    if (p && p[1].trim()) return { id: p[1].trim(), text: p[2].trim() };
     const m = s.match(/^(.+?)\s+-\s+(.+)$/);
     if (m) return { id: m[1].trim(), text: eqStatusWord(m[2]) };
-    // "CHK-1234 (Open)": the checklist number, then its status.
-    const p = s.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-    if (p && p[1].trim()) return { id: p[1].trim(), text: p[2].trim() };
     return { id: '', text: eqStatusWord(s) };
 }
+// The old tracker's status-list test: the exact name, or the name as part of
+// the status ("High - Open" is in a gating list holding "High").
+function eqStatusIn(status, key) {
+    const s = String(status || '').toLowerCase().trim();
+    const list = eqListNames(key);
+    return !!s && list.some(n => s === n || s.includes(n));
+}
+// Open, as the old tracker counts it: not in the level's closed lists
+// (tests: test closed; checklists: closed or Cx complete), and not "No CL".
+function eqChkOpen(c, level) {
+    const t = String(c.text || '').toLowerCase();
+    if (!t || t.includes('no cl') || (!c.id && t === 'unknown')) return false;
+    if (level === 'L4') return !eqStatusIn(c.text, 'testClosedStatuses');
+    return !eqStatusIn(c.text, 'closedStatuses') && !eqStatusIn(c.text, 'cxCompleteStatuses');
+}
+function eqIssueOpen(i) { return !!String(i.text || '').trim() && !eqStatusIn(i.text, 'issueClosedStatuses'); }
 // A status without its wrapping parentheses.
 function eqStatusWord(v) { return String(v == null ? '' : v).trim().replace(/^\((.*)\)$/, '$1').trim(); }
 function eqGateLabel(l) { return ((eqUI.cfg.gateLabelByPhase || {})[l]) || 'Gate'; }
 function eqGates(row, l) {
     const out = [];
-    for (let i = 1; i <= 12; i++) {
-        const g = eqGateLabel(l);
-        const v = row[`${l} ${g} CL ${i}`] || row[`${l} ${g} ${i}`] || row[`${l} ${g} CL${i}`];
-        if (v === undefined) { if (i > 1) break; continue; }
+    const g = eqGateLabel(l);
+    const esc = g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const keys = Object.keys(row);
+    for (let i = 1; i <= 20; i++) {
+        let v = row[`${l} ${g} CL ${i}`] || row[`${l} ${g} ${i}`] || row[`${l} ${g} CL${i}`];
+        if (v === undefined) {
+            const re = new RegExp(`^${l}\\s*${esc}\\D*?${i}$`, 'i');
+            const k = keys.find(x => re.test(x));
+            v = k ? row[k] : undefined;
+        }
+        if (v === undefined) continue;
         const sp = eqSplit(v);
         if (sp) out.push(sp);
     }
@@ -118,9 +172,9 @@ function eqSupports(row, l) {
     const out = [];
     types.forEach(t => {
         const label = (t && t.name) || t;
-        for (let i = 1; i <= 12; i++) {
+        for (let i = 1; i <= 100; i++) {
             const v = row[`${l} ${label} CL ${i}`];
-            if (v === undefined) break;
+            if (v === undefined) continue;
             const sp = eqSplit(v);
             if (sp) out.push(Object.assign({ type: label }, sp));
         }
@@ -129,24 +183,20 @@ function eqSupports(row, l) {
 }
 function eqIssues(row) {
     const out = [];
-    for (let i = 1; i <= 60; i++) {
+    for (let i = 1; i <= 200; i++) {
         const v = row[`Issue ${i}`];
-        if (v === undefined) break;
+        if (v === undefined) continue;
         const sp = eqSplit(v);
         if (sp) out.push(sp);
     }
     return out;
 }
-function eqGating(txt) {
-    const t = String(txt || '').toLowerCase();
-    const g = eqListNames('gatingIssues');
-    return g.length ? g.some(n => t.includes(n)) : /high|critical|gating/.test(t);
-}
+function eqGating(txt) { return eqStatusIn(txt, 'gatingIssues'); }
 
 function eqRecord(row) {
     const e = eqUI.eqByNorm.get(eqNorm(row.Asset)) || {};
-    const issues = eqIssues(row).filter(i => eqTone(i.text, 'issue') !== 'ok');
-    const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + eqGates(row, l).concat(eqSupports(row, l)).filter(c => eqTone(c.text) !== 'ok').length, 0);
+    const issues = eqIssues(row).filter(eqIssueOpen);
+    const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + eqGates(row, l).concat(eqSupports(row, l)).filter(c => eqChkOpen(c, l)).length, 0);
     const lines = ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || [])
         .filter(r => eqNorm(r.asset) === eqNorm(row.Asset) && r.day_label >= schedDayKey(new Date()) && (!r.line_status || r.line_status === 'live'))
         .sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)));
