@@ -5586,6 +5586,52 @@ function updateSearchUI() {
 // row regardless of date — "all of the status columns," per request,
 // not just the near-term ones the regular 60-second background pass
 // already keeps current.
+// Admin "Resync all statuses" (Settings > Schedule): looks every live
+// Schedule line's Status (and Duration) up from the site Sheet again, with
+// the same per-line lookup the live Schedule uses (lookupColumn5Value: it
+// saves only what changed). Every day, not just the days this view draws:
+// a day that isn't drawn is built in the hidden holder for the lookup
+// (ensureActionDayRows/buildDayRows) and released after. Same pacing as the
+// background refresh: 4 lines at a time, 150 ms apart.
+// onProgress({ done, total, changed, failed }); shouldStop() ends it early.
+async function resyncAllScheduleStatuses(onProgress, shouldStop) {
+    if (!window.GOOGLE_SCRIPT_URL) throw new Error('This project has no Google Sheet script set up.');
+    if (typeof __lastScheduleData === 'undefined' || !Array.isArray(__lastScheduleData) || !__lastScheduleData.length) await loadData(true);
+    const lines = (__lastScheduleData || []).filter(r => r && r.day_label && r.id != null &&
+        String(r.activity || '').trim() && String(r.asset || '').trim() && (!r.line_status || r.line_status === 'live'));
+    const byDay = new Map();
+    lines.forEach(r => { if (!byDay.has(r.day_label)) byDay.set(r.day_label, []); byDay.get(r.day_label).push(r); });
+    const p = { done: 0, total: lines.length, changed: 0, failed: 0 };
+    const stop = () => !!(shouldStop && shouldStop());
+    if (onProgress) onProgress(Object.assign({}, p));
+    for (const day of [...byDay.keys()].sort()) {
+        if (stop()) break;
+        const rs = byDay.get(day);
+        const rowsDiv = ensureActionDayRows(day);
+        if (!rowsDiv) { p.failed += rs.length; p.done += rs.length; continue; }
+        try {
+            buildDayRows(rowsDiv, day);
+            for (let i = 0; i < rs.length; i += 4) {
+                if (stop()) break;
+                const batch = rs.slice(i, i + 4);
+                await Promise.all(batch.map(async r => {
+                    const cell = document.getElementById(`${day}-r${r.id}-c5`);
+                    if (!cell) { p.failed++; return; }
+                    const before = cell.innerHTML;
+                    try { await lookupColumn5Value(r.id, day, true); if (cell.innerHTML !== before) p.changed++; }
+                    catch (e) { p.failed++; console.warn('Status resync: line', r.id, e); }
+                }));
+                p.done += batch.length;
+                if (onProgress) onProgress(Object.assign({}, p));
+                await new Promise(res => setTimeout(res, 150));
+            }
+        } finally {
+            releaseActionDayRows(rowsDiv);
+        }
+    }
+    return Object.assign(p, { stopped: stop() });
+}
+
 async function triggerFullStatusRefresh(fullRange = false) {
     // 1. Calculate the 7-day range using Local Time to match autoCleanUI
     const now = new Date();

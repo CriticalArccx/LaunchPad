@@ -307,6 +307,8 @@ function stOnClick(e) {
         case 'save': stSave(); break;
         case 'discard': stDiscard(); break;
         case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stLoadSched(true); break;
+        case 'resync': stRunResync(); break;
+        case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
         case 'types': S.typesOpen = !S.typesOpen; stRender(); break;
         case 'addType': {
@@ -475,7 +477,7 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${sec === 'sched' ? stSchedHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
         </div>
       </div>`;
     if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
@@ -505,6 +507,47 @@ function stNavHtml(admin) {
 
 function stBanner(text, tone) {
     return `<div class="banner st-banner${tone ? ' ' + tone : ''}" role="note"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>${text}</span></div>`;
+}
+
+// Admin: resync every Schedule line's Status from the site Sheet
+// (resyncAllScheduleStatuses in index.html). Shown above the rules.
+const stResync = { running: false, stop: false, p: null, msg: '', err: '' };
+function stResyncCard() {
+    const R = stResync, p = R.p;
+    const pct = p && p.total ? Math.round(p.done / p.total * 100) : 0;
+    const progress = R.running && p ? `<div class="st-col" style="gap: 6px;">
+          <div class="st-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}" aria-label="Lines checked"><span style="width: ${pct}%;"></span></div>
+          <span class="cap">${p.done} of ${p.total} lines checked · ${p.changed} updated${p.failed ? ` · ${p.failed} couldn't be checked` : ''}</span></div>` : '';
+    return `<section class="card" aria-labelledby="st-resync-h">
+        <div class="st-row" style="align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+          <div class="st-col" style="gap: 4px; flex: 1 1 320px;">
+            <h2 id="st-resync-h" class="h2">Status from the Google Sheet</h2>
+            <p class="cap">Each line's Status (and Duration) comes from this project's Google Sheet. LaunchPad keeps the next 7 days current on its own. Resync looks every line up again, past and future, and saves any that changed. It can take a few minutes on a large schedule; keep this tab open until it finishes.</p>
+          </div>
+          ${R.running ? `<button type="button" class="btn btn-outline" data-st="resyncStop" data-fk="resyncStop"${R.stop ? ' disabled' : ''}>${R.stop ? 'Stopping…' : 'Stop'}</button>`
+            : `<button type="button" class="btn btn-primary" data-st="resync" data-fk="resync"${window.GOOGLE_SCRIPT_URL ? '' : ' disabled title="This project has no Google Sheet script set up."'}>Resync all statuses</button>`}
+        </div>
+        ${progress}
+        ${!R.running && R.msg ? `<p class="cap" role="status" style="margin: 0; color: #22663b;">${stEsc(R.msg)}</p>` : ''}
+        ${!R.running && R.err ? `<p class="cap" role="alert" style="margin: 0; color: #a32a2a;">${stEsc(R.err)}</p>` : ''}
+      </section>`;
+}
+async function stRunResync() {
+    if (stResync.running || !stIsAdmin() || typeof resyncAllScheduleStatuses !== 'function') return;
+    if (!confirm("Look every Schedule line's Status up from the Google Sheet again?\n\nEvery line, past and future, is checked against the Sheet and any changed Status or Duration is saved. Keep this tab open until it finishes.")) return;
+    Object.assign(stResync, { running: true, stop: false, p: null, msg: '', err: '' });
+    stRender();
+    try {
+        const r = await resyncAllScheduleStatuses(p => { stResync.p = p; stRender(); }, () => stResync.stop);
+        stResync.msg = `${r.stopped ? 'Stopped' : 'Done'} · ${r.done} of ${r.total} lines checked, ${r.changed} updated${r.failed ? `, ${r.failed} couldn't be checked` : ''} · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    } catch (e) {
+        console.error('Status resync failed', e);
+        stResync.err = 'The resync stopped: ' + (e && e.message ? e.message : e);
+    } finally {
+        stResync.running = false;
+        stRender();
+        if (typeof autoCleanUI === 'function') autoCleanUI();
+    }
 }
 
 function stSchedHtml(admin) {

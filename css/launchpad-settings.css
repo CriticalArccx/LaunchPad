@@ -189,3 +189,8 @@ body.dark-mode .st-ds .hitn { color: #f4b4a6; }
 body.dark-mode .st-ds .pill.when { background: #f3f2ee; color: #141718; }
 body.dark-mode .st-ds .st-banner.warn { background: #3a3220; color: #f2d58a; }
 body.dark-mode .st-ds .tdel { color: #f4b4a6; } body.dark-mode .st-ds .tdel:hover { background: #3a2220; }
+
+/* Settings: resync progress. */
+.st-progress { height: 8px; border-radius: 9999px; background: #e7e5df; overflow: hidden; }
+.st-progress > span { display: block; height: 100%; background: #4ebd4f; transition: width .2s; }
+body.dark-mode .st-progress { background: #2a2e31; }
