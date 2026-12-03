@@ -31,10 +31,11 @@ tabs, which the engine keeps fresh.
 
 - **Owner account:** use a shared company Google account, not a personal one.
   The engine runs as this account and can only open Sheets it can edit.
-- **CxAlloy API keys:** one identifier and secret for the CriticalArc CxAlloy
-  account. The engine keeps them in Script Properties, never in code or in a
-  Sheet. Use new keys: the old ones were exposed (ARC-548) and must be rotated
-  anyway.
+- **CxAlloy API keys:** CxAlloy has two separate instances,
+  **google.cxalloy.com** and **tq.cxalloy.com**. You need an API identifier and
+  secret for each instance that any site uses. The engine keeps them in Script
+  Properties, never in code or in a Sheet. Use new keys: the old ones were
+  exposed (ARC-548) and must be rotated anyway.
 
 ## 1. Create the Engine Sheet (once)
 
@@ -45,12 +46,14 @@ tabs, which the engine keeps fresh.
 5. Click **LaunchPad Engine > Set up tabs** and approve the access Google asks for.
    This creates two tabs:
    - **Sites:** Site key, Sheet ID, Mode, Notes, Last run, Last result,
-     CxAlloy project ID.
+     CxAlloy project ID, CxAlloy instance.
    - **Run Log:** each run adds a row here. Never edit or delete its rows.
-6. Click **LaunchPad Engine > Set CxAlloy API keys** and paste the identifier,
-   then the secret.
-7. Click **LaunchPad Engine > Test CxAlloy connection**. It should say how many
-   projects the keys can see.
+6. Click **LaunchPad Engine > Set CxAlloy API keys**.
+   1. Type `google`.
+   2. Paste that instance's identifier, then its secret.
+   3. Do it again with `tq` and the tq keys.
+7. Click **LaunchPad Engine > Test CxAlloy connection**. It lists each
+   instance and how many projects its keys can see.
 
 If you set the Engine Sheet up with version 1, paste in the new `Engine.gs`
 and click **Set up tabs** again. It adds the new columns and keeps your rows.
@@ -67,6 +70,11 @@ and click **Set up tabs** again. It adds the new columns and keeps your rows.
    | Sheet ID | the site Sheet's link |
    | Mode | `shadow` |
    | CxAlloy project ID | the number from the site's CxAlloy project link (`.../project/45/...` is 45) |
+   | CxAlloy instance | `google` if the site's CxAlloy link starts with google.cxalloy.com, `tq` if it starts with tq.cxalloy.com. Blank means `google`. |
+
+   Project IDs are only unique within one instance, so make sure the
+   instance is right. A value that isn't `google` or `tq` stops the site with
+   an error, and nothing is written.
 
    If you leave **CxAlloy project ID** blank, the engine skips the fetch and
    only does the calculations from the site's own raw tabs.
@@ -74,7 +82,10 @@ and click **Set up tabs** again. It adds the new columns and keeps your rows.
 
 ## 3. Shadow mode: check before switching
 
-In `shadow` mode the engine changes nothing that LaunchPad reads.
+In `shadow` mode the engine changes nothing that LaunchPad reads. The Run
+Log's **CxAlloy fetch** column starts with the instance it called
+(google.cxalloy.com or tq.cxalloy.com). Every CxAlloy link the engine builds
+uses that instance.
 
 - It fetches CxAlloy but **does not write** the raw tabs. The Run Log's
   **CxAlloy fetch** column compares what it fetched with the site's tabs:

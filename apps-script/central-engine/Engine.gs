@@ -30,17 +30,24 @@
  * Change it here only, by PR, then paste this file into the Engine Sheet's
  * script (see README.md).
  *
- * No secrets in this file. The CxAlloy API identifier and secret are kept in
- * the Engine script's Script Properties (LaunchPad Engine > Set CxAlloy API
+ * CxAlloy has more than one instance (google.cxalloy.com, tq.cxalloy.com).
+ * Each site names its instance on the Sites tab; the engine calls that
+ * instance and builds every CxAlloy link with it.
+ *
+ * No secrets in this file. Each instance's API identifier and secret are kept
+ * in the Engine script's Script Properties (LaunchPad Engine > Set CxAlloy API
  * keys), never in code or in a Sheet.
  */
 
-const ENGINE_VERSION = '2.1.0';
+const ENGINE_VERSION = '2.2.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
 // older version keeps working.
-const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Last result', 'CxAlloy project ID'];
+const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Last result', 'CxAlloy project ID', 'CxAlloy instance'];
+// The CxAlloy instances: <name>.cxalloy.com. A site with no instance set uses
+// the first one.
+const CX_INSTANCES = ['google', 'tq'];
 const RUN_LOG_HEADERS = ['Time', 'Site key', 'Mode', 'Engine version', 'Assets', 'Rows different from site', 'Seconds', 'Result', 'CxAlloy fetch'];
 const OUTPUT_TABS = {
   live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
@@ -77,6 +84,7 @@ function setupEngine() {
   const sites = ss.getSheetByName(SITES_TAB);
   const rows = Math.max(1, sites.getMaxRows() - 1);
   sites.getRange(2, 3, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['off', 'shadow', 'live'], true).build());
+  sites.getRange(2, 8, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(CX_INSTANCES, true).build());
   sites.setFrozenRows(1);
   ss.getSheetByName(RUN_LOG_TAB).setFrozenRows(1);
 }
@@ -92,26 +100,35 @@ function ensureTab_(ss, name, headers) {
   return sh;
 }
 
-// The keys go into Script Properties: only people who can edit this script
-// can see them, and they are never written to a Sheet or to this file.
+// The keys go into Script Properties, one pair per CxAlloy instance: only
+// people who can edit this script can see them, and they are never written
+// to a Sheet or to this file.
 function setCxAlloyKeys() {
   const ui = SpreadsheetApp.getUi();
-  const a = ui.prompt('CxAlloy API identifier', 'Paste the CxAlloy API identifier.', ui.ButtonSet.OK_CANCEL);
+  const i = ui.prompt('CxAlloy instance', 'Which CxAlloy instance are these keys for? Type one of: ' + CX_INSTANCES.join(', ') + ' (for ' + CX_INSTANCES.map(x => x + '.cxalloy.com').join(', ') + ').', ui.ButtonSet.OK_CANCEL);
+  if (i.getSelectedButton() !== ui.Button.OK) return;
+  const inst = i.getResponseText().trim() ? cxInstance_(i.getResponseText()) : null;
+  if (!inst) { ui.alert('Type one of: ' + CX_INSTANCES.join(', ') + '.'); return; }
+  const a = ui.prompt('CxAlloy API identifier (' + inst + ')', 'Paste the API identifier for ' + inst + '.cxalloy.com.', ui.ButtonSet.OK_CANCEL);
   if (a.getSelectedButton() !== ui.Button.OK || !a.getResponseText().trim()) return;
-  const b = ui.prompt('CxAlloy API secret', 'Paste the CxAlloy API secret.', ui.ButtonSet.OK_CANCEL);
+  const b = ui.prompt('CxAlloy API secret (' + inst + ')', 'Paste the API secret for ' + inst + '.cxalloy.com.', ui.ButtonSet.OK_CANCEL);
   if (b.getSelectedButton() !== ui.Button.OK || !b.getResponseText().trim()) return;
-  PropertiesService.getScriptProperties().setProperties({ CXALLOY_IDENTIFIER: a.getResponseText().trim(), CXALLOY_SECRET: b.getResponseText().trim() });
-  ui.alert('Saved. Use "Test CxAlloy connection" to check them.');
+  const k = inst.toUpperCase();
+  PropertiesService.getScriptProperties().setProperties({ ['CXALLOY_IDENTIFIER_' + k]: a.getResponseText().trim(), ['CXALLOY_SECRET_' + k]: b.getResponseText().trim() });
+  ui.alert('Saved for ' + inst + '.cxalloy.com. Use "Test CxAlloy connection" to check them.');
 }
 
 function testCxAlloy() {
   const ui = SpreadsheetApp.getUi();
-  try {
-    const projects = cxList_(cxRequest_('/project', 'get'));
-    ui.alert('Connected. These keys can see ' + projects.length + ' CxAlloy project(s).');
-  } catch (err) {
-    ui.alert('Could not connect: ' + (err && err.message ? err.message : err));
-  }
+  const lines = CX_INSTANCES.map(inst => {
+    try {
+      cxKeys_(inst);
+    } catch (e) { return inst + '.cxalloy.com: no keys set'; }
+    try {
+      return inst + '.cxalloy.com: connected, ' + cxList_(cxRequest_(inst, '/project', 'get')).length + ' project(s) visible';
+    } catch (err) { return inst + '.cxalloy.com: could not connect (' + (err && err.message ? err.message : err) + ')'; }
+  });
+  ui.alert(lines.join('\n'));
 }
 
 function installSchedule() {
@@ -142,7 +159,9 @@ function readSites_() {
     sites.push({
       row: r + 1, key: key, sheetId: sheetId,
       mode: (mode === 'shadow' || mode === 'live') ? mode : 'off',
-      projectId: String(data[r][6] == null ? '' : data[r][6]).trim()
+      projectId: String(data[r][6] == null ? '' : data[r][6]).trim(),
+      instance: cxInstance_(data[r][7]),
+      instanceText: String(data[r][7] == null ? '' : data[r][7]).trim()
     });
   }
   return sites;
@@ -204,13 +223,14 @@ function runSite_(site) {
   const t0 = Date.now();
   let assets = '', diffs = '', fetchNote = '', result;
   try {
+    if (!site.instance) throw new Error('Unknown CxAlloy instance "' + site.instanceText + '" on the Sites tab. Use one of: ' + CX_INSTANCES.join(', ') + '.');
     const ss = SpreadsheetApp.openById(site.sheetId);
     const tabs = OUTPUT_TABS[site.mode];
 
     // 1. CxAlloy fetch. Everything is fetched before anything is written, so
     //    a failed call leaves the site's tabs as they were.
     if (site.projectId) {
-      const raw = fetchCxAlloy_(site.projectId);
+      const raw = fetchCxAlloy_(site.instance, site.projectId);
       const areas = keepSiteAreas_(ss, raw.Equipment);
       const grids = {};
       Object.keys(raw).forEach(n => { grids[n] = toGrid_(raw[n]); });
@@ -226,9 +246,10 @@ function runSite_(site) {
     } else {
       fetchNote = 'No CxAlloy project ID; the site fetches its own data';
     }
+    fetchNote = cxHost_(site.instance) + '. ' + fetchNote;
 
     // 2. Equipment Tracker results.
-    const out = computeEquipment_(readSiteInputs_(ss));
+    const out = computeEquipment_(Object.assign(readSiteInputs_(ss), { cxHost: cxHost_(site.instance) }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
@@ -237,7 +258,7 @@ function runSite_(site) {
 
     // 3. The data LaunchPad reads, from what the tabs now show.
     const read = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : []; };
-    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId);
+    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance));
     const dash = computeDashboard_(read, site.projectId);
     writeJsonTab_(ss, tabs.eqJson, eqPayload);
     writeJsonTab_(ss, tabs.dashJson, dash);
@@ -739,7 +760,7 @@ function computeEquipment_(inp) {
   }
   function link(a, statusText) {
     if (a.ProjectID && a.EquipmentID) {
-      const url = 'https://google.cxalloy.com/project/' + a.ProjectID + '/equipment/' + a.EquipmentID;
+      const url = 'https://' + (inp.cxHost || 'google.cxalloy.com') + '/project/' + a.ProjectID + '/equipment/' + a.EquipmentID;
       return '=HYPERLINK("' + url + '", "' + statusText.replace(/"/g, '""') + '")';
     }
     return statusText;
@@ -849,13 +870,28 @@ function computeEquipment_(inp) {
 // failed call stops the run instead of writing an empty tab.
 // ---------------------------------------------------------------------------
 
-const CX_BASE = 'https://google.cxalloy.com/api/v1';
 const CX_PAGE = 500;
 
-function cxKeys_() {
+// A site's instance name; the first instance if blank; null if it isn't one
+// of CX_INSTANCES (so a typo stops the site instead of fetching from the
+// wrong instance).
+function cxInstance_(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase().replace(/\.cxalloy\.com.*$/, '').replace(/^https?:\/\//, '');
+  if (!s) return CX_INSTANCES[0];
+  return CX_INSTANCES.indexOf(s) > -1 ? s : null;
+}
+function cxHost_(instance) {
+  const inst = cxInstance_(instance);
+  if (!inst) throw new Error('Unknown CxAlloy instance "' + instance + '". Use one of: ' + CX_INSTANCES.join(', ') + '.');
+  return inst + '.cxalloy.com';
+}
+
+function cxKeys_(instance) {
+  const inst = cxHost_(instance).split('.')[0];
   const p = PropertiesService.getScriptProperties();
-  const id = p.getProperty('CXALLOY_IDENTIFIER'), secret = p.getProperty('CXALLOY_SECRET');
-  if (!id || !secret) throw new Error('CxAlloy API keys are not set. Use LaunchPad Engine > Set CxAlloy API keys.');
+  const k = inst.toUpperCase();
+  const id = p.getProperty('CXALLOY_IDENTIFIER_' + k), secret = p.getProperty('CXALLOY_SECRET_' + k);
+  if (!id || !secret) throw new Error('CxAlloy API keys for ' + inst + '.cxalloy.com are not set. Use LaunchPad Engine > Set CxAlloy API keys.');
   return { id: id, secret: secret };
 }
 
@@ -866,8 +902,8 @@ function cxSign_(str, secret) {
   }).join('');
 }
 
-function cxRequest_(path, method, body) {
-  const k = cxKeys_();
+function cxRequest_(instance, path, method, body) {
+  const k = cxKeys_(instance);
   const ts = Math.floor(Date.now() / 1000).toString();
   const opts = {
     method: method,
@@ -878,28 +914,28 @@ function cxRequest_(path, method, body) {
     }
   };
   if (body) opts.payload = JSON.stringify(body);
-  const res = UrlFetchApp.fetch(CX_BASE + path, opts);
+  const res = UrlFetchApp.fetch('https://' + cxHost_(instance) + '/api/v1' + path, opts);
   const code = res.getResponseCode();
-  if (code !== 200) throw new Error('CxAlloy ' + path.split('?')[0] + ' returned HTTP ' + code);
+  if (code !== 200) throw new Error(cxHost_(instance) + ' ' + path.split('?')[0] + ' returned HTTP ' + code);
   return JSON.parse(res.getContentText());
 }
 
 function cxList_(r) { return Array.isArray(r) ? r : ((r && (r.records || r.data)) || []); }
 
-function cxGetAll_(path) {
+function cxGetAll_(instance, path) {
   let all = [];
   for (let page = 1; page <= 400; page++) {
-    const list = cxList_(cxRequest_(path + '&page=' + page, 'get'));
+    const list = cxList_(cxRequest_(instance, path + '&page=' + page, 'get'));
     all = all.concat(list);
     if (list.length !== CX_PAGE) return all;
   }
   throw new Error('CxAlloy ' + path.split('?')[0] + ': more than 400 pages');
 }
 
-function cxPostAll_(path, projectId, include) {
+function cxPostAll_(instance, path, projectId, include) {
   let all = [];
   for (let page = 1; page <= 400; page++) {
-    const list = cxList_(cxRequest_(path, 'post', { project_id: projectId, page: page, include: include }));
+    const list = cxList_(cxRequest_(instance, path, 'post', { project_id: projectId, page: page, include: include }));
     all = all.concat(list);
     if (list.length !== CX_PAGE) return all;
   }
@@ -907,17 +943,17 @@ function cxPostAll_(path, projectId, include) {
 }
 
 // Returns { tab name: [record objects] } for every raw tab.
-function fetchCxAlloy_(projectId) {
+function fetchCxAlloy_(instance, projectId) {
   const pid = encodeURIComponent(projectId);
   const out = {};
 
-  out['Projects'] = cxList_(cxRequest_('/project', 'get'));
+  out['Projects'] = cxList_(cxRequest_(instance, '/project', 'get'));
 
-  const equipment = cxGetAll_('/equipment?project_id=' + pid + '&include=systems,zones,attributes,areas_served');
+  const equipment = cxGetAll_(instance, '/equipment?project_id=' + pid + '&include=systems,zones,attributes,areas_served');
   out['Equipment'] = equipment;
   out['Attributes'] = attributesFrom_(equipment);
 
-  const templates = cxList_(cxRequest_('/checklisttemplate?project_id=' + pid, 'get'));
+  const templates = cxList_(cxRequest_(instance, '/checklisttemplate?project_id=' + pid, 'get'));
   out['Checklist Templates'] = templates;
   const templateName = {};
   templates.forEach(t => {
@@ -925,7 +961,7 @@ function fetchCxAlloy_(projectId) {
     if (id !== '' && id != null) templateName[id] = t.name;
   });
 
-  const checklists = cxPostAll_('/checklist', projectId, ['time_to_close', 'extended_status']);
+  const checklists = cxPostAll_(instance, '/checklist', projectId, ['time_to_close', 'extended_status']);
   checklists.forEach(c => {
     const es = c.extended_status || {};
     ['script_in_development_date', 'assigned_date', 'in_progress_date', 'pre_-_energization_complete_date', 'pre_-_energization_verified_date',
@@ -936,14 +972,14 @@ function fetchCxAlloy_(projectId) {
   });
   out['Checklists'] = checklists;
 
-  const tests = cxPostAll_('/test', projectId, ['attempts']);
+  const tests = cxPostAll_(instance, '/test', projectId, ['attempts']);
   tests.forEach(t => {
     const a = Array.isArray(t.attempts) ? t.attempts : [];
     t.status_change_date = a.length ? a[a.length - 1].status_change_date : '';
   });
   out['Tests'] = tests;
 
-  const issues = cxPostAll_('/issue', projectId, ['comments', 'time_to_close', 'extended_status', 'collaborators']);
+  const issues = cxPostAll_(instance, '/issue', projectId, ['comments', 'time_to_close', 'extended_status', 'collaborators']);
   issues.forEach(i => {
     const es = i.extended_status || {};
     ['open_date', 'open_person', 'in_progress_date', 'in_progress_person', 'pending_review_date', 'pending_review_person', 'closed_date', 'closed_person']
@@ -959,9 +995,9 @@ function fetchCxAlloy_(projectId) {
   });
   out['Issues'] = issues;
 
-  out['People'] = cxGetAll_('/person?project_id=' + pid).map(p => ({ 'Name': ((p.first_name || '') + ' ' + (p.last_name || '')).trim(), 'Company': p.company || '' }));
+  out['People'] = cxGetAll_(instance, '/person?project_id=' + pid).map(p => ({ 'Name': ((p.first_name || '') + ' ' + (p.last_name || '')).trim(), 'Company': p.company || '' }));
 
-  out['CxAlloy Settings'] = cxSettings_(pid);
+  out['CxAlloy Settings'] = cxSettings_(instance, pid);
   return out;
 }
 
@@ -985,8 +1021,8 @@ function attributesFrom_(equipment) {
 
 // Status and priority lists side by side. A list that can't be read is left
 // empty, as the site script did.
-function cxSettings_(pid) {
-  const get = path => { try { return cxList_(cxRequest_(path + '?project_id=' + pid, 'get')); } catch (e) { return []; } };
+function cxSettings_(instance, pid) {
+  const get = path => { try { return cxList_(cxRequest_(instance, path + '?project_id=' + pid, 'get')); } catch (e) { return []; } };
   const cls = get('/checkliststatus'), clt = get('/checklisttype'), iss = get('/issuestatus'), pri = get('/priority');
   const rows = [];
   for (let i = 0; i < Math.max(cls.length, clt.length, iss.length, pri.length); i++) {
@@ -1115,7 +1151,8 @@ function appendTypeMapping_(ss) {
 // tab's displayed values ([] if the tab is missing).
 // ---------------------------------------------------------------------------
 
-function computeEquipmentPayload_(read, matrixTab, projectID) {
+function computeEquipmentPayload_(read, matrixTab, projectID, cxHost) {
+  const host = 'https://' + (cxHost || 'google.cxalloy.com');
   const assetData = read(matrixTab);
   if (!assetData.length) return { error: "The '" + matrixTab + "' tab is missing." };
   const equipmentData = read('Equipment');
@@ -1150,9 +1187,9 @@ function computeEquipmentPayload_(read, matrixTab, projectID) {
       const sId = sysIdIdx > -1 ? data[i][sysIdIdx] : data[i][idIdx];
       const rowProjectID = (rowProjIdIdx > -1 && data[i][rowProjIdIdx]) ? data[i][rowProjIdIdx] : projectID;
       if (rowProjectID && rowProjectID !== 'ENTER_YOUR_projectID_HERE' && sId) {
-        if (linkType === 'checklist') link = `https://google.cxalloy.com/project/${rowProjectID}/checklists/${sId}`;
-        else if (linkType === 'test') link = `https://google.cxalloy.com/project/${rowProjectID}/test/${sId}`;
-        else if (linkType === 'issue') link = `https://google.cxalloy.com/project/${rowProjectID}/constructionissue/${sId}#sort%5B%5D=identified-d`;
+        if (linkType === 'checklist') link = `${host}/project/${rowProjectID}/checklists/${sId}`;
+        else if (linkType === 'test') link = `${host}/project/${rowProjectID}/test/${sId}`;
+        else if (linkType === 'issue') link = `${host}/project/${rowProjectID}/constructionissue/${sId}#sort%5B%5D=identified-d`;
       }
       map[id.toString().trim()] = { status: status, link: link };
     }
@@ -1171,7 +1208,7 @@ function computeEquipmentPayload_(read, matrixTab, projectID) {
     if (nameIdx > -1 && eqSysIdx > -1) {
       for (let i = 1; i < equipmentData.length; i++) {
         const name = equipmentData[i][nameIdx], eId = equipmentData[i][eqSysIdx];
-        if (name && projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eId) eqMap[name.toString().trim()] = `https://google.cxalloy.com/project/${projectID}/equipment/${eId}`;
+        if (name && projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eId) eqMap[name.toString().trim()] = `${host}/project/${projectID}/equipment/${eId}`;
       }
     }
   }
@@ -1279,7 +1316,7 @@ function computeEquipmentPayload_(read, matrixTab, projectID) {
     if (assetName && eqMap[assetName]) obj['Asset_Link'] = eqMap[assetName];
     else {
       const eIdx = assetHeaders.findIndex(h => h.toLowerCase() === 'equipment_id' || h.toLowerCase() === 'equipment id');
-      if (projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eIdx > -1 && row[eIdx]) obj['Asset_Link'] = `https://google.cxalloy.com/project/${projectID}/equipment/${row[eIdx]}`;
+      if (projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eIdx > -1 && row[eIdx]) obj['Asset_Link'] = `${host}/project/${projectID}/equipment/${row[eIdx]}`;
     }
     ['L2', 'L3', 'L4'].forEach(level => {
       const currentMap = level === 'L4' ? testMap : clMap;
@@ -1454,4 +1491,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, fetchCxAlloy_, toGrid_, keepSiteAreas_, appendTypeMapping_, writeJsonTab_, dashboardSummary_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, fetchCxAlloy_, toGrid_, keepSiteAreas_, appendTypeMapping_, writeJsonTab_, dashboardSummary_ };
