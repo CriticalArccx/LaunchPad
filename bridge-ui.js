@@ -520,7 +520,7 @@ function brOpenLine(id) {
         ${x.notes ? `<div class="lp-drawer-sec"><span class="lbl">Notes</span><p>${brEsc(x.notes)}</p></div>` : ''}
         <div class="lp-drawer-sec"><span class="lbl">History on the Schedule</span><div id="br-hist" class="br-hist"><span class="lp-muted">Loading…</span></div></div>
         <div class="lp-drawer-actions">
-          ${x.launchpadId ? `<button type="button" class="btn btn-primary" onclick="brOpenInSchedule('${brEsc(x.launchpadId)}')">Open in Schedule</button>` : ''}
+          ${x.launchpadId && (typeof lpModuleOn !== 'function' || lpModuleOn('schedule')) ? `<button type="button" class="btn btn-primary" onclick="brOpenInSchedule('${brEsc(x.launchpadId)}')">Open in Schedule</button>` : ''}
           ${typeof brCanEdit === 'function' && brCanEdit() && x.status !== 'closed' ? `<button type="button" class="btn btn-secondary" data-bre="edit" data-id="${brEsc(x.id)}">Edit</button>${editing ? `<button type="button" class="btn btn-outline br-danger" data-bre="delete" data-id="${brEsc(x.id)}">Delete</button>` : ''}` : ''}
         </div>
       </div>`;

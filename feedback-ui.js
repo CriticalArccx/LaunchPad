@@ -15,6 +15,10 @@ const FB_STATUS = { 'New': 'notStarted', 'Under review': 'inProgress', 'Planned'
 const FB_STATE_LABELS = { notStarted: 'New', inProgress: 'Under review', partial: 'Planned', success: 'Released', closed: 'Closed' };
 const FB_STATE_ORDER = ['notStarted', 'inProgress', 'partial', 'success', 'closed'];
 const FB_CATEGORIES = ['Schedule', 'Equipment Tracker', 'The Bridge', 'Tamper Seals', 'Seal Form', 'Asset Attributes', 'Dashboard', 'Power Flow', 'General / other'];
+// Categories for modules switched on for this project (a post already in
+// another category keeps it).
+const FB_CAT_MODULE = { 'Schedule': 'schedule', 'Equipment Tracker': 'equipment', 'The Bridge': 'bridge', 'Tamper Seals': 'tamperseals', 'Seal Form': 'sealform', 'Asset Attributes': 'attributes', 'Dashboard': 'dashboard', 'Power Flow': 'powerflow' };
+function fbCategories() { return FB_CATEGORIES.filter(c => !FB_CAT_MODULE[c] || typeof lpModuleOn !== 'function' || lpModuleOn(FB_CAT_MODULE[c])); }
 const FB_PHASES = ['L2 installation verification', 'L3 start-up verification', 'L4 functional testing', 'Complete'];
 const fbUI = {
     key: null, loading: false, error: '', rows: [], posts: [], statusRows: [], votes: [], statusOk: true, votesOk: true, fieldsOk: true,
@@ -112,7 +116,7 @@ function fbRender() {
     const by = {}; all.forEach(p => { by[p.status] = (by[p.status] || 0) + 1; });
     const n = k => by[k] || 0;
     const nFilters = [fbUI.sf, fbUI.cat, fbUI.phase, fbUI.mine].filter(Boolean).length;
-    const cats = [...new Set(FB_CATEGORIES.concat(all.map(p => p.category)).filter(Boolean))];
+    const cats = [...new Set(fbCategories().concat(all.map(p => p.category)).filter(Boolean))];
     const views = [['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>']];
     const setup = !fbUI.statusOk || !fbUI.votesOk || !fbUI.fieldsOk
         ? `<div class="banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.2v4M8 4.8v.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>${fbIsAdmin() ? 'Status, votes and the new fields need sync/feedback_redesign.sql to be run in Supabase.' : 'Status and votes will appear once an admin finishes setting up Feedback.'}</span></div>` : '';
@@ -235,7 +239,7 @@ function fbOpenForm(editId) {
           <label class="lp-field"><span class="lbl">Cx phase</span><select name="phase" class="input"><option value="">Pick a phase</option>${FB_PHASES.map(x => opt(x, p && p.phase)).join('')}</select><span class="lp-help">Where in commissioning you saw it.</span></label>
           <label class="lp-field"><span class="lbl">System / asset</span><select name="asset" class="input" id="fb-asset"><option value="">Pick a system or asset</option>${opt('General / other', p && p.asset)}${assets.map(x => opt(x, p && p.asset)).join('')}<option value="__other"${assetKnown ? '' : ' selected'}>Another asset (type it)</option></select></label>
           <label class="lp-field" id="fb-asset-other-wrap"${assetKnown ? ' hidden' : ''}><span class="lbl">Asset name</span><input name="assetOther" class="input" type="text" maxlength="120" value="${assetKnown ? '' : fbEsc(p.asset)}"></label>
-          <label class="lp-field"><span class="lbl">Category</span><select name="category" class="input"><option value="">Pick the part of LaunchPad</option>${[...new Set(FB_CATEGORIES.concat(p && p.category ? [p.category] : []))].map(x => opt(x, p && p.category)).join('')}</select></label>
+          <label class="lp-field"><span class="lbl">Category</span><select name="category" class="input"><option value="">Pick the part of LaunchPad</option>${[...new Set(fbCategories().concat(p && p.category ? [p.category] : []))].map(x => opt(x, p && p.category)).join('')}</select></label>
           <label class="lp-field"><span class="lbl">Issue seen</span><textarea name="issue" class="input" rows="4" placeholder="What did you see, and where?">${fbEsc(p ? p.issue || p.title : '')}</textarea></label>
           <label class="lp-field"><span class="lbl">Impact</span><textarea name="impact" class="input" rows="3" placeholder="Who or what does it hold up?">${fbEsc(p ? p.impact : '')}</textarea></label>
           <label class="lp-field"><span class="lbl">Recommendation</span><textarea name="recommendation" class="input" rows="3" placeholder="What would fix it?">${fbEsc(p ? p.recommendation : '')}</textarea></label>

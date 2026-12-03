@@ -127,7 +127,7 @@ function schedOpenLine(row) {
         <div class="lp-drawer-sec lp-drawer-history"><span class="lbl">Activity</span><span class="lp-muted">Loading…</span></div>
         <div class="lp-drawer-actions">
           ${!done && passOpt ? `<button type="button" class="btn btn-primary" onclick="schedMarkComplete()">Mark complete</button>` : ''}
-          <button type="button" class="btn btn-secondary" onclick="schedOpenInBridge()">Open in The Bridge</button>
+          ${typeof lpModuleOn !== 'function' || lpModuleOn('bridge') ? '<button type="button" class="btn btn-secondary" onclick="schedOpenInBridge()">Open in The Bridge</button>' : ''}
         </div>
       </div>`;
 

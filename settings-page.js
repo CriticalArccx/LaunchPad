@@ -20,6 +20,14 @@ const ST_PHASES = [['L2', 'L2 installation verification'], ['L3', 'L3 start-up v
 // 2026-12-01); they are still saved as item "issue" with sev, so older
 // rules keep working. "All issues" only shows for an older rule that has it.
 const ST_KINDS = ['Checklist', 'Test', 'Gating Issues', 'Non-Gating Issues', 'Tamper seal'];
+// The rule builder's item choices: no "Tamper seal" when Tamper Seals is off
+// for this project, unless a saved rule already uses it (so it still reads).
+function stKindsShown(lf) {
+    const cur = stKindName(lf);
+    let k = ST_KINDS.filter(x => x !== 'Tamper seal' || typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals') || cur === x);
+    if (lf.item === 'issue' && cur === 'All issues') k = k.concat(['All issues']);
+    return k;
+}
 const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues': 'issue', 'Non-Gating Issues': 'issue', 'All issues': 'issue', 'Tamper seal': 'seal' };
 const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
 const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal' };
@@ -598,7 +606,7 @@ function stSchedHtml(admin) {
                 const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
                 const fk = k => `data-fk="${k}-${lf.id}"`;
                 return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
-                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(lf.item === 'issue' && stKindName(lf) === 'All issues' ? ST_KINDS.concat(['All issues']) : ST_KINDS, stKindName(lf))}</select>
+                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${stOpt(typeOpts, lf.ctype || 'Any type')}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>

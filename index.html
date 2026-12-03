@@ -3077,6 +3077,17 @@ let appConfig = {
     bridgeFeatures: { milestones: false }
 };
 
+// Is a module switched on for this project (Settings > Modules, the same
+// switches that show it in the side menu)? Other screens use this so a module
+// that's off isn't shown, linked to or counted anywhere else. Keys are view
+// names ('tamperseals', 'powerflow', ...); an unknown key reads as on.
+const LP_MODULE_KEY = { schedule: 'schedule', equipment: 'equipment', attributes: 'attributes', dashboard: 'dashboard', bridge: 'bridge', tamperseals: 'tamperSeals', seals: 'tamperSeals', sealform: 'sealForm', feedback: 'feedback', powerflow: 'powerFlow' };
+function lpModuleOn(view) {
+    const k = LP_MODULE_KEY[view];
+    if (!k) return true;
+    return !!(appConfig && appConfig.sidebar && appConfig.sidebar[k]);
+}
+
 function applySidebarConfig() {
     const navSchedule = document.querySelector('.nav-item[onclick*="schedule"]');
     const navEquipment = document.querySelector('.nav-item[onclick*="equipment"]');
@@ -3106,6 +3117,8 @@ function applySidebarConfig() {
         else if (appConfig.sidebar.bridge && navBridge) switchMainView('bridge', navBridge);
         else if (appConfig.sidebar.tamperSeals && navTamperSeals) switchMainView('tamperseals', navTamperSeals);
     }
+    // Screens that mention other modules redraw with the project's switches.
+    try { window.dispatchEvent(new Event('lp:modules')); } catch (e) { /* old browsers: next render picks it up */ }
 }
 
 const activeSyncs = new Set(); // Track which rows are currently uploading

@@ -127,7 +127,8 @@ async function schedReadinessLoad() {
             const [rulesRes, dashRes, sealRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
                 _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
-                LP_CONFIG.tablePrefix ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
+                // Tamper Seals off for this project: no seal checks anywhere.
+                LP_CONFIG.tablePrefix && (typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals')) ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
             ]);
             // A failed read must not look like "no open items" (every line Ready).
             if (dashRes.error) throw dashRes.error;
@@ -563,8 +564,9 @@ function schedOpenAssetPanel(tag) {
     const byCat = rec ? schedOpenByCat(rec, tag) : null;
     // Checklist numbers come from the Equipment Tracker rows ("CHK-1234 (Open)");
     // the CxAlloy summary rows carry only the level and type.
-    const trk = schedTrackerChecklists(tag);
-    if (!trk && typeof eqLoad === 'function' && typeof eqUI !== 'undefined' && !eqUI.loading && eqUI.key !== (window.LP_CONFIG && LP_CONFIG.projectKey)) {
+    const modOn = k => typeof lpModuleOn !== 'function' || lpModuleOn(k);
+    const trk = modOn('equipment') ? schedTrackerChecklists(tag) : null;
+    if (!trk && modOn('equipment') && typeof eqLoad === 'function' && typeof eqUI !== 'undefined' && !eqUI.loading && eqUI.key !== (window.LP_CONFIG && LP_CONFIG.projectKey)) {
         eqLoad().then(() => { if (schedTrackerChecklists(tag) && !el.hidden && el.dataset.assetTag === tag) schedOpenAssetPanel(tag); });
     }
     const openCount = byCat ? Object.values(byCat).reduce((n, a) => n + a.length, 0) - (byCat.tstFail || []).length : 0;
@@ -587,8 +589,8 @@ function schedOpenAssetPanel(tag) {
         ${rec ? sec('Issues', rec.issues, i => row3(i.name || '', [i.priority, i.discipline].filter(Boolean).join(' · '), i.status || '')) : ''}
         ${trk ? sec('Checklists', trk, c => row3(c.id, c.label, c.status)) : rec ? sec('Checklists', rec.checklists, c => row3(c.name || c.level || 'Checklist', [c.level, c.type_name || c.type].filter(Boolean).join(' · '), c.status || '')) : ''}
         ${rec ? sec('Functional tests', rec.tests, t => row3(t.attempt_count ? `Attempt ${t.attempt_count}` : 'Test', t.name || '', t.status || '')) : ''}
-        ${sec('Tamper seals', seals, s => row3(s.seal_number ? '#' + s.seal_number : 'Seal', s.location || '', s.status || ''))}
-        ${sec('Scheduled activities', lines, r => row3(schedFmtDate(new Date(r.day_label + 'T00:00:00')), r.activity || '', SCHED_STATE_LABELS[schedStateFrom(r.result, r.status)]))}
+        ${modOn('tamperseals') ? sec('Tamper seals', seals, s => row3(s.seal_number ? '#' + s.seal_number : 'Seal', s.location || '', s.status || '')) : ''}
+        ${!modOn('schedule') ? '' : sec('Scheduled activities', lines, r => row3(schedFmtDate(new Date(r.day_label + 'T00:00:00')), r.activity || '', SCHED_STATE_LABELS[schedStateFrom(r.result, r.status)]))}
         ${schedReady.syncedAt ? `<span class="lp-muted" style="font-size: 12px;">CxAlloy data as of ${schedEsc(new Date(schedReady.syncedAt).toLocaleString())}</span>` : ''}
       </div>`;
     el.dataset.assetTag = tag;

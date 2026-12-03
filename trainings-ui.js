@@ -301,7 +301,10 @@ function trRenderLib() {
     const cur = trCurrent();
     const archCount = cur.filter(r => r.status === 'archived').length;
     const q = trUI.q.trim().toLowerCase();
-    const vis = cur.filter(r => (canEdit || trSees(r.audience)) && (trUI.showArch || r.status === 'active') &&
+    // Guides for a module switched off on this project are hidden, except
+    // for owners editing the library (it's shared by every project).
+    const modOn = k => canEdit || typeof lpModuleOn !== 'function' || lpModuleOn(k);
+    const vis = cur.filter(r => modOn(r.screen_key) && (canEdit || trSees(r.audience)) && (trUI.showArch || r.status === 'active') &&
         (!trUI.screen || r.screen_key === trUI.screen) && (!trUI.aud || r.audience === trUI.aud) &&
         (!q || (r.title + ' ' + (TR_SCREEN_LABEL[r.screen_key] || '')).toLowerCase().includes(q)));
     const order = Object.fromEntries(TR_SCREENS.map((s, i) => [s[0], i]));
@@ -336,7 +339,7 @@ function trRenderLib() {
       ${trUI.saved ? `<span class="tr-saved" role="status">${trEsc(trUI.saved)}</span>` : ''}
       <div class="filter-dock"><div class="lp-tb-row">
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="tr-q" class="lp-sr">Search trainings</label><input id="tr-q" class="input" type="search" placeholder="Search trainings" value="${trEsc(trUI.q)}"></div>
-        <label class="lp-sr" for="tr-screen">Screen</label><select id="tr-screen" class="input" style="width: auto; min-width: 180px;"><option value="">All screens</option>${TR_SCREENS.map(s => `<option value="${s[0]}"${trUI.screen === s[0] ? ' selected' : ''}>${trEsc(s[1])}</option>`).join('')}</select>
+        <label class="lp-sr" for="tr-screen">Screen</label><select id="tr-screen" class="input" style="width: auto; min-width: 180px;"><option value="">All screens</option>${TR_SCREENS.filter(s => modOn(s[0])).map(s => `<option value="${s[0]}"${trUI.screen === s[0] ? ' selected' : ''}>${trEsc(s[1])}</option>`).join('')}</select>
         <label class="lp-sr" for="tr-aud">Audience</label><select id="tr-aud" class="input" style="width: auto; min-width: 180px;"><option value="">All audiences</option>${TR_AUD.map(a => `<option value="${a[0]}"${trUI.aud === a[0] ? ' selected' : ''}>${trEsc(a[1])}</option>`).join('')}</select>
         ${canEdit ? `<button type="button" class="btn btn-outline toggle${trUI.showArch ? ' on' : ''}" aria-pressed="${trUI.showArch}" data-tr="showarch">Show archived (${archCount})</button>` : ''}
         <span class="lp-muted lp-count">${vis.length} training${vis.length === 1 ? '' : 's'}</span>
@@ -462,3 +465,5 @@ async function trInsert(rows, msg) {
 // The old per-module help buttons give way to the one help button.
 window.addEventListener('load', () => { trEnsureHelpButton(); });
 if (document.readyState !== 'loading') trEnsureHelpButton();
+
+window.addEventListener('lp:modules', () => { if (document.getElementById('tr-ds') && typeof trRenderLib === 'function') trRenderLib(); });

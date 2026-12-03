@@ -409,7 +409,9 @@ function dbOverview(m) {
     const high = open.filter(dbGating).length;
     const ver = chk.filter(dbIsVerified).length, cdone = chk.filter(dbIsComplete).length;
     const passed = tst.filter(dbPass).length, failed = tst.filter(dbFail).length;
-    const sched = dbScheduleWeek(); const br = dbBridgeNow(); const seals = dbSealsNow();
+    // Only modules switched on for this project (lpModuleOn, index.html).
+    const on = k => typeof lpModuleOn !== 'function' || lpModuleOn(k);
+    const sched = on('schedule') ? dbScheduleWeek() : null; const br = on('bridge') ? dbBridgeNow() : null; const seals = on('tamperseals') ? dbSealsNow() : null;
     const BRL = typeof BR_STATE_LABELS !== 'undefined' ? BR_STATE_LABELS : { notStarted: 'Planned', partial: 'Ready', inProgress: 'In progress', success: 'Done', failure: 'Blocked', closed: 'Superseded' };
     const SL = typeof SCHED_STATE_LABELS !== 'undefined' ? SCHED_STATE_LABELS : { notStarted: 'Scheduled', inProgress: 'In progress', success: 'Complete', partial: 'Partial', failure: 'Failed', closed: 'Cancelled' };
     const daysTo = t => { const n = Math.round((t - dbToday().getTime()) / DB_DAY); return n === 0 ? 'Today' : n > 0 ? dbPlural(n, 'day') + ' to go' : dbPlural(-n, 'day') + ' ago'; };
@@ -488,9 +490,9 @@ function dbOverview(m) {
 
     return dbH2('Project at a glance', 'The most important numbers from every module, as of today, ' + dbFmt(dbToday()) + ', ' + dbToday().getFullYear() + '.') + dbStats(kpis) +
         `<div class="db-grid db-grid-ov">
-          ${dbOvCard('Schedule · this week', schedHtml, 'today', 'data-dbnav="schedule"', 'Open Schedule')}
-          ${dbOvCard(brTitle, brHtml, 'blocked', 'data-dbnav="bridge"', 'Open The Bridge')}
-          ${dbOvCard('Tamper seals', tsHtml, 'broken', 'data-dbnav="tamperseals"', 'Open Tamper Seals')}
+          ${on('schedule') ? dbOvCard('Schedule · this week', schedHtml, 'today', 'data-dbnav="schedule"', 'Open Schedule') : ''}
+          ${on('bridge') ? dbOvCard(brTitle, brHtml, 'blocked', 'data-dbnav="bridge"', 'Open The Bridge') : ''}
+          ${on('tamperseals') ? dbOvCard('Tamper seals', tsHtml, 'broken', 'data-dbnav="tamperseals"', 'Open Tamper Seals') : ''}
           ${dbOvCard('Issues', issHtml, 'issues', 'data-dbtab="issues"', 'Open Issue tracking')}
           ${dbOvCard('Checklists', chkHtml, '', 'data-dbtab="checklists"', 'Open Checklists')}
           ${dbOvCard('Functional tests and equipment', teHtml, '', 'data-dbtab="tests"', 'Open Functional tests')}
@@ -899,7 +901,7 @@ function dbExport() {
         const f = dbOverviewRows(M.filtered), a = dbOverviewRows(M.all);
         lpOpenExportPanel(Object.assign(base, {
             filtered: () => f, all: () => a, value: v,
-            groups: { label: 'Sections', list: DB_OV_SECTIONS.map(x => [x, x]), of: r => r.section }, groupHeadings: true,
+            groups: { label: 'Sections', list: DB_OV_SECTIONS.filter(x => typeof lpModuleOn !== 'function' || ({ 'Schedule this week': 'schedule', 'The Bridge': 'bridge', 'Tamper seals': 'tamperseals' }[x] ? lpModuleOn({ 'Schedule this week': 'schedule', 'The Bridge': 'bridge', 'Tamper seals': 'tamperseals' }[x]) : true)).map(x => [x, x]), of: r => r.section }, groupHeadings: true,
             cols: [['section', 'Section'], ['measure', 'Measure'], ['value', 'Value'], ['note', 'Note']]
         }));
     }
@@ -918,22 +920,26 @@ function dbOverviewRows(m) {
     add('Project at a glance', 'Checklists verified', dbPct(ver, m.chk.length) + '%', ver + ' of ' + m.chk.length);
     add('Project at a glance', 'Tests passed', p, fl + ' failed of ' + m.tst.length);
     add('Project at a glance', 'Equipment released', released, 'of ' + m.eq.length);
-    const sw = dbScheduleWeek();
-    if (sw) {
+    const on = k => typeof lpModuleOn !== 'function' || lpModuleOn(k);
+    const sw = on('schedule') ? dbScheduleWeek() : null;
+    if (!on('schedule')) { /* module off: no section */ }
+    else if (sw) {
         const SL = typeof SCHED_STATE_LABELS !== 'undefined' ? SCHED_STATE_LABELS : {};
         add('Schedule this week', 'Lines', sw.week.length, dbIso(sw.from) + ' to ' + dbIso(sw.to));
         Object.keys(SL).forEach(k => { const n = sw.week.filter(r => r._st === k).length; if (n) add('Schedule this week', SL[k], n); });
         add('Schedule this week', "Today's lines", sw.today.length);
     } else add('Schedule this week', 'Lines', '', 'Open the Schedule first to include it');
-    const br = dbBridgeNow();
-    if (br) {
+    const br = on('bridge') ? dbBridgeNow() : null;
+    if (!on('bridge')) { /* module off: no section */ }
+    else if (br) {
         const BL = typeof BR_STATE_LABELS !== 'undefined' ? BR_STATE_LABELS : {};
         add('The Bridge', 'Activities in plan', br.live.length);
         Object.keys(BL).forEach(k => { const n = br.live.filter(x => x.status === k).length; if (n) add('The Bridge', BL[k], n); });
         if (br.ms) { const d = br.req.filter(x => x.status === 'success').length; add('The Bridge', br.ms.name + ' readiness', dbPct(d, br.req.length) + '%', d + ' of ' + br.req.length + ' lines done'); }
     } else add('The Bridge', 'Activities in plan', '', 'Open The Bridge first to include it');
-    const seals = dbSealsNow();
-    if (seals) {
+    const seals = on('tamperseals') ? dbSealsNow() : null;
+    if (!on('tamperseals')) { /* module off: no section */ }
+    else if (seals) {
         const TL = typeof TS_STATE_LABELS !== 'undefined' ? TS_STATE_LABELS : {};
         add('Tamper seals', 'Seals', seals.length);
         Object.keys(TL).forEach(k => { const n = seals.filter(r => tsState(r.status) === k).length; if (n) add('Tamper seals', TL[k], n); });
@@ -1008,3 +1014,6 @@ if (typeof updatePageBand === 'function') {
         }
     };
 }
+
+// Module switches changed (project load or Settings): redraw if it's showing.
+window.addEventListener('lp:modules', () => { if (document.getElementById('db-ds') && typeof dbRender === 'function') { try { dbRender(); } catch (e) { console.warn('Dashboard redraw failed', e); } } });

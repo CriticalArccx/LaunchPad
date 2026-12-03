@@ -88,6 +88,7 @@ function eqIssOpenHead(dflt) { return eqHdr('issStatus') || dflt; }
 function eqAreaHead() { return eqHdr('areaPrefix') || 'Location'; }
 function eqShowGate(l) { return eqUI.cfg[`show${l}Gate`] !== false; }
 function eqShowSupp(l) { return eqUI.cfg[`show${l}Supp`] !== false; }
+function eqSchedOn() { return typeof lpModuleOn !== 'function' || lpModuleOn('schedule'); }
 function eqShowLevel(l) { return eqShowGate(l) || eqShowSupp(l); }
 function eqLevels() { return ['L2', 'L3', 'L4'].filter(eqShowLevel); }
 
@@ -300,7 +301,7 @@ const EQ_FILTERS = [
 const eqSel = k => Array.isArray(eqUI.f[k]) ? eqUI.f[k] : [];
 // The filters the settings show, labelled with the project's names.
 function eqFiltersShown() {
-    return EQ_FILTERS.filter(f => !/^l[234]$/.test(f[0]) || eqShowLevel(f[0].toUpperCase()))
+    return EQ_FILTERS.filter(f => (!/^l[234]$/.test(f[0]) || eqShowLevel(f[0].toUpperCase())) && (f[0] !== 'next' || eqSchedOn()))
         .map(f => f[0] === 'area' ? [f[0], eqAreaHead(), f[2]] : /^l[234]$/.test(f[0]) ? [f[0], eqLvName(f[0].toUpperCase()), f[2]] : f);
 }
 function eqFilterCount() { return EQ_FILTERS.filter(f => eqSel(f[0]).length).length + (eqUI.incOnly ? 1 : 0); }
@@ -411,8 +412,8 @@ function eqFilterFields(all) {
 function eqViewHtml(list) {
     if (eqUI.view === 'list') {
         const lvs = eqLevels();
-        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>${eqEsc(eqAreaHead())}</th><th>Status</th>${lvs.map(l => `<th>${eqEsc(eqLvName(l))}</th>`).join('')}<th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
-          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td>${lvs.map(l => `<td>${eqLvBadge(r[l.toLowerCase()], l === 'L4' ? 'test' : 'checklist')}</td>`).join('')}<td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
+        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>${eqEsc(eqAreaHead())}</th><th>Status</th>${lvs.map(l => `<th>${eqEsc(eqLvName(l))}</th>`).join('')}<th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th>${eqSchedOn() ? '<th>Next activity</th>' : ''}</tr></thead><tbody>
+          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td>${lvs.map(l => `<td>${eqLvBadge(r[l.toLowerCase()], l === 'L4' ? 'test' : 'checklist')}</td>`).join('')}<td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td>${eqSchedOn() ? `<td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td>` : ''}</tr>`).join('')}
         </tbody></table></div>`;
     }
     if (eqUI.view === 'card') {
@@ -552,7 +553,7 @@ function eqExport() {
         filtered: () => list, all: () => all,
         value: (r, k) => k === 'state' ? EQ_STATE_LABELS[r.state] : r[k],
         groups: { label: 'Statuses', list: EQ_STATE_ORDER.map(k => [EQ_STATE_LABELS[k], EQ_STATE_LABELS[k]]), of: r => EQ_STATE_LABELS[r.state] },
-        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', eqAreaHead()], ['phase', 'Building phase'], ['state', 'Status']].concat(eqLevels().map(l => [l.toLowerCase(), `${eqLvName(l)} ${eqStatusHead(l, 'overall status')}`])).concat([['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']])
+        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', eqAreaHead()], ['phase', 'Building phase'], ['state', 'Status']].concat(eqLevels().map(l => [l.toLowerCase(), `${eqLvName(l)} ${eqStatusHead(l, 'overall status')}`])).concat([['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues']]).concat(eqSchedOn() ? [['next', 'Next activity']] : [])
     });
 }
 
@@ -602,3 +603,5 @@ if (typeof updatePageBand === 'function') {
         if (viewType === 'equipment') { eqEnsureMount(); eqRenderSoon(); eqLoad(); }
     };
 }
+
+window.addEventListener('lp:modules', () => { if (document.getElementById('eq-ds') && eqUI.rows.length && typeof eqRender === 'function') eqRender(); });
