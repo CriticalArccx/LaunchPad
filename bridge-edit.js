@@ -318,7 +318,7 @@ const brBulk = { mode: 'combo', rows: [], create: {} };
 function brOpenBulk(mode) {
     if (!brUI.edit) brSetEdit(true);
     if (!brUI.edit) return;
-    brBulk.mode = mode; brBulk.rows = []; brBulk.create = {};
+    brBulk.mode = mode; brBulk.rows = []; brBulk.create = {}; brBulk.sheet = null; brBulk.first = '';
     brRenderBulk();
 }
 function brRenderBulk() {
@@ -336,15 +336,17 @@ function brRenderBulk() {
           <div class="lp-form-f"><label class="lp-form-lab" for="brb-dur">Duration (days)</label><input class="input" id="brb-dur" type="number" min="0.25" step="0.25" value="1"></div></div>
         <label class="lp-chk"><input type="checkbox" id="brb-link" checked> Link each asset's activities in order (each starts after the one before)</label>
         <div class="lp-form-f"><label class="lp-form-lab" for="brb-notes">Notes</label><input class="input" id="brb-notes"></div>`
-        : `<p class="lp-muted" style="margin: 0;">Paste rows from a sheet: ID, Activity, Asset(s), Predecessor IDs, Duration (days), Start date, Assigned to, Notes. Tabs or commas. An Asset cell can list several assets (comma or |); each becomes its own activity. Start dates are kept as given.</p>
-        <div class="lp-form-f"><label class="lp-form-lab" for="brb-paste">Rows</label><textarea class="input" id="brb-paste" rows="8" placeholder="1&#9;Level 2&#9;UPS-A1, UPS-A2&#9;&#9;2&#9;12/7/2026&#9;Volt Co&#9;"></textarea></div>`;
+        : `<p class="lp-muted" style="margin: 0;">Paste rows from Smartsheet (or any sheet), columns in this order: ID, Activity, Asset(s), Predecessors, Duration, Start date, Assigned to, Notes. Copy one continuous block of rows with filters cleared and every row expanded, so row numbers match the sheet. An Asset cell can list several assets (comma or |); each becomes its own activity, and all of them keep the row's ID for the export back to Smartsheet. Start dates are kept as given.</p>
+        <div class="lp-form-row"><div class="lp-form-f"><label class="lp-form-lab" for="brb-first">Row number of the first pasted row</label><input class="input" id="brb-first" type="number" min="1" step="1" placeholder="1" value="${brEsc(brBulk.first || '')}"><span class="lp-muted" style="font-size: 12px;">Smartsheet's row number on the left. Predecessors refer to these.</span></div></div>
+        <div class="lp-form-f"><label class="lp-form-lab" for="brb-paste">Rows</label><textarea class="input" id="brb-paste" rows="8" placeholder="MSA-0101&#9;Level 2&#9;UPS-A1, UPS-A2&#9;&#9;2d&#9;12/7/26&#9;Volt Co&#9;&#10;MSA-0102&#9;Level 3&#9;UPS-A1&#9;1FS +1d&#9;1d&#9;12/10/26&#9;Volt Co&#9;"></textarea></div>`;
     const known = (k, v) => brListNames(k === 'asset' ? 'assets' : 'activities').some(n => n.toLowerCase() === String(v).toLowerCase());
     const unknown = [...new Set(brBulk.rows.flatMap(r => [['asset', r.asset], ['activity', r.activity]].filter(([k, v]) => !known(k, v)).map(([k, v]) => k + ':' + v)))];
     const preview = brBulk.rows.length ? `
         <h3 class="lp-form-lab" style="margin: 8px 0 0;">Preview · ${brBulk.rows.length} activit${brBulk.rows.length === 1 ? 'y' : 'ies'}</h3>
         ${unknown.length ? `<div class="banner" role="note" style="background: #fdf1dc; color: #6b4a07;"><span>Not in the project's lists yet. Tick to add them, or those rows are skipped:</span></div><div class="br-checklist">${unknown.map(u => { const [k, v] = [u.slice(0, u.indexOf(':')), u.slice(u.indexOf(':') + 1)]; return `<label class="lp-chk"><input type="checkbox" data-brbnew="${brEsc(u)}"${brBulk.create[u] ? ' checked' : ''}> Add ${k} “${brEsc(v)}”</label>`; }).join('')}</div>` : ''}
-        <div class="view-box" style="max-height: 280px;"><table class="eq-table"><thead><tr>${brBulk.mode === 'sheet' ? '<th>ID</th>' : ''}<th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>Notes</th><th>After</th><th></th></tr></thead><tbody>
-          ${brBulk.rows.map((r, i) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return `<tr><td${brBulk.mode === 'sheet' ? '' : ' hidden'}>${brEsc(r.srcIndex || '')}</td><td${known('asset', r.asset) ? '' : ' class="br-unknown"'}>${brEsc(r.asset)}</td><td${known('activity', r.activity) ? '' : ' class="br-unknown"'}>${brEsc(r.activity)}</td><td><input class="input br-bf" type="date" aria-label="Start for row ${i + 1}" data-brbf="start" data-i="${i}" value="${brEsc(brIso(new Date(r.start).getTime()))}"></td><td><input class="input br-bf" type="number" min="0.25" step="0.25" aria-label="Days for row ${i + 1}" data-brbf="duration" data-i="${i}" value="${brEsc(r.duration)}"></td><td><input class="input br-bf" aria-label="Notes for row ${i + 1}" data-brbf="notes" data-i="${i}" value="${brEsc(r.notes || '')}" placeholder="Notes"></td><td>${pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean).join('<br>') || '—'}</td><td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td></tr>`; }).join('')}
+        ${brBulk.mode === 'sheet' && brEl() && brEl().SHEET_REF_OK === false ? '<div class="banner" role="note" style="background: #fdf1dc; color: #6b4a07;"><span>This project can\'t keep Smartsheet IDs yet (run sync/bridge_smartsheet.sql), so these activities won\'t be matched on the export back to Smartsheet.</span></div>' : ''}
+        <div class="view-box" style="max-height: 280px;"><table class="eq-table"><thead><tr>${brBulk.mode === 'sheet' ? '<th>ID (row)</th>' : ''}<th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>Notes</th><th>After</th><th></th></tr></thead><tbody>
+          ${brBulk.rows.map((r, i) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return `<tr><td${brBulk.mode === 'sheet' ? '' : ' hidden'}>${brEsc(r.sheetRef || r.srcIndex || '')}${r.sheetRef && r.srcIndex ? ` <span class="lp-muted">(${brEsc(r.srcIndex)})</span>` : ''}</td><td${known('asset', r.asset) ? '' : ' class="br-unknown"'}>${brEsc(r.asset)}</td><td${known('activity', r.activity) ? '' : ' class="br-unknown"'}>${brEsc(r.activity)}</td><td><input class="input br-bf" type="date" aria-label="Start for row ${i + 1}" data-brbf="start" data-i="${i}" value="${brEsc(brIso(new Date(r.start).getTime()))}"></td><td><input class="input br-bf" type="number" min="0.25" step="0.25" aria-label="Days for row ${i + 1}" data-brbf="duration" data-i="${i}" value="${brEsc(r.duration)}"></td><td><input class="input br-bf" aria-label="Notes for row ${i + 1}" data-brbf="notes" data-i="${i}" value="${brEsc(r.notes || '')}" placeholder="Notes"></td><td>${pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean).join('<br>') || '—'}</td><td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td></tr>`; }).join('')}
         </tbody></table></div>` : '';
     d.innerHTML = `<div class="al-card lp-drawer-card" id="br-bulk">
         <div class="lp-drawer-top"><h2 class="lp-form-h">${brBulk.mode === 'combo' ? 'Bulk add activities' : 'Import activities'}</h2><button type="button" class="icon-btn" aria-label="Close" onclick="schedCloseDrawer()">${SCHED_ICON_X}</button></div>
@@ -394,23 +396,24 @@ function brBulkPreview() {
             });
         });
     } else {
-        const raw = d.querySelector('#brb-paste').value.trim();
-        if (!raw) return fail('Paste the rows first.');
-        const parseDay = s => { s = String(s || '').trim(); const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); const t = us ? new Date(`${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}T07:00`) : s ? new Date(s.includes('T') ? s : s + 'T07:00') : null; return t && !isNaN(t) ? t : new Date(); };
-        const src = [];
-        raw.split('\n').filter(l => l.trim()).forEach((line, i) => {
-            if (i === 0 && /^id\b/i.test(line) && /activity/i.test(line)) return;
-            const p = line.includes('\t') ? line.split('\t').map(s => s.trim()) : line.split(/,(?![^"]*")/).map(s => s.trim());
-            const [idStr, activity, assetsRaw, predsRaw, durRaw, startRaw, assigned, notes] = p;
-            const srcIndex = parseInt(idStr, 10);
-            if (!Number.isFinite(srcIndex) || !activity || !assetsRaw) return;
-            const assets = assetsRaw.replace(/^"|"$/g, '').split(/[,|]/).map(s => s.trim()).filter(Boolean);
-            if (!assets.length) return;
-            src.push({ srcIndex, activity, assets, duration: Math.max(0.1, parseFloat(durRaw) || 1), start: parseDay(startRaw).toISOString(), contractor: assigned || '', notes: notes || '', preds: String(predsRaw || '').replace(/"/g, '').split(',').map(s => parseInt(s.trim(), 10)).filter(Number.isFinite) });
-        });
-        if (!src.length) return fail('No rows could be read. Each row needs at least an ID, an Activity and an Asset.');
+        // Smartsheet paste (ARC-610). Every pasted line is a sheet row, blank
+        // ones included, so row numbers line up with Smartsheet's: its
+        // Predecessors column refers to row numbers, not to the ID column.
+        // The ID (usually an auto-number such as MSA-0101) is kept on each
+        // activity the row becomes, for the export back to Smartsheet.
+        const parsed = brSsParsePaste(d.querySelector('#brb-paste').value, d.querySelector('#brb-first').value);
+        if (parsed.error) return fail(parsed.error);
+        brBulk.first = parsed.first;
+        brBulk.sheet = parsed;
         const pos = {};
-        src.forEach(s => { pos[s.srcIndex] = []; s.assets.forEach(asset => { rows.push({ srcIndex: s.srcIndex, asset, activity: s.activity, duration: s.duration, area: areaOf(asset), contractor: s.contractor, notes: s.notes, start: s.start, predSrcIndices: s.preds }); pos[s.srcIndex].push(rows.length - 1); }); });
+        parsed.rows.filter(s => s.assets.length && s.task).forEach(s => {
+            pos[s.row] = [];
+            s.assets.forEach(asset => {
+                rows.push({ srcIndex: s.row, sheetRef: s.id, asset, activity: s.task, duration: s.days, area: areaOf(asset), contractor: s.assigned, notes: s.notes, start: s.startDate.toISOString(), predSrcIndices: s.predRows });
+                pos[s.row].push(rows.length - 1);
+            });
+        });
+        if (!rows.length) return fail('No rows could be read. Each row needs at least an ID, an Activity and an Asset.');
         rows.forEach(r => { r.predLinkIndices = [...new Set(r.predSrcIndices.flatMap(si => pos[si] || []))]; });
     }
     brBulk.rows = rows;
@@ -435,6 +438,10 @@ async function brBulkCommit() {
     el.bulkPreviewRows = brBulk.rows.map(r => Object.assign({}, r, { forceCreateAsset: !!brBulk.create['asset:' + r.asset], forceCreateActivity: !!brBulk.create['activity:' + r.activity] }));
     try {
         await el.commitBulkAdd();
+        // The sheet's rows, in order, for the export back to Smartsheet.
+        if (brBulk.mode === 'sheet' && brBulk.sheet && !brBulk.sheet.saved && typeof brSsSaveImport === 'function') {
+            brBulk.sheet.saved = await brSsSaveImport(el, brBulk.sheet);
+        }
     } catch (e) {
         console.error('Bulk add failed', e);
         brToast('Adding failed. Check your connection and try again.', 5000);
