@@ -2124,13 +2124,13 @@ body.help-docked #loading-overlay {
                         <button type="button" class="seg-btn" data-view="calendar" aria-pressed="false" onclick="schedSetView('calendar')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Calendar</button>
                         <button type="button" class="seg-btn" data-view="gantt" aria-pressed="false" onclick="schedSetView('gantt')"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3.5h6M5 8h7M3.5 12.5h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Gantt</button>
                     </div>
-                    <div class="fb-find" role="search">
+                    <form class="fb-find" role="search" autocomplete="off" onsubmit="return false;">
                         <label for="app-search-input" class="lp-sr">Search the Schedule</label>
-                        <input type="search" id="app-search-input" class="input" placeholder="Search" autocomplete="off">
+                        <input type="search" id="app-search-input" name="lp-schedule-search" class="input" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other">
                         <span id="search-count" class="fr-fc" aria-live="polite">0/0</span>
                         <button type="button" class="fr-nav" onclick="navigateSearch(-1)" title="Previous match" aria-label="Previous match">&#9650;</button>
                         <button type="button" class="fr-nav" onclick="navigateSearch(1)" title="Next match" aria-label="Next match">&#9660;</button>
-                    </div>
+                    </form>
                     <button type="button" class="btn btn-outline fbtn" id="sched-filter-btn" aria-expanded="false" aria-controls="sched-filter-panel" onclick="schedToggleFilters()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5l-4.2-5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Filters<span class="fbadge" id="sched-filter-count" hidden></span></button>
                     <button type="button" class="fclear" id="sched-clear-all" onclick="schedResetFilters()" hidden>Clear all</button>
                     <div class="lp-la">
@@ -2283,6 +2283,9 @@ body.help-docked #loading-overlay {
             <h2 id="auth-title">Sign in</h2>
             <p id="auth-subtitle">Enter your email and PIN to access LaunchPad.</p>
           </div>
+          <!-- Its own form so saved logins only ever fill these fields, never
+               the Schedule search or other boxes (ARC-608). -->
+          <form id="auth-fields-form" style="display: contents;" onsubmit="return false;">
           <!-- Only shown when creating a PIN (ARC-209). -->
           <div class="si-field" id="user-name-field">
             <label for="user-name-input">Full name</label>
@@ -2296,6 +2299,7 @@ body.help-docked #loading-overlay {
             <label for="user-pin-input" id="auth-pin-label">PIN</label>
             <input type="password" id="user-pin-input" class="input si-pin" inputmode="numeric" placeholder="At least 6 digits" autocomplete="current-password">
           </div>
+          </form>
           <p id="auth-error" role="alert" class="si-alert" style="display: none;"></p>
           <button id="auth-btn" type="button" class="btn btn-primary si-submit" onclick="handleAuthAction()">Sign in</button>
           <div class="si-links">
