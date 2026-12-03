@@ -52,8 +52,8 @@ async function brLoad(force) {
         const raw = (el.DATA && el.DATA.items) || [];
         let cp = null;
         try { cp = el.computeCriticalPath(); } catch (e) { cp = null; }
-        brUI.crit = {};
-        raw.forEach(it => { const f = cp && cp.floatById ? cp.floatById[it.id] : null; brUI.crit[it.id] = f !== null && f !== undefined && f <= 0.01; });
+        brUI.crit = {}; brUI.float = {};
+        raw.forEach(it => { const f = cp && cp.floatById ? cp.floatById[it.id] : null; brUI.float[it.id] = f; brUI.crit[it.id] = f !== null && f !== undefined && f <= 0.01; });
         brUI.results = await brLoadResults(raw);
         if (typeof schedReadinessLoad === 'function' && !schedReady.loaded) { try { await schedReadinessLoad(); } catch (e) { /* readiness is optional */ } }
         brUI.items = raw.filter(it => it.start_ts).map(it => brItem(it, el));
@@ -502,7 +502,7 @@ function brOpenLine(id) {
     const predItems = x.preds.map(p => byId.get(p)).filter(Boolean);
     const feeds = brFeeds(x.id);
     const editing = !!brUI.edit;
-    const fields = [['Asset', x.asset], ['Contractor', x.contractor], ['Area', x.area], ['Start', brFmt(x.start)], ['Finish', brFmt(x.end)], ['Duration', brDays(x.hours) + (brDays(x.hours) === 1 ? ' day' : ' days')], ['Critical path', x.critical ? 'Yes' : 'No'], ['Required for', feeds.join(', ')]];
+    const fields = [['Asset', x.asset], ['Contractor', x.contractor], ['Area', x.area], ['Start', brFmt(x.start)], ['Finish', brFmt(x.end)], ['Duration', brDays(x.hours) + (brDays(x.hours) === 1 ? ' day' : ' days')], ['Float', (brUI.float && brUI.float[x.id] != null) ? (Math.round(brUI.float[x.id] / 24 * 10) / 10) + ' days' : ''], ['Critical path', x.critical ? 'Yes' : 'No'], ['Required for', feeds.join(', ')]];
     const predHtml = `<div class="lp-drawer-sec"><span class="lbl">Predecessors</span>${predItems.length ? `<div class="br-chips">${predItems.map(p => `<span class="br-chip">${brEsc(p.asset)} · ${brEsc(p.title)}${editing ? `<button type="button" aria-label="Remove predecessor ${brEsc(p.asset)} ${brEsc(p.title)}" data-bre="unlink" data-succ="${brEsc(x.id)}" data-pred="${brEsc(p.id)}">✕</button>` : ''}</span>`).join('')}</div>` : '<span class="lp-muted">None</span>'}</div>`;
     const r = x.ready && !x.ready.noMatch ? x.ready : null;
     const open = r && r.items.length ? `<div class="lp-drawer-sec"><span class="lbl">Open items</span><ul class="open-list">${r.items.map(i => `<li>${brEsc(i)}</li>`).join('')}</ul></div>`
@@ -515,6 +515,7 @@ function brOpenLine(id) {
         ${open}
         <dl class="lp-drawer-fields">${fields.map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? brEsc(v) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}</dl>
         ${predHtml}
+        ${predItems.length ? '<div class="lp-drawer-sec"><span class="lbl">Waiting on</span><p id="br-waiting" class="lp-muted">Checking…</p></div>' : ''}
         ${x.asset ? `<div class="lp-drawer-asset"><span class="lp-drawer-asset-t"><span class="lbl">Asset</span><span class="lp-drawer-asset-tag">${brEsc(x.asset)}</span></span><button type="button" class="btn btn-secondary" style="min-height: 36px;" onclick="brViewAsset('${tagArg}')">View asset</button></div>` : ''}
         ${x.notes ? `<div class="lp-drawer-sec"><span class="lbl">Notes</span><p>${brEsc(x.notes)}</p></div>` : ''}
         <div class="lp-drawer-sec"><span class="lbl">History on the Schedule</span><div id="br-hist" class="br-hist"><span class="lp-muted">Loading…</span></div></div>
@@ -526,6 +527,13 @@ function brOpenLine(id) {
     el.dataset.brPanel = 'line';
     el.onclick = ev => { const b = ev.target.closest && ev.target.closest('[data-bre]'); if (b && typeof brEditAction === 'function') brEditAction(b.dataset.bre, b.dataset); };
     if (typeof brLoadHistory === 'function') brLoadHistory(x);
+    // Predecessors not complete yet, from the old planner's own check.
+    const host = brHost();
+    const raw = host && host.DATA ? (host.DATA.items || []).find(i => String(i.id) === String(x.id)) : null;
+    if (predItems.length && raw && typeof host.unsatisfiedPredecessorsLabel === 'function') {
+        host.unsatisfiedPredecessorsLabel(raw).then(label => { const w = document.getElementById('br-waiting'); if (w) { w.textContent = label; w.classList.toggle('lp-muted', /^None/.test(label)); } })
+            .catch(() => { const w = document.getElementById('br-waiting'); if (w) w.textContent = 'Could not check.'; });
+    }
     el.hidden = false;
     el.scrollTop = 0;
 }

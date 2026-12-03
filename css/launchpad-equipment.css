@@ -338,3 +338,10 @@ body.dark-mode .eq-ds .eq-mf-btn.has { background: #173222; border-color: #4ebd4
 body.dark-mode .eq-ds .eq-mf-pop { background: #1c1f21; border-color: #3a3f42; }
 body.dark-mode .eq-ds .eq-mf-list .lp-chk:hover { background: #24272a; }
 body.dark-mode .eq-ds .eq-mf-foot { border-color: #3a3f42; }
+
+/* The Bridge: one of the old planner's windows over the new screen
+   (bridge-edit.js brShowOldWindow). The container is shown but takes no
+   space and draws nothing except that window, which is fixed to the screen. */
+#bridge-view.br-old-window #bridge-view-container { display: block !important; height: 0 !important; min-height: 0 !important; overflow: visible !important; visibility: hidden; }
+.br-ds .br-bf { min-height: 32px; padding: 4px 8px; font-size: 13px; width: 100%; min-width: 72px; }
+.br-ds .br-bf[type="date"] { min-width: 132px; }

@@ -80,8 +80,8 @@ function brSync() {
     if (!el || !el.DATA || brUI.loading) return;
     let cp = null;
     try { cp = el.computeCriticalPath(); } catch (e) { cp = null; }
-    brUI.crit = {};
-    (el.DATA.items || []).forEach(it => { const f = cp && cp.floatById ? cp.floatById[it.id] : null; brUI.crit[it.id] = f !== null && f !== undefined && f <= 0.01; });
+    brUI.crit = {}; brUI.float = {};
+    (el.DATA.items || []).forEach(it => { const f = cp && cp.floatById ? cp.floatById[it.id] : null; brUI.float[it.id] = f; brUI.crit[it.id] = f !== null && f !== undefined && f <= 0.01; });
     brUI.items = (el.DATA.items || []).filter(it => it.start_ts).map(it => brItem(it, el));
     if (brUI.sel && !brUI.items.some(x => x.id === brUI.sel)) brUI.sel = null;
     brUI.multi.forEach(id => { if (!brUI.items.some(x => x.id === id)) brUI.multi.delete(id); });
@@ -104,8 +104,34 @@ function brSetEdit(on) {
 }
 // The Edit plan button sits in the toolbar next to Filters (product owner,
 // 2026-12-02); the editing tools show in the bar below it while editing.
+// One of the old planner's own windows, shown over the new screen: its
+// container is shown (invisible, no height) and only that window is drawn,
+// fixed to the screen, until it closes.
+function brShowOldWindow(id, open) {
+    const el = brEl();
+    const wrap = document.getElementById('bridge-view');
+    if (!el || !wrap || !el.shadowRoot) return;
+    wrap.classList.add('br-old-window');
+    open(el);
+    const w = el.shadowRoot.getElementById(id);
+    if (!w) { wrap.classList.remove('br-old-window'); return; }
+    Object.assign(w.style, { position: 'fixed', inset: '0', zIndex: '10050', visibility: 'visible' });
+    const done = () => {
+        if (w.isConnected && (w.classList.contains('open') || w.id === 'bridge-viewer-upsell')) return false;
+        wrap.classList.remove('br-old-window');
+        w.style.position = w.style.inset = w.style.zIndex = w.style.visibility = '';
+        obs.disconnect();
+        return true;
+    };
+    const obs = new MutationObserver(done);
+    obs.observe(el.shadowRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+}
+function brRequestAccess() { brShowOldWindow('bridge-viewer-upsell', el => el.showBridgeViewerUpsell()); }
+
 function brEditToggleHtml() {
-    if (!brCanEdit()) return '';
+    const host = brEl();
+    if (!brCanEdit()) return host && host.isViewerRole && typeof host.showBridgeViewerUpsell === 'function'
+        ? '<button type="button" class="btn btn-outline" onclick="brRequestAccess()" title="You can view this plan. Ask the project admin for edit access.">Request edit access</button>' : '';
     return `<button type="button" class="btn ${brUI.edit ? 'btn-primary' : 'btn-outline'} br-edit-toggle" aria-pressed="${brUI.edit}" data-bre="toggle">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">${brUI.edit ? '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.8-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>' : '<rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" stroke-width="1.5"/>'}</svg>${brUI.edit ? 'Editing' : 'Edit plan'}</button>`;
 }
@@ -317,8 +343,8 @@ function brRenderBulk() {
     const preview = brBulk.rows.length ? `
         <h3 class="lp-form-lab" style="margin: 8px 0 0;">Preview · ${brBulk.rows.length} activit${brBulk.rows.length === 1 ? 'y' : 'ies'}</h3>
         ${unknown.length ? `<div class="banner" role="note" style="background: #fdf1dc; color: #6b4a07;"><span>Not in the project's lists yet. Tick to add them, or those rows are skipped:</span></div><div class="br-checklist">${unknown.map(u => { const [k, v] = [u.slice(0, u.indexOf(':')), u.slice(u.indexOf(':') + 1)]; return `<label class="lp-chk"><input type="checkbox" data-brbnew="${brEsc(u)}"${brBulk.create[u] ? ' checked' : ''}> Add ${k} “${brEsc(v)}”</label>`; }).join('')}</div>` : ''}
-        <div class="view-box" style="max-height: 280px;"><table class="eq-table"><thead><tr>${brBulk.mode === 'sheet' ? '<th>ID</th>' : ''}<th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>After</th><th></th></tr></thead><tbody>
-          ${brBulk.rows.map((r, i) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return `<tr><td${brBulk.mode === 'sheet' ? '' : ' hidden'}>${brEsc(r.srcIndex || '')}</td><td${known('asset', r.asset) ? '' : ' class="br-unknown"'}>${brEsc(r.asset)}</td><td${known('activity', r.activity) ? '' : ' class="br-unknown"'}>${brEsc(r.activity)}</td><td>${brEsc(brFmt(new Date(r.start).getTime()))}</td><td>${brEsc(r.duration)}</td><td>${pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean).join('<br>') || '—'}</td><td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td></tr>`; }).join('')}
+        <div class="view-box" style="max-height: 280px;"><table class="eq-table"><thead><tr>${brBulk.mode === 'sheet' ? '<th>ID</th>' : ''}<th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>Notes</th><th>After</th><th></th></tr></thead><tbody>
+          ${brBulk.rows.map((r, i) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return `<tr><td${brBulk.mode === 'sheet' ? '' : ' hidden'}>${brEsc(r.srcIndex || '')}</td><td${known('asset', r.asset) ? '' : ' class="br-unknown"'}>${brEsc(r.asset)}</td><td${known('activity', r.activity) ? '' : ' class="br-unknown"'}>${brEsc(r.activity)}</td><td><input class="input br-bf" type="date" aria-label="Start for row ${i + 1}" data-brbf="start" data-i="${i}" value="${brEsc(brIso(new Date(r.start).getTime()))}"></td><td><input class="input br-bf" type="number" min="0.25" step="0.25" aria-label="Days for row ${i + 1}" data-brbf="duration" data-i="${i}" value="${brEsc(r.duration)}"></td><td><input class="input br-bf" aria-label="Notes for row ${i + 1}" data-brbf="notes" data-i="${i}" value="${brEsc(r.notes || '')}" placeholder="Notes"></td><td>${pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean).join('<br>') || '—'}</td><td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td></tr>`; }).join('')}
         </tbody></table></div>` : '';
     d.innerHTML = `<div class="al-card lp-drawer-card" id="br-bulk">
         <div class="lp-drawer-top"><h2 class="lp-form-h">${brBulk.mode === 'combo' ? 'Bulk add activities' : 'Import activities'}</h2><button type="button" class="icon-btn" aria-label="Close" onclick="schedCloseDrawer()">${SCHED_ICON_X}</button></div>
@@ -334,7 +360,15 @@ function brRenderBulk() {
         const rm = e.target.closest('[data-brbrm]');
         if (rm) { brBulkRemove(Number(rm.dataset.brbrm)); return; }
     };
-    d.querySelector('#br-bulk').onchange = e => { const n = e.target.closest('[data-brbnew]'); if (n) brBulk.create[n.dataset.brbnew] = n.checked; };
+    d.querySelector('#br-bulk').onchange = e => {
+        const n = e.target.closest('[data-brbnew]'); if (n) { brBulk.create[n.dataset.brbnew] = n.checked; return; }
+        // A preview row's Start (keeps its time of day), Days or Notes, as the old planner's preview allowed.
+        const f = e.target.closest('[data-brbf]'); if (!f) return;
+        const r = brBulk.rows[Number(f.dataset.i)]; if (!r) return;
+        if (f.dataset.brbf === 'start' && f.value) { const t = new Date(r.start); const [y, m, dd] = f.value.split('-').map(Number); t.setFullYear(y, m - 1, dd); r.start = t.toISOString(); }
+        else if (f.dataset.brbf === 'duration') { r.duration = Math.max(0.25, parseFloat(f.value) || 1); f.value = r.duration; }
+        else if (f.dataset.brbf === 'notes') r.notes = f.value;
+    };
 }
 function brBulkPreview() {
     const el = brEl();
