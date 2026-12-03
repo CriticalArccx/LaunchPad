@@ -780,3 +780,8 @@ body.dark-mode #sched-dock.filter-dock {
 /* Stat card notes wrap inside the card instead of being cut off. */
 html body .lp-ds .stats-grid .al-stat__source { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 html body .lp-ds .stats-grid .al-card, html body .lp-ds .kcol .al-card, html body .lp-ds .rec { min-width: 0; overflow-wrap: break-word; }
+
+/* A warning notice (e.g. readiness couldn't be loaded). */
+.lp-ds .banner.lp-warn { background: #fdf1dc; color: #6b4a07; align-items: center; }
+.lp-ds .banner.lp-warn > span { flex: 1; }
+body.dark-mode .lp-ds .banner.lp-warn { background: #3a3220; color: #f2c66d; }

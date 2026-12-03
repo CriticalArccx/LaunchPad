@@ -130,13 +130,14 @@ async function schedReadinessLoad() {
             ]);
             // A failed read must not look like "no open items" (every line Ready).
             if (dashRes.error) throw dashRes.error;
-            if (sealRes && sealRes.error) throw sealRes.error;
+            const noSealTable = sealRes && sealRes.error && (sealRes.error.code === 'PGRST205' || sealRes.error.code === '42P01' || /could not find the table|does not exist/i.test(sealRes.error.message || ''));
+            if (sealRes && sealRes.error && !noSealTable) throw sealRes.error;
             if (rulesRes.error && rulesRes.error.code !== '42703') throw rulesRes.error;
             schedReady.rulesColumn = !(rulesRes.error && rulesRes.error.code === '42703');
             schedSetRules((rulesRes.data && rulesRes.data.readiness_rules) || {});
             const d = (dashRes.data && dashRes.data.data) || {};
             schedReady.syncedAt = (dashRes.data && dashRes.data.synced_at) || null;
-            schedSetData(d, (sealRes && sealRes.data) || []);
+            schedSetData(d, (!noSealTable && sealRes && sealRes.data) || []);
             schedReady.loaded = true;
         } catch (e) {
             console.warn('Readiness data could not be loaded', e);
@@ -386,11 +387,11 @@ function schedReadyNotice() {
     if (!n) {
         n = document.createElement('div');
         n.id = 'sched-ready-notice';
-        n.className = 'banner';
-        n.setAttribute('role', 'status');
+        n.className = 'lp-ds';
+        n.style.margin = '0 0 12px';
         host.parentNode.insertBefore(n, host);
     }
-    n.innerHTML = `<span>${schedEsc(schedReady.error)}${schedReadyOnly ? ' The "Ready activities" filter is off until it loads.' : ''}</span> <button type="button" class="btn btn-outline lp-mini" onclick="schedReadinessRetry()">Retry</button>`;
+    n.innerHTML = `<div class="banner lp-warn" role="status"><span style="flex: 1;">${schedEsc(schedReady.error)}${schedReadyOnly ? ' The "Ready activities" filter is off until it loads.' : ''}</span><button type="button" class="btn btn-outline lp-mini" onclick="schedReadinessRetry()">Retry</button></div>`;
 }
 function schedReadinessRetry() {
     schedReady.key = null;
