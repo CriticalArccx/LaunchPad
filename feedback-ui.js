@@ -75,7 +75,7 @@ function fbBuild() {
         return {
             id: r.id, root, row: r, ref: 'FB-' + root, title: r.title || '', issue: r.details || '', impact: r.impact_note || '', impactLevel: r.impact || '',
             recommendation: r.recommendation || '', category: r.area || '', phase: r.cx_phase || '', asset: r.asset || '', type: r.type || '',
-            submitter: first.submitted_by || r.submitted_by || '', submitted: first.created_at, status: FB_STATUS[statusWord] || 'notStarted',
+            submitter: first.submitted_by || r.submitted_by || '', owner: r.submitted_by || '', submitted: first.created_at, status: FB_STATUS[statusWord] || 'notStarted',
             votes: vs.length, myVote: vs.find(v => String(v.voter || '').toLowerCase() === me) || null,
             history: (versions[root] || []).map(v => ({ at: v.created_at, who: v.submitted_by, text: v.id === root ? 'Posted' : 'Edited' }))
                 .concat(sts.map(s => ({ at: s.created_at, who: s.set_by, text: 'Status set to ' + s.status + (s.note ? ': ' + s.note : '') })))
@@ -187,7 +187,9 @@ function fbOpenPost(id) {
     fbUI.mode = 'detail';
     const el = schedEnsureDrawer();
     schedDrawerRowId = null;
-    const mine = String(p.submitter).toLowerCase() === fbMe();
+    // Edit and archive follow the current version's sender, the same rule the
+    // database applies; the original submitter is still shown as Submitter.
+    const mine = String(p.owner || p.submitter).toLowerCase() === fbMe();
     const canManage = fbIsAdmin() || mine;
     const fields = [['Category', p.category], ['Cx phase', p.phase], ['System / asset', p.asset], ['Submitter', fbName(p.submitter)], ['Submitted', fbDay(p.submitted)], ['Votes', fbUI.votesOk ? String(p.votes) : '']];
     if (p.impactLevel) fields.push(['Impact level', p.impactLevel]);
@@ -264,12 +266,13 @@ async function fbSave(form) {
     if (!v('category')) return fbFormError('Pick the part of LaunchPad this is about.');
     if (!issue) return fbFormError('Say what you saw under "Issue seen".');
     const old = fbUI.editing ? fbUI.editing.row : null;
-    const firstSentence = issue.split(/(?<=[.!?])\s/)[0];
+    const autoTitle = text => { const f = String(text || '').trim().split(/(?<=[.!?])\s/)[0]; return f.length > 90 ? f.slice(0, 87).trimEnd() + '…' : f; };
+    const handTitle = old && old.title && old.title !== autoTitle(old.details);
     const row = {
         project_key: LP_CONFIG.projectKey,
         type: old ? old.type : 'Other',
         area: v('category'),
-        title: firstSentence.length > 90 ? firstSentence.slice(0, 87).trimEnd() + '…' : firstSentence,
+        title: handTitle ? old.title : autoTitle(issue),
         details: issue,
         impact: old ? old.impact : null,
         cx_phase: v('phase') || null,

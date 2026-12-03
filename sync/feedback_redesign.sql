@@ -69,7 +69,10 @@ drop policy if exists "Project admins can set feedback status" on public.launchp
 create policy "Project admins can set feedback status" on public.launchpad_feedback_status
     for insert to authenticated
     with check (lower(set_by) = lower(auth.email())
-                and public.lp_project_role(project_key) = 'admin');
+                and public.lp_project_role(project_key) = 'admin'
+                -- the post must belong to the same project
+                and exists (select 1 from public.launchpad_feedback f
+                             where f.id = feedback_id and f.project_key = launchpad_feedback_status.project_key));
 -- No update or delete policies: a status row is never changed.
 
 -- ---------- Votes ----------
@@ -117,7 +120,10 @@ drop policy if exists "Project members can vote" on public.launchpad_feedback_vo
 create policy "Project members can vote" on public.launchpad_feedback_votes
     for insert to authenticated
     with check (lower(voter) = lower(auth.email())
-                and public.lp_project_role(project_key) is not null);
+                and public.lp_project_role(project_key) is not null
+                -- the post must belong to the same project
+                and exists (select 1 from public.launchpad_feedback f
+                             where f.id = feedback_id and f.project_key = launchpad_feedback_votes.project_key));
 
 drop policy if exists "Voters can retract their own vote" on public.launchpad_feedback_votes;
 create policy "Voters can retract their own vote" on public.launchpad_feedback_votes
