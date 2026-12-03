@@ -15,6 +15,9 @@
 const PF_LEVEL_STATE = { track: 'draft', designed: 'notStarted', l2: 'partial', l3: 'inProgress', l4: 'success', qcx: 'closed', pending: 'notStarted' };
 const PF_STATE_LABELS = { draft: 'Track only, no Cx', notStarted: 'Designed', partial: 'Level 2 ready', inProgress: 'Energization / L3 ready', success: 'Level 4 ready', closed: 'QCx complete' };
 const PF_STATE_ORDER = ['draft', 'notStarted', 'partial', 'inProgress', 'success', 'closed'];
+// Groups for Cards and the level filter: the levels, then tags not matched yet.
+const PF_GROUP_LABELS = Object.assign({}, PF_STATE_LABELS, { pending: 'Not matched yet' });
+const PF_GROUP_TONE = k => k === 'pending' ? 'notStarted' : k;
 const PF_DECISION = {
     pending: ['inProgress', 'Needs decision'], matched: ['success', 'Matched'], attached: ['success', 'Attached'], track: ['draft', 'Track only'],
     ignored: ['closed', 'Ignored'], drawingOnly: ['partial', 'Drawing only'], offpath: ['closed', 'Off power path']
@@ -77,11 +80,15 @@ function pfBuild(el) {
         const sched = el.schedOf(n);
         const next = sched.find(r => String(r.day_label) >= today && !/pass|complete/i.test(r.result || ''));
         const dec = PF_DECISION[n.kind] || ['notStarted', n.kind];
-        const chkOpen = cx.rows.filter(r => r.state === 'active' || r.state === 'todo').length;
+        const chkOpen = cx.rows.reduce((sum, r) => {
+            const m = /^(\d+)\s*\/\s*(\d+)$/.exec(String(r.chk || '').trim());
+            return sum + (m ? Math.max(0, Number(m[2]) - Number(m[1])) : 0);
+        }, 0);
         return {
             id: n.k, tag: n.tag, title: n.description || '', type: n.type, section: n.section, fed: n.fed, source: String(n.t.row.source || '').trim().toUpperCase(),
             sheet: (n.t.row.sheets || []).join(', ') || n.t.row.sheet || '', scope: n.spa, assetName: n.assetName, kind: n.kind, level,
             status: PF_LEVEL_STATE[level] || 'notStarted', statusLabel: level === 'pending' ? 'Not matched yet' : PF_STATE_LABELS[PF_LEVEL_STATE[level]],
+            group: level === 'pending' ? 'pending' : (PF_LEVEL_STATE[level] || 'notStarted'),
             match: dec[1], matchState: dec[0], cx, chkText: cx.hasTracker ? cx.rows.map(r => `${r.level} ${r.chk}`).join(' · ') : '—', chkOpen,
             issText: cx.iss, issOpen: Number((/^(\d+) open/.exec(cx.iss) || [0, 0])[1]), seals, sched, next,
             nextText: next ? `${schedFmtDate(new Date(next.day_label + 'T00:00:00'))} · ${next.activity || 'Activity'}` : '', depth: depthOf(n, new Set([n.k]))
@@ -107,12 +114,12 @@ function pfBadge(state, label, size) {
 
 const PF_COLS = [
     ['type', 'Type', n => n.type], ['fed', 'Fed from', n => n.fed || 'No source'], ['match', 'Match-up', n => n.match],
-    ['src', 'Source', n => n.t && n.t.row && n.t.row.source]
+    ['src', 'Source', n => n.source]
 ];
 function pfFiltered() {
     const q = pfUI.q.trim().toLowerCase();
     pfUI.cf = pfUI.cf || {};
-    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) && (!pfUI.status || n.status === pfUI.status) && lpColPass(PF_COLS, pfUI.cf, n) &&
+    return pfUI.nodes.filter(n => (!pfUI.section || n.section === pfUI.section) && (!pfUI.status || n.group === pfUI.status) && lpColPass(PF_COLS, pfUI.cf, n) &&
         (!q || [n.tag, n.title, n.type, n.section, n.fed, n.assetName, n.statusLabel, n.match].some(v => String(v || '').toLowerCase().includes(q))));
 }
 
@@ -142,7 +149,7 @@ function pfStats(cards) {
     return `<div class="stats-grid">${cards.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div>${s[2] ? `<div class="al-stat__source">${s[2]}</div>` : ''}</div>`).join('')}</div>`;
 }
 function pfDist(items, order, labels) {
-    const by = {}; items.forEach(x => { by[x.status] = (by[x.status] || 0) + 1; });
+    const by = {}; items.forEach(x => { const k = x.group || x.status; by[k] = (by[k] || 0) + 1; });
     const n = k => by[k] || 0;
     return `<div class="lp-dist"><div class="lp-dist-bar" role="img" aria-label="Status breakdown">${order.filter(k => n(k)).map(k => `<span class="tone-${k}" style="width: ${(n(k) / Math.max(1, items.length) * 100).toFixed(2)}%;" title="${labels[k]}: ${n(k)}"></span>`).join('')}</div>
       <div class="lp-dist-legend">${order.filter(k => labels[k]).map(k => `<span><span class="dot tone-${k}"></span>${labels[k]} <strong>${n(k)}</strong></span>`).join('')}</div></div>`;
@@ -169,10 +176,11 @@ function pfAssetsHtml() {
     let body;
     if (!list.length) body = '<div class="lp-empty">Nothing matches this search or filter.</div>';
     else if (pfUI.view === 'card') {
-        const g = {}; PF_STATE_ORDER.forEach(k => { g[k] = []; });
-        list.forEach(n => g[n.status].push(n));
-        body = `<div style="overflow-x: auto; padding-bottom: 4px;"><div class="kanban">${PF_STATE_ORDER.map(k => `
-          <section class="kcol" aria-label="${PF_STATE_LABELS[k]}"><div class="kcol-head"><span class="dot tone-${k}"></span><h3>${PF_STATE_LABELS[k]}</h3><span class="kcol-n">${g[k].length}</span></div>
+        const order = PF_STATE_ORDER.concat(list.some(n => n.group === 'pending') ? ['pending'] : []);
+        const g = {}; order.forEach(k => { g[k] = []; });
+        list.forEach(n => (g[n.group] || g.notStarted).push(n));
+        body = `<div style="overflow-x: auto; padding-bottom: 4px;"><div class="kanban">${order.map(k => `
+          <section class="kcol" aria-label="${PF_GROUP_LABELS[k]}"><div class="kcol-head"><span class="dot tone-${PF_GROUP_TONE(k)}"></span><h3>${PF_GROUP_LABELS[k]}</h3><span class="kcol-n">${g[k].length}</span></div>
             <div class="kcol-body">${g[k].length ? g[k].slice(0, 200).map(n => `
               <div class="cardwrap${pfUI.sel === n.id ? ' sel' : ''}"><div class="al-card"><button type="button" class="rec" data-pf="${pfEsc(n.id)}">
                 <span class="rec-top"><span class="ref-pill">${pfEsc(n.tag)}</span>${pfBadge(n.status, n.statusLabel)}</span>
@@ -185,14 +193,15 @@ function pfAssetsHtml() {
           <tr data-pf="${pfEsc(n.id)}"${pfUI.sel === n.id ? ' class="sel"' : ''}><td><span class="ref-pill">${pfEsc(n.tag)}</span></td><td>${pfEsc(n.type)}</td><td>${pfEsc(n.section)}</td><td>${n.fed ? `<span class="pf-mono">${pfEsc(n.fed)}</span>` : ''}</td><td class="ctr">${pfEsc(n.source)}</td><td>${pfEsc(n.match)}</td><td>${pfBadge(n.status, n.statusLabel)}</td></tr>`).join('')}</tbody></table></div>`;
     } else body = pfDiagramHtml(list);
     return pfStats([['Drawing assets', all.length, ''], ['Level 4 ready or better', lv4, ''], ['Energization / L3 ready', all.filter(n => n.status === 'inProgress').length, ''], ['Needs a match-up decision', needs, 'Match-up tab']]) +
-        pfDist(all, PF_STATE_ORDER, PF_STATE_LABELS) + `
+        pfDist(all.filter(n => n.group !== 'pending'), PF_STATE_ORDER, PF_STATE_LABELS) +
+        (all.some(n => n.group === 'pending') ? `<p class="lp-muted" style="margin: -4px 0 8px;">${all.filter(n => n.group === 'pending').length} drawing tag(s) not matched to an asset yet, so not counted above.</p>` : '') + `
       <div class="filter-dock"><div class="lp-tb-row">
         ${pfSeg('View', [['diagram', 'Diagram'], ['card', 'Cards'], ['list', 'List']], pfUI.view, 'data-pfview', true)}
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="pf-search" class="lp-sr">Search the drawing</label><input id="pf-search" class="input" type="search" placeholder="Search" value="${pfEsc(pfUI.q)}"></div>
         ${lpFilterButton('pf', nF, pfUI.filtersOpen)}
         <span class="lp-muted lp-count">${list.length} of ${all.length} assets</span>
       </div>
-      ${pfUI.filtersOpen ? lpFilterPanel('pf', `<label class="fl"><span class="lbl">Cx level</span><select id="pf-status" class="input" style="width: auto; min-width: 200px;"><option value="">All levels</option>${PF_STATE_ORDER.map(k => `<option value="${k}"${pfUI.status === k ? ' selected' : ''}>${PF_STATE_LABELS[k]}</option>`).join('')}</select></label>
+      ${pfUI.filtersOpen ? lpFilterPanel('pf', `<label class="fl"><span class="lbl">Cx level</span><select id="pf-status" class="input" style="width: auto; min-width: 200px;"><option value="">All levels</option>${PF_STATE_ORDER.concat(['pending']).map(k => `<option value="${k}"${pfUI.status === k ? ' selected' : ''}>${PF_GROUP_LABELS[k]}</option>`).join('')}</select></label>
         <label class="fl"><span class="lbl">Section</span><select id="pf-section" class="input" style="width: auto; min-width: 180px;"><option value="">All sections</option>${sections.map(s => `<option${pfUI.section === s ? ' selected' : ''}>${pfEsc(s)}</option>`).join('')}</select></label>
         ${pfUI.view === 'diagram' ? `<div class="fl"><span class="lbl">Colour by</span>${pfSeg('Colour by', [['status', 'Commissioning status'], ['sched', 'Scheduled activities']], pfUI.colour, 'data-pfcolour')}</div>` : ''}` + lpColFields('pf', PF_COLS, all, pfUI.cf), nF, `${list.length} of ${all.length} assets`) : ''}
       </div>

@@ -182,8 +182,11 @@ function dbModel() {
         if (has('disc') && !f.disc.includes(r.discipline)) return false;
         if (!opt.noCon && has('con') && !f.con.includes(r.assigned_company)) return false;
         if (has('phase') && !f.phase.includes(phaseOf(r))) return false;
-        if (!opt.noStatus && has('stat_' + tab) && !f['stat_' + tab].includes(r.status)) return false;
-        if (tab === 'checklists' && has('level') && !f.level.includes(r.level)) return false;
+        // A tab's own Status filter (and the checklist Level filter) only
+        // applies on that tab, where the filter panel shows it; on other tabs
+        // (Overview included) it would change numbers with no sign of why.
+        if (!opt.noStatus && dbUI.tab === tab && has('stat_' + tab) && !f['stat_' + tab].includes(r.status)) return false;
+        if (tab === 'checklists' && dbUI.tab === 'checklists' && has('level') && !f.level.includes(r.level)) return false;
         return true;
     };
     return {
@@ -455,10 +458,12 @@ function dbOverview(m) {
             `<span class="lbl">Broken seals to re-seal</span>` + dbOvList('broken', broken.map(s => ({ ref: '#' + (s.seal_number || ''), title: [s.asset_name, s.sub_area].filter(Boolean).join(' · '), sub: (s.break_date ? 'Broken ' + dbFmt(dbDay(s.break_date)) : 'Broken') + (s.break_reason ? ' · ' + s.break_reason : ''), state: 'failure', label: s.status || 'Broken' })), 'No broken seals.');
     }
     // Issues.
-    const bands = [['Under 30 days', 0, 30], ['30–60 days', 31, 60], ['60–90 days', 61, 90], ['Over 90 days', 91, Infinity]];
+    // Same boundaries as the Issues tab (over 30 up to 60, ...); a fractional
+    // day count falls in exactly one band.
+    const bands = [['Under 30 days', -Infinity, 30], ['30–60 days', 30, 60], ['60–90 days', 60, 90], ['Over 90 days', 90, Infinity]];
     const top = open.slice().sort((a, b) => dbSev(a.priority) - dbSev(b.priority) || dbDaysOpen(b) - dbDaysOpen(a));
     const issHtml = dbMinis([['Gating Issues', high, 'Open'], ['Non-Gating Issues', open.length - high, 'Open'], ['Over 60 days', open.filter(i => dbDaysOpen(i) > 60).length, 'Escalate']]) +
-        dbBars(bands.map(b => [b[0], open.filter(i => dbDaysOpen(i) >= b[1] && dbDaysOpen(i) <= b[2]).length]), 'tone-petrol', 'open issues', 110) +
+        dbBars(bands.map(b => [b[0], open.filter(i => dbDaysOpen(i) > b[1] && dbDaysOpen(i) <= b[2]).length]), 'tone-petrol', 'open issues', 110) +
         `<span class="lbl">Oldest open, high priority first</span>` + dbOvList('issues', top.map(i => ({ ref: i.name, title: i.description || i.name, sub: [m.assetOf(i), dbPlural(dbDaysOpen(i), 'day'), i.priority].filter(Boolean).join(' · '), state: dbIssueState(i.status), label: i.status })), 'No open issues.');
     // Checklists.
     const pre = chk.filter(c => c.type_name === 'Pre-Functional'); const pv = pre.filter(dbIsVerified).length;
