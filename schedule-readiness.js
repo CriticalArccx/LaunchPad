@@ -373,10 +373,9 @@ async function schedSheetLoad(key) {
     }
     schedReady.sheetKey = key;
 }
-// "No Rule Matched / N/A" from the Sheet's rules reads as Ready (product
-// owner, 2026-12-01: no rule match means Ready).
-const SCHED_NO_RULE = /no rule matched/i;
-const schedShownStatus = t => SCHED_NO_RULE.test(String(t || '').replace(/<[^>]*>/g, '')) ? 'Ready' : t;
+// The Sheet's own wording is shown as is, as the live version shows it
+// (including "No Rule Matched / N/A"; product owner, 2026-12-03).
+const schedShownStatus = t => t;
 // The Sheet's status for an Activity and Asset, or null if none is synced.
 function schedSheetStatus(activity, asset) {
     if (!schedReady.sheet || !schedReady.sheet.size || !asset) return null;
@@ -401,9 +400,7 @@ function schedPaintReadiness() {
         const cell = row.querySelector('.status-cell[data-col-index="5"]');
         if (!cell) return;
         if (isRowReallyBlank(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); return; }
-        let sheet = schedSheetStatus(schedCellValue(row, 3), schedCellValue(row, 4));
-        // A saved "No Rule Matched / N/A" (not synced yet) also reads as Ready.
-        if (!sheet && SCHED_NO_RULE.test(cell.textContent || '')) sheet = { status: 'Ready', link: '' };
+        const sheet = schedSheetStatus(schedCellValue(row, 3), schedCellValue(row, 4));
         if (sheet) {
             cell.setAttribute('data-lp-ready', 'sheet');
             cell.setAttribute('data-lp-text', sheet.status);

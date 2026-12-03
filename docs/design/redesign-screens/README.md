@@ -295,7 +295,8 @@ A read-only comparison of the current UI and this one, run on the same productio
 
 - **Where Status comes from:** the Status column reads the status exactly as the live version does. It's the site Sheet's status for the line's Activity and Asset (LP_Data, from the Phase Rules LP), looked up from the Sheet line by line and saved on the line. The lookup code is unchanged from the live version.
   - **Colour:** each status is coloured by the Status badge rules. A keyword right after "not" or "non-" no longer counts, so "Not Ready" isn't green.
-  - **No rule matched:** "No Rule Matched / N/A" reads as Ready.
+  - **Wording:** the Sheet's wording shows exactly as in the live version, including "No Rule Matched / N/A". The only difference is the colour fix above.
+  - **Resync all statuses:** admins can resync every line from the Sheet in Settings → Schedule.
 - **LaunchPad's open item rules** (Settings) don't replace the Status column. They:
   - list open items in the line panel;
   - drive the "Ready activities" filter and the week "with open items" count;
