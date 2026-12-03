@@ -397,10 +397,19 @@ document.addEventListener('click', e => {
 
 // The list's column header sticks just under the pinned filter dock, whose
 // height changes when the filter panel opens or the toolbar wraps.
+// Done once per frame: reading the dock's height straight away forced a
+// full page layout on every refresh while the list was still being built.
+let schedPinFrame = 0;
 function schedPinHeader() {
-    const dock = document.getElementById('sched-dock');
-    const frozen = document.querySelector('#schedule-view .frozen-bar');
-    if (dock && frozen) frozen.style.top = dock.offsetHeight + 'px';
+    if (schedPinFrame) return;
+    schedPinFrame = requestAnimationFrame(() => {
+        schedPinFrame = 0;
+        const dock = document.getElementById('sched-dock');
+        const frozen = document.querySelector('#schedule-view .frozen-bar');
+        if (!dock || !frozen) return;
+        const top = dock.offsetHeight + 'px';
+        if (frozen.style.top !== top) frozen.style.top = top;
+    });
 }
 
 // Refresh once the page has finished its own start-up.

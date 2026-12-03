@@ -4200,6 +4200,47 @@ function renderAssetDirectory(assets) {
     });
 }
 
+// ---------- Line dropdowns fill on first use ----------
+// A line's Time / Place / Activity / Asset / Result (and Trade / People) box
+// starts with only "Select..." and its current value; clicking opens the
+// searchable menu (built from window.dropdownData), and the full list is
+// only added if the box is reached with the keyboard. Copying every project
+// list into every line made opening a day and loading a project slow.
+const LP_SELECT_VALUE = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+const LP_LAZY_COLS = [1, 2, 3, 4, 6, 7, 11];
+function lpHasOption(sel, v) {
+    const o = sel.options;
+    for (let i = 0; i < o.length; i++) if (o[i].value === v) return true;
+    return false;
+}
+function lpLazySelect(sel, col) {
+    sel.dataset.lpLazy = String(col);
+    // Setting a value the box doesn't hold yet adds it, as the full list
+    // would have had it.
+    Object.defineProperty(sel, 'value', {
+        configurable: true,
+        get() { return LP_SELECT_VALUE.get.call(this); },
+        set(v) {
+            v = v == null ? '' : String(v);
+            if (v && !lpHasOption(this, v)) this.add(new Option(v, v));
+            LP_SELECT_VALUE.set.call(this, v);
+        }
+    });
+    sel.addEventListener('focus', () => lpFillOptions(sel));
+}
+function lpFillOptions(sel) {
+    if (!sel || sel.dataset.lpFilled === '1') return;
+    const col = Number(sel.dataset.lpLazy || sel.getAttribute('data-col-index'));
+    const list = (window.dropdownData && window.dropdownData['col' + col]) || [];
+    const cur = sel.value;
+    const have = new Set(Array.from(sel.options, o => o.value));
+    const frag = document.createDocumentFragment();
+    list.forEach(t => { if (!have.has(t)) { have.add(t); frag.appendChild(new Option(t, t)); } });
+    sel.appendChild(frag);
+    sel.dataset.lpFilled = '1';
+    if (col !== 6 && col !== 11) sel.value = cur;
+}
+
 // Creates a searchable floating menu for single-select columns (1, 2, 3, 4, 7)
 function openSearchableSingleSelect(cellElement, colIndex) {
     let menu = document.getElementById('single-select-menu');
@@ -8368,9 +8409,10 @@ async function continueStartAppAfterProject(user) {
         window.__currentUserEmail = user.email;
         
         if (window.isAdmin) {
-            console.log("🧹 Admin detected: Cleaning up old history records...");
-            const { error } = await _supabase.rpc(`delete_old_${T('edit_history')}`);
-            if (error) console.error("Cleanup Error:", error);
+            // Housekeeping only: run it alongside the load instead of before it.
+            _supabase.rpc(`delete_old_${T('edit_history')}`)
+                .then(({ error }) => { if (error) console.error("Cleanup Error:", error); })
+                .catch(e => console.error("Cleanup Error:", e));
         }
 
         if (window.isAdmin) {
@@ -8604,7 +8646,10 @@ async function logout() {
     location.reload();
 }
 
-window.onload = startApp;
+// Start as soon as the page's own code is in, without waiting for fonts and
+// images (window.onload waited for every one of them).
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startApp, { once: true });
+else startApp();
 
 function refreshDropdowns() {
     const allSelects = document.querySelectorAll('select:not(#setting-category-select)');
@@ -8625,6 +8670,18 @@ function refreshDropdowns() {
         // nothing but the blank "Select..." entry — the exact "LOTO has
         // no Yes/No options" bug. Just recolor it and move on.
         if (colNum === 9 || colNum === 10) { applyCellColor(select, select.value); return; }
+        if (select.dataset.lpLazy) {
+            const keep = select.value;
+            const multiText = select.getAttribute('data-selected') || '';
+            const multi = colNum === 6 || colNum === 11;
+            select.innerHTML = '';
+            select.add(new Option(multi ? (multiText ? `Selected: ${multiText}` : '+ Add Multi') : 'Select...', ''));
+            delete select.dataset.lpFilled;
+            if (!multi) select.value = keep;
+            applyCellColor(select, multi ? multiText : select.value);
+            if (document.activeElement === select) lpFillOptions(select);
+            return;
+        }
 
         const options = window.dropdownData[`col${colNum}`] || [];
         
@@ -9171,7 +9228,84 @@ function lpFitWatch(row) {
     lpFitObserver.observe(row);
 }
 function lpFitRow(row) {
-    row.querySelectorAll('select[data-col-index], textarea[data-col-index]').forEach(lpFitCell);
+    row.querySelectorAll('select[data-col-index], textarea[data-col-index]').forEach(lpFitQueue);
+}
+// Measuring one box at a time while the list is being built made the browser
+// redo the page layout for every box (seconds on a large project). Boxes are
+// queued instead and measured together on the next frame: every size is read
+// first, then every height is set, so the layout is worked out about once.
+const lpFitPending = new Set();
+const lpFitSizes = new Map(); // same text, width and font -> same height
+let lpFitFrame = 0;
+function lpFitQueue(el) {
+    if (!el || (el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA')) return false;
+    const row = el.closest && el.closest('.cell-row');
+    if (!row) return false;
+    lpFitWatch(row);
+    lpFitPending.add(el);
+    if (!lpFitFrame) lpFitFrame = requestAnimationFrame(lpFitFlush);
+    return true;
+}
+function lpFitFlush() {
+    lpFitFrame = 0;
+    const els = [...lpFitPending].filter(el => el.isConnected);
+    lpFitPending.clear();
+    if (!els.length) return;
+    // 1. Read.
+    const jobs = [];
+    const colStyle = new Map(); // a column's boxes share font, padding and borders
+    els.forEach(el => {
+        const w = el.clientWidth;
+        if (!w) return; // not drawn yet: measured when its line appears
+        const sel = el.tagName === 'SELECT';
+        const ck = el.tagName + (el.getAttribute('data-col-index') || '') + (el.className || '');
+        let st = colStyle.get(ck);
+        if (!st) {
+            const cs = getComputedStyle(el);
+            st = { arrow: sel && cs.appearance !== 'none' && cs.webkitAppearance !== 'none' ? 24 : 0,
+                font: cs.font, ls: cs.letterSpacing, lh: cs.lineHeight,
+                pad: `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`,
+                borders: Math.max(0, el.offsetHeight - el.clientHeight) };
+            colStyle.set(ck, st);
+        }
+        jobs.push({ el, width: Math.max(10, w - st.arrow), font: st.font, ls: st.ls, lh: st.lh, pad: st.pad,
+            ws: sel ? 'normal' : 'pre-wrap', borders: st.borders,
+            text: (sel ? ((el.options[el.selectedIndex] || {}).text || '') : el.value) || 'x' });
+    });
+    // 2. Measure: one hidden copy per new text, all laid out together.
+    const m = lpFitMeasurer();
+    const fresh = new Map();
+    jobs.forEach(j => {
+        j.key = [j.width, j.font, j.ls, j.lh, j.pad, j.ws, j.text].join('|');
+        if (lpFitSizes.has(j.key) || fresh.has(j.key)) return;
+        const d = document.createElement('div');
+        d.style.cssText = 'display:block;box-sizing:border-box;height:auto;overflow-wrap:anywhere;word-break:break-word;';
+        d.style.width = j.width + 'px';
+        d.style.font = j.font;
+        d.style.letterSpacing = j.ls;
+        d.style.lineHeight = j.lh;
+        d.style.padding = j.pad;
+        d.style.whiteSpace = j.ws;
+        d.textContent = j.text;
+        fresh.set(j.key, d);
+    });
+    if (fresh.size) {
+        m.textContent = '';
+        m.style.width = 'auto';
+        m.style.padding = '0';
+        const frag = document.createDocumentFragment();
+        fresh.forEach(d => frag.appendChild(d));
+        m.appendChild(frag);
+        if (lpFitSizes.size > 5000) lpFitSizes.clear();
+        fresh.forEach((d, key) => lpFitSizes.set(key, d.scrollHeight));
+        m.textContent = '';
+    }
+    jobs.forEach(j => { j.h = Math.max(40, Math.ceil(lpFitSizes.get(j.key) + j.borders)); });
+    // 3. Write.
+    jobs.forEach(j => {
+        const el = j.el, h = j.h + 'px';
+        if (el.style.height !== h || el.style.getPropertyPriority('height') !== 'important') el.style.setProperty('height', h, 'important');
+    });
 }
 // true when measured; false when it can't be yet (caller keeps its old size).
 function lpFitCell(el) {
@@ -9192,7 +9326,7 @@ function lpFitCell(el) {
     m.style.lineHeight = cs.lineHeight;
     m.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
     m.style.whiteSpace = el.tagName === 'TEXTAREA' ? 'pre-wrap' : 'normal';
-    m.textContent = text || 'x';
+    m.textContent = text || 'x'; // also clears any batch leftovers
     const borders = el.offsetHeight - el.clientHeight;
     const h = Math.max(40, Math.ceil(m.scrollHeight + Math.max(0, borders)));
     // important: the page's [id$="-c8"] (and c6/c11) rules force height:auto
@@ -9202,7 +9336,7 @@ function lpFitCell(el) {
 }
 window.addEventListener('resize', () => {
     clearTimeout(lpFitCell._t);
-    lpFitCell._t = setTimeout(() => document.querySelectorAll('.cell-row').forEach(r => { if (r.offsetWidth) lpFitRow(r); }), 150);
+    lpFitCell._t = setTimeout(() => document.querySelectorAll('.cell-row').forEach(lpFitRow), 150);
 });
 document.addEventListener('input', e => { const t = e.target; if (t && t.tagName === 'TEXTAREA' && t.closest && t.closest('.cell-row')) lpFitCell(t); });
 
@@ -9212,7 +9346,9 @@ function applyCellColor(element, value) {
     // --- NEW: Safely extract plain text so HTML tags (like <a>) aren't evaluated ---
     let val = value || element.getAttribute('data-selected') || element.value || "";
     if (element.tagName === 'SPAN') {
-        val = element.innerText || val;
+        // textContent, not innerText: innerText makes the browser lay out the
+        // whole page first, once per line while the list is being built.
+        val = element.textContent || val;
     }
     
     const cleanVal = val.toString().trim();
@@ -9235,7 +9371,7 @@ function applyCellColor(element, value) {
 
     // Dropdowns and notes are measured (lpFitCell); the old estimate stays
     // for anything else, and for a box that isn't drawn yet.
-    if (lpFitCell(element)) { /* sized to its text */ }
+    if (lpFitQueue(element)) { /* sized to its text on the next frame */ }
     else if (isWrappingCol && charCount > 25) {
         const estimatedLines = Math.ceil(charCount / 22); 
         element.style.height = (estimatedLines * 18) + 12 + "px";
@@ -9556,6 +9692,7 @@ function addRowsToContainer(container, dayLabel, anchorBtn = null, startIdx = 0,
                 element.id = cellId;
                 element.setAttribute('data-col-index', col);
                 element.innerHTML = '<option value="">+ Add Multi</option>';
+                lpLazySelect(element, col);
                 
                 // Block the native dropdown from opening and show our custom menu instead
                 const openMenu = (e) => {
@@ -9570,8 +9707,7 @@ function addRowsToContainer(container, dayLabel, anchorBtn = null, startIdx = 0,
                 element.id = cellId;
                 element.setAttribute('data-col-index', col);
                 element.innerHTML = '<option value="">Select...</option>';
-                const opts = (window.dropdownData && window.dropdownData[`col${col}`]) ? window.dropdownData[`col${col}`] : [];
-                opts.forEach(t => element.appendChild(new Option(t, t)));
+                lpLazySelect(element, col);
                 
                 // --- NEW BLOCK: Intercept click to open Searchable Menu ---
                 const openSingleMenu = (e) => {
