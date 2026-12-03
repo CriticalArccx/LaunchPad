@@ -4862,7 +4862,11 @@ export class BridgeView extends HTMLElement {
         if (!this.requireEditMode()) return;
         if (!confirm('Delete this schedule item?')) return;
         const item = this.DATA.items.find(i => i.id === id);
-        await this.ItemsDB.remove(id);
+        if (!(await this.ItemsDB.remove(id))) {
+            // The database refused it (ItemsDB.remove logs why); nothing changes on screen.
+            this.toast('The activity could not be deleted. Check your connection and try again.');
+            return;
+        }
         this.DATA.items = this.DATA.items.filter(i => i.id !== id);
         this.multiSelectedIds.delete(id);
         this.updateMultiSelectIndicator();

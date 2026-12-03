@@ -24,6 +24,34 @@ function brPendingCount() { const el = brEl(); return el && el.pendingSyncIds ? 
 const brIso = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const brDays = h => Math.round((Number(h) || 0) / 24 * 100) / 100;
 
+// ItemsDB.update returns null (and remove returns false) when the database
+// refuses the change, without throwing; these turn that into an error so
+// the screen never says "saved" for something that wasn't.
+async function brDbUpdate(el, id, patch) {
+    const r = await el.ItemsDB.update(id, patch);
+    if (r == null) throw new Error('The change was not saved.');
+    return r;
+}
+// New activities stay only in this browser until "Publish to Schedule"
+// (ItemsDB.insert is local); they are lost if The Bridge is closed.
+function brLocalOnlyCount() { const el = brEl(); return el && el.DATA ? (el.DATA.items || []).filter(i => i._localOnly).length : 0; }
+
+// Leaving The Bridge (another module, or closing the page) drops activities
+// added since the last publish; ask first.
+if (typeof switchMainView === 'function') {
+    const _brLeave = switchMainView;
+    switchMainView = function (viewType, btn) {
+        const n = window.__currentView === 'bridge' && viewType !== 'bridge' ? brLocalOnlyCount() : 0;
+        if (n && !confirm(`You added ${n} activit${n === 1 ? 'y' : 'ies'} in The Bridge that ${n === 1 ? "isn't" : "aren't"} published yet. Leaving The Bridge will lose ${n === 1 ? 'it' : 'them'}.
+
+Leave anyway? Choose Cancel to stay and publish to the Schedule first.`)) return;
+        return _brLeave(viewType, btn);
+    };
+}
+window.addEventListener('beforeunload', e => {
+    if (window.__currentView === 'bridge' && brLocalOnlyCount()) { e.preventDefault(); e.returnValue = ''; }
+});
+
 // ---------- Messages ----------
 function brToast(msg, ms) {
     let t = document.getElementById('br-toast');
@@ -144,7 +172,9 @@ function brRenderForm(it) {
         <div class="lp-drawer-top"><h2 class="lp-form-h">${it ? 'Edit activity' : 'Add activity'}</h2><button type="button" class="icon-btn" aria-label="Close" onclick="schedCloseDrawer()">${SCHED_ICON_X}</button></div>
         <div class="lp-form-f"><label class="lp-form-lab" for="brf-activity">Activity</label><input class="input" id="brf-activity" list="brf-acts" value="${brEsc(v.activity_name || '')}" placeholder="e.g. Level 3 start-up" required><datalist id="brf-acts">${brListNames('activities').map(n => `<option value="${brEsc(n)}">`).join('')}</datalist></div>
         <div class="lp-form-f"><label class="lp-form-lab" for="brf-asset">Asset</label><input class="input" id="brf-asset" list="brf-assets" value="${brEsc(v.asset_name || '')}" placeholder="e.g. UPS-B2" required><datalist id="brf-assets">${brListNames('assets').map(n => `<option value="${brEsc(n)}">`).join('')}</datalist>
-          <span class="lp-muted" id="brf-area">${brEsc((v.area || (el.ASSET_TO_AREA_MAP || {})[v.asset_name] || '') ? 'Area: ' + (v.area || el.ASSET_TO_AREA_MAP[v.asset_name]) : 'The area comes from the asset.')}</span></div>
+</div>
+        <div class="lp-form-f"><label class="lp-form-lab" for="brf-areain">Area</label><input class="input" id="brf-areain" list="brf-areas" value="${brEsc(v.area != null && v.area !== '' ? v.area : ((el.ASSET_TO_AREA_MAP || {})[v.asset_name] || ''))}" placeholder="Filled in from the asset"${v.area ? ' data-touched="1"' : ''}><datalist id="brf-areas">${((el.DATA && el.DATA.areas) || []).map(a => `<option value="${brEsc(a.name)}">`).join('')}</datalist>
+          <span class="lp-muted">Filled in from the asset; you can change it.</span></div>
         <div class="lp-form-row">
           <div class="lp-form-f"><label class="lp-form-lab" for="brf-start">Start</label><input class="input" id="brf-start" type="date" value="${start}" required></div>
           <div class="lp-form-f"><label class="lp-form-lab" for="brf-dur">Duration (days)</label><input class="input" id="brf-dur" type="number" min="0.25" step="0.25" value="${v.duration_hours ? brDays(v.duration_hours) : 1}" required></div>
@@ -165,9 +195,12 @@ function brRenderForm(it) {
     d.hidden = false;
     const f = d.querySelector('#br-form');
     f.addEventListener('submit', e => { e.preventDefault(); brSaveForm(); });
+    const areaIn = f.querySelector('#brf-areain');
+    areaIn.addEventListener('input', () => { areaIn.dataset.touched = '1'; });
     f.querySelector('#brf-asset').addEventListener('input', e => {
+        // Follow the asset's area until someone types their own.
         const a = (el.ASSET_TO_AREA_MAP || {})[e.target.value.trim()];
-        f.querySelector('#brf-area').textContent = a ? 'Area: ' + a : 'The area comes from the asset.';
+        if (!areaIn.dataset.touched) areaIn.value = a || '';
     });
     f.querySelector('#brf-predq').addEventListener('input', e => { brForm.q = e.target.value; f.querySelector('#brf-predlist').innerHTML = brPredOptions(); });
     f.addEventListener('change', e => {
@@ -187,7 +220,7 @@ function brRenderForm(it) {
 function brKeepForm(f) { brForm.contractors = [...f.querySelectorAll('[data-brfcon]:checked')].map(x => x.value); }
 function brFormDraft(f, it) {
     const g = s => f.querySelector(s).value;
-    return Object.assign({}, it || {}, { id: it ? it.id : undefined, activity_name: g('#brf-activity'), asset_name: g('#brf-asset'), start_ts: g('#brf-start') ? new Date(g('#brf-start') + 'T07:00').toISOString() : undefined, duration_hours: (parseFloat(g('#brf-dur')) || 1) * 24, notes: g('#brf-notes'), area: it ? it.area : '' });
+    return Object.assign({}, it || {}, { id: it ? it.id : undefined, activity_name: g('#brf-activity'), asset_name: g('#brf-asset'), start_ts: g('#brf-start') ? new Date(g('#brf-start') + 'T07:00').toISOString() : undefined, duration_hours: (parseFloat(g('#brf-dur')) || 1) * 24, notes: g('#brf-notes'), area: g('#brf-areain') });
 }
 function brPredOptions() {
     const el = brEl();
@@ -225,13 +258,13 @@ async function brSaveForm() {
         if (min !== null && new Date(startTs).getTime() < min) { startTs = new Date(min).toISOString(); brToast("Start moved to the day after its predecessor; it can't begin earlier."); }
         const payload = {
             asset_name: asset, activity_name: activity, duration_hours: Math.round(days * 24 * 100) / 100, start_ts: startTs,
-            area: (el.ASSET_TO_AREA_MAP || {})[asset] || (brForm.id ? (el.DATA.items.find(i => i.id === brForm.id) || {}).area || '' : ''),
+            area: f.querySelector('#brf-areain').value.trim(),
             contractor_name: contractors.join(' | '), notes: f.querySelector('#brf-notes').value, predecessor_ids: brForm.preds.slice(),
             type: '', zone: '', asset_type: '' // see the old planner's saveItemModal(): schedule_items.type is NOT NULL
         };
         let savedId = brForm.id;
         if (savedId) {
-            await el.ItemsDB.update(savedId, payload);
+            await brDbUpdate(el, savedId, payload);
             const k = el.DATA.items.findIndex(i => i.id === savedId);
             if (k > -1) el.DATA.items[k] = Object.assign({}, el.DATA.items[k], payload);
         } else {
@@ -486,7 +519,7 @@ document.addEventListener('pointerup', async e => {
             const snapped = brSnapStart(anchor + shift);
             shift += Math.max(0, Math.round((snapped - (anchor + shift)) / BR_DAY)) * BR_DAY;
             const snaps = d.group.map(g => el.DATA.items.find(i => String(i.id) === g)).filter(Boolean).map(i => ({ i, s: new Date(i.start_ts).getTime() }));
-            for (const s of snaps) { s.i.start_ts = new Date(s.s + shift).toISOString(); clampToPreds(s.i); await el.ItemsDB.update(s.i.id, { start_ts: s.i.start_ts }); }
+            for (const s of snaps) { s.i.start_ts = new Date(s.s + shift).toISOString(); clampToPreds(s.i); await brDbUpdate(el, s.i.id, { start_ts: s.i.start_ts }); }
             for (const s of snaps) await el.enforceDependencies(s.i.id);
             for (const s of snaps) el.markPendingSync(s.i);
         } else {
@@ -499,7 +532,7 @@ document.addEventListener('pointerup', async e => {
                 item.duration_hours = Math.max(0.25, el.snapHours((Number(item.duration_hours) || 24) - days * 24));
             }
             if (clampToPreds(item)) brToast("Moved to the day after its predecessor; it can't start earlier.");
-            await el.ItemsDB.update(item.id, { start_ts: item.start_ts, duration_hours: item.duration_hours });
+            await brDbUpdate(el, item.id, { start_ts: item.start_ts, duration_hours: item.duration_hours });
             const parts = item.duration_hours > 24 ? await el.splitItemIntoDays(item) : [item];
             for (const p of parts) { await el.enforceDependencies(p.id); el.markPendingSync(p); }
         }
@@ -508,6 +541,8 @@ document.addEventListener('pointerup', async e => {
     } catch (err) {
         console.error('Moving the activity failed', err);
         brToast('The change could not be saved. Check your connection and try again.', 5000);
+        // The bar was already moved on screen; show what's really stored.
+        try { await el.reloadAllData(); el.renderGantt(); } catch (e2) { /* keep the screen as is */ }
         brSync();
     }
 });

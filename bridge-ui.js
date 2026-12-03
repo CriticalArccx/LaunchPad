@@ -27,7 +27,12 @@ function brHost() { return document.querySelector('#bridge-view-container bridge
 
 async function brLoad(force) {
     const key = window.LP_CONFIG && LP_CONFIG.projectKey;
-    if (!key || brUI.loading || (brUI.key === key && !force)) return;
+    // The app destroys <bridge-view> when you leave the tab and builds a new
+    // one when you come back; the new one must be loaded and hooked, even
+    // for the same project.
+    const host = brHost();
+    const sameEl = !!(host && host === brUI._el && host.isConnected !== false);
+    if (!key || brUI.loading || (brUI.key === key && sameEl && !force)) return;
     brUI.loading = true;
     brUI.key = key;
     brUI.error = '';
@@ -37,6 +42,12 @@ async function brLoad(force) {
         const el = brHost();
         if (!el) throw new Error('The Bridge did not load');
         await el.whenReady();
+        if (el !== brUI._el) {
+            // A fresh element starts outside edit mode; match it.
+            brUI._el = el;
+            brUI.edit = false;
+            if (brUI.multi) brUI.multi.clear();
+        }
         if (typeof brHook === 'function') brHook(el);
         const raw = (el.DATA && el.DATA.items) || [];
         let cp = null;
