@@ -230,3 +230,41 @@ Schedule and Equipment are unchanged.
   button.
 - **Dashboard:** see the Dashboard notes above (filter bar, equal-height
   overview cards).
+
+### Old vs new data review (2026-12-02)
+
+A read-only comparison of the current UI and this one, run on the same production data, found these issues. All are fixed on this branch.
+
+- **Schedule:**
+  - **Problem:** Add line, Batch add and bulk move/duplicate reserved a row before saving, so they skipped the ARC-550 slot check.
+  - **Fix:** they now check the slot like every other save. A bulk move keeps the original line if no line is free, and links The Bridge to the line's real slot.
+- **The Bridge:**
+  - **Problem:** after a tab switch, the screen kept showing the destroyed `<bridge-view>`.
+  - **Fix:** it now reconnects to the new one.
+  - **Problem:** the activity form had no Area field, and editing an activity replaced a hand-set area.
+  - **Fix:** the Area field is back. It follows the asset until someone types an area.
+  - **Problem:** a save the database refused still showed "saved".
+  - **Fix:** it now shows an error, and a failed delete stops.
+  - **New:** leaving The Bridge with unpublished new activities asks first.
+- **Feedback:**
+  - **Problem:** Edit and Archive followed the first version's sender.
+  - **Fix:** they follow the current version's sender, as the database rule does.
+  - **Problem:** an edit replaced a hand-written title.
+  - **Fix:** an edit keeps it.
+  - **Problem:** status and vote rows weren't checked against the post's project.
+  - **Fix:** `sync/feedback_redesign.sql` now requires the post to be in the same project.
+  - **Current UI:** editing feedback there kept none of these fields. A separate PR to `main` fixes that.
+- **Equipment:**
+  - **Problem:** gate and support labels weren't worked out per level. A Tag site's Tag checklists were counted as supports, and older sites' Support columns weren't read.
+  - **Fix:** they are worked out per level from the checklist types, as the old tracker does ("Tag" is the gate).
+  - **Counts:** Open CHK, gating and non-gating counts use the old tracker's rules:
+    - "Clear" and "No CL" aren't counted;
+    - issues and L4 tests use their own closed lists;
+    - gating means the issue's status is in the site's Gating Issues list.
+  - **Limits:** the item limits are back to the old tracker's 20 gates, 100 supports per type and 200 issues.
+  - **Issue cells:** `ID (Priority - Status)` cells are read correctly.
+  - **Asset status:** an asset's status comes from one mapping shared by Equipment and Dashboard. The Dashboard gains "On hold".
+- **Tamper Seals:**
+  - **Problem:** some statuses showed the wrong state.
+  - **Fix:** states follow what each status means. "Replaced (…)" is Applied, and "Ready for Reseal" is Broken (needs re-seal).
+  - **Schedule:** its seal checks use the same mapping.
