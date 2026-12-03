@@ -40,9 +40,6 @@ removed in the second review.)
   doesn't depend on that script. The help panel shows the same Scribes until
   it is run.
 - `sync/trainings_guides.sql`: the ARC-480 guides (built in until it is run).
-- `sync/lp_status.sql`: the table the sync job fills with each site's Sheet
-  status (LP_Data) for the Schedule's Status column. Each site also needs
-  `apps-script/site/LpStatus.gs` in its script (see Schedule status below).
 
 ## Deviations (flag to Arc Lab)
 
@@ -296,16 +293,11 @@ A read-only comparison of the current UI and this one, run on the same productio
 
 ### Schedule status (product owner, 2026-12-03)
 
-- **Where Status comes from:** the Status column shows the site Sheet's status: its LP_Data tab, from the Phase Rules LP, for the line's Activity and Asset. It's synced into Supabase by the GitHub sync job (`launchpad_lp_status`, every 30 minutes) instead of the browser asking the Sheet line by line.
+- **Where Status comes from:** the Status column reads the status exactly as the live version does. It's the site Sheet's status for the line's Activity and Asset (LP_Data, from the Phase Rules LP), looked up from the Sheet line by line and saved on the line. The lookup code is unchanged from the live version.
   - **Colour:** each status is coloured by the Status badge rules. A keyword right after "not" or "non-" no longer counts, so "Not Ready" isn't green.
   - **No rule matched:** "No Rule Matched / N/A" reads as Ready.
-  - **Not synced yet:** until a site's status is synced, the line's saved status shows as before.
-- **LaunchPad's open item rules** (Settings) no longer replace the Status column. They:
+- **LaunchPad's open item rules** (Settings) don't replace the Status column. They:
   - list open items in the line panel;
   - drive the "Ready activities" filter and the week "with open items" count;
   - show on hover.
-- **Setup:**
-  1. Run `sync/lp_status.sql`.
-  2. Add `apps-script/site/LpStatus.gs` to each site's script once, plus one line at the top of `doGet`, then redeploy. On 2026-12-03, only STY12A answered `getLpStatus`; the other sites returned their default data.
-  3. The sync job picks a site up on its next run. Sites without the snippet keep the per-line lookup.
-  - The per-line lookup still fills Duration. `LpStatus.gs` also returns duration, for a later change.
+- **Later:** the Schedule moves to the Sheet status synced into Supabase. PR #85 adds the sync, `sync/lp_status.sql` and the site snippet `apps-script/site/LpStatus.gs`. The reading side is already here, switched off (`SCHED_SYNCED_STATUS` in `schedule-readiness.js`). Turn it on once PR #85 is merged and the sites have the snippet.

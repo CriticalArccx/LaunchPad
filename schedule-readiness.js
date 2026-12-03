@@ -347,13 +347,17 @@ function schedOpenByCat(rec, assetText) {
     return out;
 }
 
-// ---------- Sheet status (synced) ----------
+// ---------- Sheet status ----------
 // The Status column shows the site Sheet's status for the line's Activity
-// (Level 2/3/4) and Asset: its LP_Data tab, synced into launchpad_lp_status
-// by the sync job (sync/lp_status.sql). Until a project has synced rows, the
-// line's saved status (the per-line Sheet lookup) shows instead.
+// (Level 2/3/4) and Asset. For now it is read exactly as the live version
+// reads it: the per-line Sheet lookup saved on the line (product owner,
+// 2026-12-03). The synced copy (launchpad_lp_status, filled by the sync job,
+// PR #85) is wired in below but switched off; turning SCHED_SYNCED_STATUS on
+// later moves the column over without other changes.
+const SCHED_SYNCED_STATUS = false;
 const schedSheetNorm = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLowerCase();
 async function schedSheetLoad(key) {
+    if (!SCHED_SYNCED_STATUS) { schedReady.sheet = new Map(); schedReady.sheetSyncedAt = null; schedReady.sheetKey = key; return; }
     try {
         const { data, error } = await _supabase.from('launchpad_lp_status').select('rows, synced_at').eq('project_key', key).maybeSingle();
         if (error) throw error;
