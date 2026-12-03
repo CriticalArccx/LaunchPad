@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.23.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.23.0...v1.23.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ARC-608:** keep saved logins out of the Schedule search box ([29a71a4](https://github.com/CriticalArccx/LaunchPad/commit/29a71a4ef6d850fcd7ab9f2f409688f4c35c4db4))
+* **ARC-608:** keep saved logins out of the Schedule search box ([ed33b0a](https://github.com/CriticalArccx/LaunchPad/commit/ed33b0a6421a1bf55660705aed5bc79dc65ff8bc))
+
 ## [1.23.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.22.1...v1.23.0) (2026-12-03)
 
 
