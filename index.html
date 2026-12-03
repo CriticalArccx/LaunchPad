@@ -9141,6 +9141,71 @@ async function saveAllSettings(btn) {
     location.reload(); 
 }
 
+// ---------- Schedule boxes grow to fit their text ----------
+// Each dropdown / notes box on a Schedule line is made as tall as its text
+// needs at the box's real width (measured, not guessed from the character
+// count), so nothing is cut off. A box that isn't drawn yet (a closed day)
+// is measured when it appears; every line is measured again when its width
+// changes (window resized, day opened).
+let lpFitBox = null;
+function lpFitMeasurer() {
+    if (lpFitBox && lpFitBox.isConnected) return lpFitBox;
+    lpFitBox = document.createElement('div');
+    lpFitBox.setAttribute('aria-hidden', 'true');
+    lpFitBox.style.cssText = 'position:absolute;left:-10000px;top:0;visibility:hidden;height:auto;min-height:0;max-height:none;overflow:visible;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box;';
+    document.body.appendChild(lpFitBox);
+    return lpFitBox;
+}
+const lpFitRowsSeen = new WeakMap();
+const lpFitObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+    entries.forEach(en => {
+        const row = en.target, w = Math.round(en.contentRect.width);
+        if (lpFitRowsSeen.get(row) === w) return;
+        lpFitRowsSeen.set(row, w);
+        if (w) lpFitRow(row);
+    });
+}) : null;
+function lpFitWatch(row) {
+    if (!row || !lpFitObserver || lpFitRowsSeen.has(row)) return;
+    lpFitRowsSeen.set(row, -1);
+    lpFitObserver.observe(row);
+}
+function lpFitRow(row) {
+    row.querySelectorAll('select[data-col-index], textarea[data-col-index]').forEach(lpFitCell);
+}
+// true when measured; false when it can't be yet (caller keeps its old size).
+function lpFitCell(el) {
+    if (!el || (el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA')) return false;
+    const row = el.closest && el.closest('.cell-row');
+    if (!row) return false;
+    lpFitWatch(row);
+    const w = el.clientWidth;
+    if (!w) return false;
+    const cs = getComputedStyle(el);
+    const m = lpFitMeasurer();
+    const text = el.tagName === 'TEXTAREA' ? el.value : ((el.options[el.selectedIndex] || {}).text || '');
+    // A native dropdown arrow takes room the padding doesn't account for.
+    const arrow = el.tagName === 'SELECT' && cs.appearance !== 'none' && cs.webkitAppearance !== 'none' ? 24 : 0;
+    m.style.width = Math.max(10, w - arrow) + 'px';
+    m.style.font = cs.font;
+    m.style.letterSpacing = cs.letterSpacing;
+    m.style.lineHeight = cs.lineHeight;
+    m.style.padding = `${cs.paddingTop} ${cs.paddingRight} ${cs.paddingBottom} ${cs.paddingLeft}`;
+    m.style.whiteSpace = el.tagName === 'TEXTAREA' ? 'pre-wrap' : 'normal';
+    m.textContent = text || 'x';
+    const borders = el.offsetHeight - el.clientHeight;
+    const h = Math.max(40, Math.ceil(m.scrollHeight + Math.max(0, borders)));
+    // important: the page's [id$="-c8"] (and c6/c11) rules force height:auto
+    // !important, which a textarea draws at its default few rows.
+    if (el.style.height !== h + 'px' || el.style.getPropertyPriority('height') !== 'important') el.style.setProperty('height', h + 'px', 'important');
+    return true;
+}
+window.addEventListener('resize', () => {
+    clearTimeout(lpFitCell._t);
+    lpFitCell._t = setTimeout(() => document.querySelectorAll('.cell-row').forEach(r => { if (r.offsetWidth) lpFitRow(r); }), 150);
+});
+document.addEventListener('input', e => { const t = e.target; if (t && t.tagName === 'TEXTAREA' && t.closest && t.closest('.cell-row')) lpFitCell(t); });
+
 function applyCellColor(element, value) {
     if (!element) return;
     
@@ -9168,7 +9233,10 @@ function applyCellColor(element, value) {
         element.id.includes("-c7") || element.id.includes("-c8")
     );
 
-    if (isWrappingCol && charCount > 25) {
+    // Dropdowns and notes are measured (lpFitCell); the old estimate stays
+    // for anything else, and for a box that isn't drawn yet.
+    if (lpFitCell(element)) { /* sized to its text */ }
+    else if (isWrappingCol && charCount > 25) {
         const estimatedLines = Math.ceil(charCount / 22); 
         element.style.height = (estimatedLines * 18) + 12 + "px";
     } else {
@@ -9635,8 +9703,12 @@ function renderDynamicHeaders() {
         const textSpan = document.createElement('span');
         textSpan.innerText = col.name;
         textSpan.style.display = 'block';
-        textSpan.style.overflow = 'hidden';
-        textSpan.style.textOverflow = 'ellipsis';
+        // Wraps onto a second line rather than being cut to "DURATI…".
+        textSpan.style.whiteSpace = 'normal';
+        textSpan.style.overflowWrap = 'break-word';
+        textSpan.style.hyphens = 'auto'; // "DURA-TION", not "DURATIO-N"
+        textSpan.lang = 'en';
+        textSpan.title = col.name;
         cell.appendChild(textSpan);
 
         if (col.id !== lastColId) {
