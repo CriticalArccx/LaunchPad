@@ -41,13 +41,22 @@ function tsColumns() {
 }
 const tsEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// A seal status as one of the log's states, by what the status means. The
+// order matters: "Replaced (Non-Approved)" is a new seal (Applied), not a
+// break; "Ready for Reseal" is still broken until the new seal goes on.
+// Default SOP workflow (tamperseal-view.js makeDefaultWorkflow):
+//   Intact, Replaced (Approved), Replaced (Non-Approved)      -> Applied
+//   Break Requested (Pending Approval), Break Approved by CCM -> Requested
+//   Broken - CCM Approved, Non-Approved Break, Ready for Reseal -> Broken
+// The Schedule's open item rules use this too (schedule-readiness.js).
 function tsState(status) {
     const s = String(status || '').toLowerCase();
-    if (/non-?approved|broken/.test(s)) return 'failure';
-    if (/ready for reseal|re-?inspect/.test(s)) return 'inProgress';
+    if (/replaced|re-?sealed/.test(s)) return 'success';
+    if (/ready for reseal|broken|non-?approved|non-?authori[sz]ed|breach/.test(s)) return 'failure';
+    if (/re-?inspect/.test(s)) return 'inProgress';
     if (/removed|void|retired/.test(s)) return 'closed';
     if (/requested|pending|approved/.test(s)) return 'notStarted';
-    if (/intact|applied|sealed|replaced|inspected|ok/.test(s)) return 'success';
+    if (/intact|applied|sealed|inspected|ok/.test(s)) return 'success';
     return 'notStarted';
 }
 

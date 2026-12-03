@@ -224,7 +224,10 @@ function schedTypeMatch(ctype, c) {
     return t === schedLow(ctype);
 }
 
-const SCHED_SEAL_RX = { 'Broken': /broken|non-approved|non approved/i, 'Not applied': /requested|ready for reseal|pending/i, 'Re-inspection due': /re-?inspect/i };
+// Seal states for the open item rules, from the Tamper Seal log's own
+// mapping (tsState in tamperseals-ui.js), so both screens agree.
+const SCHED_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
+const schedSealIs = (s, label) => typeof tsState === 'function' && tsState(s && s.status) === SCHED_SEAL_STATE[label];
 const schedGatingIssue = i => /high|critical|gating|urgent|^1\b/i.test(i.priority || '');
 
 // What one check finds on an asset.
@@ -246,9 +249,8 @@ function schedLeafHits(lf, rec, assetText, status) {
         return is.filter(i => SCHED_ISSUE_OPEN.includes(schedLow(i.status)) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
     }
     if (lf.item === 'seal') {
-        const rx = SCHED_SEAL_RX[lf.state];
         const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
-        return rx ? seals.filter(s => rx.test(s.status || '')) : [];
+        return SCHED_SEAL_STATE[lf.state] ? seals.filter(s => schedSealIs(s, lf.state)) : [];
     }
     return [];
 }
@@ -326,9 +328,9 @@ function schedOpenByCat(rec, assetText) {
     out.issGating = issOpen.filter(schedGatingIssue);
     out.issNon = issOpen.filter(i => !schedGatingIssue(i));
     const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
-    out.sealBroken = seals.filter(s => SCHED_SEAL_RX['Broken'].test(s.status || ''));
-    out.sealNotApplied = seals.filter(s => SCHED_SEAL_RX['Not applied'].test(s.status || ''));
-    out.sealReinspect = seals.filter(s => SCHED_SEAL_RX['Re-inspection due'].test(s.status || ''));
+    out.sealBroken = seals.filter(s => schedSealIs(s, 'Broken'));
+    out.sealNotApplied = seals.filter(s => schedSealIs(s, 'Not applied'));
+    out.sealReinspect = seals.filter(s => schedSealIs(s, 'Re-inspection due'));
     return out;
 }
 
