@@ -5,6 +5,11 @@ name: Sync Equipment Tracker & Dashboard Data
 # Equipment Tracker and the Dashboard read a fast, recent snapshot instead
 # of waiting on Apps Script's cold-start + Sheets-read latency on every
 # page load. See sync/sync-equipment-data.mjs for the actual logic.
+#
+# Runs every 30 minutes: a Supabase scheduled job starts it through
+# workflow_dispatch (sync/sync_cron.sql, ARC-603), because GitHub's own
+# schedule below only fires a few times a day. That schedule stays as a
+# backup.
 on:
   schedule:
     - cron: '*/30 * * * *'
@@ -14,6 +19,11 @@ on:
         description: 'Sync only this one project_key (leave blank to sync all)'
         required: false
         default: ''
+
+# One sync at a time: a run that starts while another is going waits for it.
+concurrency:
+  group: sync-equipment-tracker-data
+  cancel-in-progress: false
 
 jobs:
   sync:
