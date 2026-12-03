@@ -345,3 +345,9 @@ body.dark-mode .eq-ds .eq-mf-foot { border-color: #3a3f42; }
 #bridge-view.br-old-window #bridge-view-container { display: block !important; height: 0 !important; min-height: 0 !important; overflow: visible !important; visibility: hidden; }
 .br-ds .br-bf { min-height: 32px; padding: 4px 8px; font-size: 13px; width: 100%; min-width: 72px; }
 .br-ds .br-bf[type="date"] { min-width: 132px; }
+
+/* Equipment: loading spinner and "Show more" bar. */
+.eq-ds .eq-spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; margin-right: 6px; animation: eq-spin .8s linear infinite; }
+@keyframes eq-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .eq-ds .eq-spin { animation: none; } }
+.eq-ds .eq-more { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; padding: 12px 0; }

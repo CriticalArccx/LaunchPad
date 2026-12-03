@@ -40,6 +40,8 @@ async function eqLoad(force) {
             checklistTypesByPhase: (dataRes.data && dataRes.data.checklist_types_by_phase) || {}
         });
         eqDeriveLabels(eqUI.cfg);
+        eqResetCaches();
+        eqUI.limit = EQ_PAGE;
         eqUI.eqByNorm = new Map();
         (((dashRes.data && dashRes.data.data) || {}).equipment || []).forEach(e => {
             [e.name, e.equipment_id, e.tag].forEach(n => { if (n) eqUI.eqByNorm.set(eqNorm(n), e); });
@@ -187,8 +189,34 @@ function eqChkOpen(c, level) {
 function eqIssueOpen(i) { return !!String(i.text || '').trim() && !eqStatusIn(i.text, 'issueClosedStatuses'); }
 // A status without its wrapping parentheses.
 function eqStatusWord(v) { return String(v == null ? '' : v).trim().replace(/^\((.*)\)$/, '$1').trim(); }
+// Parsing a row's checklists and issues is the costly part of drawing, and
+// each view asks for the same row many times, so each render parses a row
+// once (eqMemo) and looks up next activities from one index (eqNextIdx).
+let eqMemoMap = new WeakMap();
+function eqMemo(row, key, fn) {
+    let m = eqMemoMap.get(row);
+    if (!m) { m = {}; eqMemoMap.set(row, m); }
+    return key in m ? m[key] : (m[key] = fn());
+}
+let eqNextIdx = null;
+function eqNextLines() {
+    if (eqNextIdx) return eqNextIdx;
+    const today = schedDayKey(new Date());
+    eqNextIdx = new Map();
+    ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || []).forEach(r => {
+        if (!r || r.day_label < today || (r.line_status && r.line_status !== 'live')) return;
+        const k = eqNorm(r.asset);
+        if (!k) return;
+        const cur = eqNextIdx.get(k);
+        if (!cur || String(r.day_label).localeCompare(String(cur.day_label)) < 0) eqNextIdx.set(k, r);
+    });
+    return eqNextIdx;
+}
+function eqResetCaches() { eqMemoMap = new WeakMap(); eqNextIdx = null; }
+
 function eqGateLabel(l) { return ((eqUI.cfg.gateLabelByPhase || {})[l]) || 'Gate'; }
-function eqGates(row, l) {
+function eqGates(row, l) { return eqMemo(row, 'g' + l, () => eqGatesRaw(row, l)); }
+function eqGatesRaw(row, l) {
     const out = [];
     const g = eqGateLabel(l);
     const esc = g.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -206,7 +234,8 @@ function eqGates(row, l) {
     }
     return out;
 }
-function eqSupports(row, l) {
+function eqSupports(row, l) { return eqMemo(row, 's' + l, () => eqSupportsRaw(row, l)); }
+function eqSupportsRaw(row, l) {
     const types = ((eqUI.cfg.supportTypesByPhase || {})[l]) || ((eqUI.cfg.checklistTypesByPhase || {})[l]) || [];
     const out = [];
     types.forEach(t => {
@@ -220,7 +249,8 @@ function eqSupports(row, l) {
     });
     return out;
 }
-function eqIssues(row) {
+function eqIssues(row) { return eqMemo(row, 'i', () => eqIssuesRaw(row)); }
+function eqIssuesRaw(row) {
     const out = [];
     for (let i = 1; i <= 200; i++) {
         const v = row[`Issue ${i}`];
@@ -236,9 +266,8 @@ function eqRecord(row) {
     const e = eqUI.eqByNorm.get(eqNorm(row.Asset)) || {};
     const issues = eqIssues(row).filter(eqIssueOpen);
     const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + (eqShowGate(l) ? eqGates(row, l) : []).concat(eqShowSupp(l) ? eqSupports(row, l) : []).filter(c => eqChkOpen(c, l)).length, 0);
-    const lines = ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || [])
-        .filter(r => eqNorm(r.asset) === eqNorm(row.Asset) && r.day_label >= schedDayKey(new Date()) && (!r.line_status || r.line_status === 'live'))
-        .sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)));
+    const nx = eqNextLines().get(eqNorm(row.Asset));
+    const lines = nx ? [nx] : [];
     return {
         row, ref: String(row.Asset || 'N/A'), link: row.Asset_Link || '', area: String(row.Area || ''),
         title: e.type || e.name || '', phase: e.building_phase || '', state: eqAssetState(row),
@@ -277,9 +306,9 @@ function eqFiltersShown() {
 function eqFilterCount() { return EQ_FILTERS.filter(f => eqSel(f[0]).length).length + (eqUI.incOnly ? 1 : 0); }
 function eqPassesFilters(r) { return EQ_FILTERS.every(f => { const v = eqSel(f[0]); return !v.length || v.includes(String(f[2](r) == null ? '' : f[2](r))); }); }
 
-function eqFiltered() {
+function eqFiltered(all) {
     const q = eqUI.q.trim().toLowerCase();
-    return eqUI.rows.map(eqRecord).filter(r =>
+    return (all || eqUI.rows.map(eqRecord)).filter(r =>
         eqPassesFilters(r) &&
         (!eqUI.incOnly || eqIncomplete(r)) &&
         (!q || [r.ref, r.area, r.title, r.l2, r.l3, r.l4].some(v => String(v).toLowerCase().includes(q)) ||
@@ -296,13 +325,36 @@ function eqLvBadge(text, type) {
     return eqBadge(eqToneState[eqTone(text, type, true)], String(text));
 }
 
+// Large projects: the views draw EQ_PAGE assets at a time ("Show more").
+const EQ_PAGE = 150;
+function eqLoadingHtml(msg) { return `<div class="lp-empty" role="status" aria-live="polite"><span class="eq-spin" aria-hidden="true"></span> ${eqEsc(msg)}</div>`; }
+// Opening the screen: show the loading state first, then draw on the next
+// frame so the click responds straight away.
+function eqRenderSoon() {
+    const box = document.getElementById('eq-ds');
+    if (!box) return;
+    if (!box.firstElementChild || !box.querySelector('.stats-grid')) box.innerHTML = eqLoadingHtml('Loading equipment…');
+    clearTimeout(eqUI._rt);
+    eqUI._rt = setTimeout(() => requestAnimationFrame(eqRender), 0);
+}
 function eqRender() {
     const box = document.getElementById('eq-ds');
     if (!box) return;
-    if (eqUI.loading && !eqUI.rows.length) { box.innerHTML = '<div class="lp-empty">Loading equipment…</div>'; return; }
+    if (eqUI.loading && !eqUI.rows.length) { box.innerHTML = eqLoadingHtml('Loading equipment…'); return; }
     if (eqUI.error) { box.innerHTML = `<div class="lp-empty">${eqEsc(eqUI.error)}</div>`; return; }
+    try { eqRenderInner(box); }
+    catch (e) {
+        console.error('Equipment could not be drawn', e);
+        box.innerHTML = `<div class="lp-empty">The equipment view could not be drawn. <button type="button" class="btn btn-outline" onclick="eqResetCaches(); eqUI.view = 'list'; eqUI.limit = EQ_PAGE; eqRender();">Show the list</button></div>`;
+    }
+}
+function eqRenderInner(box) {
+    eqNextIdx = null;
     const all = eqUI.rows.map(eqRecord);
-    const list = eqFiltered();
+    const list = eqFiltered(all);
+    if (!eqUI.limit) eqUI.limit = EQ_PAGE;
+    const shown = list.length > eqUI.limit ? list.slice(0, eqUI.limit) : list;
+    const more = list.length - shown.length;
     const by = {}; all.forEach(r => { by[r.state] = (by[r.state] || 0) + 1; });
     const n = k => by[k] || 0;
     const stats = [['Assets tracked', all.length, ''], ['Released', n('success'), ''], ['Installation in progress', n('inProgress'), ''], ['On hold', n('failure'), 'Blocked by Gating Issues']];
@@ -323,7 +375,8 @@ function eqRender() {
         </div>
         ${eqUI.filtersOpen ? lpFilterPanel('eq', eqFilterFields(all), eqFilterCount(), `${list.length} of ${all.length} assets`) : ''}
       </div>
-      <div class="eq-view">${list.length ? eqViewHtml(list) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>`;
+      <div class="eq-view">${list.length ? eqViewHtml(shown) : '<div class="lp-empty">Nothing matches this search or filter.</div>'}</div>
+      ${more ? `<div class="eq-more"><span class="lp-muted">Showing ${shown.length} of ${list.length} assets.</span><button type="button" class="btn btn-outline" data-eqmore="1">Show ${Math.min(EQ_PAGE, more)} more</button>${more > EQ_PAGE ? `<button type="button" class="btn btn-outline" data-eqmore="all">Show all ${list.length}</button>` : ''}</div>` : ''}`;
     eqWire(box);
 }
 
@@ -393,9 +446,14 @@ function eqViewHtml(list) {
     // Checklists (default): gate tiles and overall status per level; a level
     // opens to its support checklists; issues as tiles.
     const lv = eqLevels().filter(l => eqUI.groups[l]);
-    const maxG = l => eqShowGate(l) ? Math.max(1, ...list.map(r => eqGates(r.row, l).length)) : 0;
-    const maxS = l => eqShowSupp(l) && eqUI.open[l] ? Math.max(1, ...list.map(r => eqSupports(r.row, l).length)) : 0;
-    const maxI = eqUI.groups.ISS && eqUI.open.ISS ? Math.max(1, ...list.map(r => eqIssues(r.row).length)) : 0;
+    const mx = (fn) => list.reduce((m, r) => Math.max(m, fn(r)), 1);
+    const MG = {}, MS = {};
+    lv.forEach(l => {
+        MG[l] = eqShowGate(l) ? mx(r => eqGates(r.row, l).length) : 0;
+        MS[l] = eqShowSupp(l) && eqUI.open[l] ? mx(r => eqSupports(r.row, l).length) : 0;
+    });
+    const maxG = l => MG[l], maxS = l => MS[l];
+    const maxI = eqUI.groups.ISS && eqUI.open.ISS ? mx(r => eqIssues(r.row).length) : 0;
     const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
     const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
     const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
@@ -434,7 +492,8 @@ function eqGroupToggles(withExpand) {
 function eqWire(box) {
     box.onclick = e => {
         const t = e.target;
-        const v = t.closest('[data-eqview]'); if (v) { eqUI.view = v.dataset.eqview; eqRender(); return; }
+        const mo = t.closest('[data-eqmore]'); if (mo) { eqUI.limit = mo.dataset.eqmore === 'all' ? Infinity : (eqUI.limit || EQ_PAGE) + EQ_PAGE; eqRender(); return; }
+        const v = t.closest('[data-eqview]'); if (v) { eqUI.view = v.dataset.eqview; eqUI.limit = EQ_PAGE; eqRender(); return; }
         if (t.closest('[data-eqinc]')) { eqUI.incOnly = !eqUI.incOnly; eqRender(); return; }
         if (t.closest('[data-eqfilters]')) { eqUI.filtersOpen = !eqUI.filtersOpen; eqRender(); const b = document.querySelector('#eq-ds [data-eqfilters].fbtn'); if (b) b.focus(); return; }
         if (t.closest('[data-eqclear]')) { eqUI.f = {}; eqUI.incOnly = false; eqUI.pop = null; eqRender(); return; }
@@ -450,7 +509,7 @@ function eqWire(box) {
         if (a) { eqUI.sel = a.dataset.asset; eqRender(); eqOpenAsset(a.dataset.asset); }
     };
     const q = box.querySelector('#eq-search');
-    if (q) q.oninput = () => { eqUI.q = q.value; clearTimeout(eqUI._t); eqUI._t = setTimeout(() => { eqRender(); const n = document.getElementById('eq-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
+    if (q) q.oninput = () => { eqUI.q = q.value; eqUI.limit = EQ_PAGE; clearTimeout(eqUI._t); eqUI._t = setTimeout(() => { eqRender(); const n = document.getElementById('eq-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     box.onchange = e => {
         const c = e.target.closest('[data-eqmsv]');
         if (!c) return;
@@ -458,6 +517,7 @@ function eqWire(box) {
         const sel = eqSel(k).filter(v => v !== c.value);
         if (c.checked) sel.push(c.value);
         if (sel.length) eqUI.f[k] = sel; else delete eqUI.f[k];
+        eqUI.limit = EQ_PAGE;
         eqRender();
         const n = document.querySelector(`#eq-ds [data-eqmsv="${k}"][value="${CSS.escape(c.value)}"]`); if (n) n.focus();
     };
@@ -485,7 +545,8 @@ function eqOpenAsset(tag) {
 // "Filtered" follows the search and Filters panel.
 function eqExport() {
     if (typeof lpOpenExportPanel !== 'function') return;
-    const all = eqUI.rows.map(eqRecord), list = eqFiltered();
+    eqNextIdx = null;
+    const all = eqUI.rows.map(eqRecord), list = eqFiltered(all);
     lpOpenExportPanel({
         title: 'Export · Equipment', report: 'Equipment Tracker', slug: 'equipment',
         filtered: () => list, all: () => all,
@@ -507,6 +568,7 @@ function eqOpenSystemConfig() {
 function eqCloseClassic() {
     const host = document.getElementById('equipment-tracker-view');
     if (host) host.classList.remove('eq-classic');
+    eqRenderSoon();
     eqLoad(true);
 }
 
@@ -537,6 +599,6 @@ if (typeof updatePageBand === 'function') {
     const _bandUpd = updatePageBand;
     updatePageBand = function (viewType, navBtn) {
         _bandUpd(viewType, navBtn);
-        if (viewType === 'equipment') { eqEnsureMount(); eqRender(); eqLoad(); }
+        if (viewType === 'equipment') { eqEnsureMount(); eqRenderSoon(); eqLoad(); }
     };
 }
