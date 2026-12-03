@@ -3398,6 +3398,7 @@ async function addReadyItemsToDay(targetDate, targetRowsDiv) {
         const emptyRow = targetEmptyRows[i];
         
         emptyRow.setAttribute('data-occupied', 'true');
+        emptyRow.setAttribute('data-slot-unchecked', 'true'); // reserved here; lpClaimSlot still checks the database
         emptyRow.style.display = 'flex'; 
         
         // Grab the ID of this specific row to trigger the lookup
@@ -9895,9 +9896,13 @@ async function lpClaimSlot(row, rowNum, dayLabel) {
     const redirect = __slotRedirects.get(rowNum);
     if (redirect && redirect.until > Date.now()) return redirect.to;
     if (__slotClaims.has(rowNum)) return __slotClaims.get(rowNum);
-    if (row.getAttribute('data-occupied') === 'true') return rowNum;
+    // A row marked occupied holds a line this browser already shows, unless
+    // a batch add only reserved it here (data-slot-unchecked) and it has not
+    // been checked against the database yet.
+    if (row.getAttribute('data-occupied') === 'true' && row.getAttribute('data-slot-unchecked') !== 'true') return rowNum;
     const claim = (async () => {
         const { data, error } = await _supabase.from(T('BackEndData')).select('*').eq('id', parseInt(rowNum, 10)).maybeSingle();
+        row.removeAttribute('data-slot-unchecked');
         if (error) { console.warn('Could not check the Schedule slot before saving; saving as before.', error); return rowNum; }
         if (lpDbRowIsBlank(data)) return rowNum;
         // Taken. Keep what was typed here, then show the line that's really there.
@@ -11742,6 +11747,7 @@ async function moveOrCopyToDay(targetDate, targetRowsDiv) {
         const emptyRow = targetEmptyRows[i];
 
         emptyRow.setAttribute('data-occupied', 'true');
+        emptyRow.setAttribute('data-slot-unchecked', 'true'); // reserved here; lpClaimSlot still checks the database
         emptyRow.style.display = 'flex';
 
         // Grab the ID of this specific row to trigger the lookup
@@ -11774,8 +11780,17 @@ async function moveOrCopyToDay(targetDate, targetRowsDiv) {
             saveCell(el, content, col, true); // Save to Supabase
         }
 
+        // The slot check may have moved this line to another free slot
+        // (someone else had just filled this one), or found none free.
+        const savedTo = await lpClaimSlot(emptyRow, String(rowNum), targetDate);
+        if (!savedTo) {
+            console.warn('Bulk ' + currentBulkAction + ': no free line on ' + targetDate + ' for row ' + item.oldRowId + '; the original was kept.');
+            continue;
+        }
+        const newRowId = parseInt(savedTo, 10);
+
         bridgeOps.push({
-            oldRowId: item.oldRowId, newRowId: rowNum, newDayLabel: targetDate,
+            oldRowId: item.oldRowId, newRowId: newRowId, newDayLabel: targetDate,
             activity: item.data.col3, asset: item.data.col4, tradePartners: item.data.col6
         });
 
@@ -11785,7 +11800,7 @@ async function moveOrCopyToDay(targetDate, targetRowsDiv) {
         }
 
         // INSTANT LOOKUP: Force the row to fetch its status immediately
-        lookupColumn5Value(rowNum, targetDate, false);
+        lookupColumn5Value(newRowId, targetDate, false);
     }
 
     uncheckAll();
@@ -13453,6 +13468,7 @@ function commitBatchAddToDay(targetDate, targetRowsDiv, previewRows) {
     previewRows.forEach((r, rowIndex) => {
         const emptyRow = emptyRows[rowIndex];
         emptyRow.setAttribute('data-occupied', 'true');
+        emptyRow.setAttribute('data-slot-unchecked', 'true'); // reserved here; lpClaimSlot still checks the database
         emptyRow.style.display = 'flex';
 
         const rowNum = parseInt(emptyRow.id.replace('row-wrapper-', ''));
