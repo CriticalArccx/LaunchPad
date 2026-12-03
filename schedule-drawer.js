@@ -10,7 +10,7 @@
 // "Mark complete" / "Open in The Bridge" actions.
 
 const SCHED_COL_NAMES = {
-    1: 'Time', 2: 'Place', 3: 'Activity', 4: 'Asset', 5: 'Status', 6: 'Trade partners',
+    1: 'Time', 2: 'Place', 3: 'Activity', 4: 'Asset', 5: 'Cx Status', 6: 'Trade partners',
     7: 'Result', 8: 'Notes', 9: 'Duration', 10: 'LOTO', 11: 'People'
 };
 
@@ -118,7 +118,7 @@ function schedOpenLine(row) {
         </div>
         <dl class="lp-drawer-fields">
           ${fields.map(([k, val]) => `<div><dt>${schedEsc(k)}</dt><dd>${val ? schedEsc(val) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}
-          ${stored.text ? `<div><dt>${schedEsc(schedColName(5) || 'Status')} (site Sheet)</dt><dd>${stored.link ? `<a href="${schedEsc(stored.link)}" target="_blank" rel="noopener">${schedEsc(stored.text)}</a>` : schedEsc(stored.text)}</dd></div>` : ''}
+          ${stored.text ? `<div><dt>${schedEsc(schedColName(5) || 'Cx Status')} (site Sheet)</dt><dd>${stored.link ? `<a href="${schedEsc(stored.link)}" target="_blank" rel="noopener">${schedEsc(stored.text)}</a>` : schedEsc(stored.text)}</dd></div>` : ''}
         </dl>
         <section class="lp-drawer-open" aria-label="Open items" hidden></section>
         ${asset ? `<div class="lp-drawer-asset"><span class="lp-drawer-asset-t"><span class="lbl">Asset</span><span class="lp-drawer-asset-tag">${schedEsc(asset)}</span></span>

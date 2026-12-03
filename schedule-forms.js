@@ -11,7 +11,7 @@
 
 const SCHED_EXPORT_COLS = [
     ['date', 'Date'], ['time', 'Time'], ['place', 'Place'], ['activity', 'Activity'], ['asset', 'Asset'],
-    ['status', 'Status'], ['state', 'Line status'], ['trade_partners', 'Trade partners'], ['result', 'Result'],
+    ['status', 'Cx Status'], ['state', 'Line status'], ['trade_partners', 'Trade partners'], ['result', 'Result'],
     ['notes', 'Notes'], ['duration', 'Duration'], ['loto', 'LOTO'], ['people', 'People']
 ];
 // Data key -> Schedule column number, for the project's own column names

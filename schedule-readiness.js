@@ -144,7 +144,7 @@ async function schedReadinessLoad() {
             console.warn('Readiness data could not be loaded', e);
             // Keep the last good data if there is any; otherwise lines show the
             // site Sheet's own Status. Retry or a Schedule reload tries again.
-            schedReady.error = 'LaunchPad\'s open item checks could not be loaded. The Status column still shows the site Sheet\'s status.';
+            schedReady.error = 'LaunchPad\'s open item checks could not be loaded. The Cx Status column still shows the site Sheet\'s status.';
         } finally {
             schedReady.loading = false;
             schedReadyNotice();

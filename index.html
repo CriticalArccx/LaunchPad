@@ -2694,7 +2694,7 @@ const defaultScheduleConfig = [
     { id: 2, name: 'Place', visible: true, width: 10 },
     { id: 3, name: 'Activity', visible: true, width: 15 },
     { id: 4, name: 'Asset', visible: true, width: 15 },
-    { id: 5, name: 'Status', visible: true, width: 10 },
+    { id: 5, name: 'Cx Status', visible: true, width: 10 },
     { id: 6, name: 'Trade Partners', visible: true, width: 15 },
     { id: 7, name: 'Result', visible: true, width: 10 },
     { id: 8, name: 'Notes', visible: true, width: 10 },
@@ -2903,7 +2903,7 @@ async function loadScheduleConfig() {
             LP_CACHE.set('statusRefreshSchedule', statusRefreshSchedule);
         }
         if (row && row.column_config && row.column_config.length) {
-            scheduleColConfig = row.column_config;
+            scheduleColConfig = lpColsForDisplay(row.column_config);
             
             if (!scheduleColConfig.find(c => c.id === 9)) {
                 scheduleColConfig.push({ id: 9, name: 'Duration', visible: true, width: 5 });
@@ -3037,6 +3037,19 @@ function updateHeaderUser(user) {
 }
 
 let scheduleColConfig = defaultScheduleConfig; // Now defaults to global variable
+
+// The Status column (id 5) is labelled "Cx Status" in this UI (product owner,
+// 2026-12-03). Label only: a project still saving the default name "Status"
+// shows it as "Cx Status", and it is saved back as "Status" so the saved
+// settings (and the live version reading them) are unchanged. A project's
+// own custom name is left alone.
+function lpColsForDisplay(list) {
+    if (Array.isArray(list)) list.forEach(c => { if (c && Number(c.id) === 5 && String(c.name || '').trim().toLowerCase() === 'status') c.name = 'Cx Status'; });
+    return list;
+}
+function lpColsForSave(list) {
+    return Array.isArray(list) ? list.map(c => (c && Number(c.id) === 5 && String(c.name || '').trim() === 'Cx Status') ? Object.assign({}, c, { name: 'Status' }) : c) : list;
+}
 
 // Which Result (col 7) values should prompt the user to reschedule the
 // activity onto a new date when picked in a Schedule row — set in the
@@ -8326,7 +8339,7 @@ async function continueStartAppAfterProject(user) {
             const cachedBlackoutDates = LP_CACHE.get('blackoutDates');
             const cachedStatusRefreshSchedule = LP_CACHE.get('statusRefreshSchedule');
 
-            if (cachedColConfig) { scheduleColConfig = cachedColConfig; renderDynamicHeaders(); }
+            if (cachedColConfig) { scheduleColConfig = lpColsForDisplay(cachedColConfig); renderDynamicHeaders(); }
             if (cachedRescheduleTriggers) { rescheduleTriggerResults = cachedRescheduleTriggers; }
             if (cachedStatusColorRules) { statusColorRules = cachedStatusColorRules; }
             if (cachedIncludedDays) { includedDays = cachedIncludedDays; }
@@ -8985,7 +8998,7 @@ async function saveAllSettings(btn) {
         // column_config/reschedule_trigger_results save down with it too.
         const scheduleConfigPayload = {
             project_key: window.LP_CONFIG.projectKey,
-            column_config: scheduleColConfig,
+            column_config: lpColsForSave(scheduleColConfig),
             reschedule_trigger_results: rescheduleTriggerResults,
             status_color_rules: statusColorRules,
             included_days: includedDays,
@@ -9680,7 +9693,7 @@ function enterLayoutEditMode() {
 }
 
 function cancelLayoutEdits() {
-    scheduleColConfig = backupColConfig; // Restore the backup
+    scheduleColConfig = lpColsForDisplay(backupColConfig); // Restore the backup
     applyColumnWidths(); // Snap back to original sizes
     document.body.classList.remove('layout-edit-mode');
 }
@@ -9693,7 +9706,7 @@ async function saveLayoutEdits() {
     try {
         const { error } = await _supabase.from('launchpad_schedule_config').upsert({
             project_key: window.LP_CONFIG.projectKey,
-            column_config: scheduleColConfig,
+            column_config: lpColsForSave(scheduleColConfig),
             updated_by: window.__currentUserEmail || null
         }, { onConflict: 'project_key' });
         if (error) throw error;
