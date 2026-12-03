@@ -1,0 +1,821 @@
+// Settings page (ArcLab redesign, ARC-532).
+//
+// The canvas Settings artboard, shown in the main app area as the
+// "settings" view (the nav's Settings button opens it):
+//   Schedule                  Open item rules & checklist types (admins edit,
+//                             everyone else reads). Saved to
+//                             launchpad_schedule_config.readiness_rules as
+//                             { version: 2, tree, types, status } (see
+//                             schedule-readiness.js), with an explicit Save.
+//   Equipment Status Tracker  Phase rules, read-only: they belong to each
+//                             project's Google Sheet and sync into
+//                             launchpad_equipment_tracker_data.phase_rules.
+//   Project                   Appearance (light / dark header), plus links
+//                             to Manage access, Asset attributes, Dropdown
+//                             lists and Modules (existing screens, admins).
+//   Module settings           Each module's own settings (admins).
+
+const ST_PHASES = [['L2', 'L2 installation verification'], ['L3', 'L3 start-up verification'], ['L4', 'L4 functional testing']];
+// Issues are picked as Gating Issues or Non-Gating Issues (product owner,
+// 2026-12-01); they are still saved as item "issue" with sev, so older
+// rules keep working. "All issues" only shows for an older rule that has it.
+const ST_KINDS = ['Checklist', 'Test', 'Gating Issues', 'Non-Gating Issues', 'Tamper seal'];
+// The rule builder's item choices: no "Tamper seal" when Tamper Seals is off
+// for this project, unless a saved rule already uses it (so it still reads).
+function stKindsShown(lf) {
+    const cur = stKindName(lf);
+    let k = ST_KINDS.filter(x => x !== 'Tamper seal' || typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals') || cur === x);
+    if (lf.item === 'issue' && cur === 'All issues') k = k.concat(['All issues']);
+    return k;
+}
+const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues': 'issue', 'Non-Gating Issues': 'issue', 'All issues': 'issue', 'Tamper seal': 'seal' };
+const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
+const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal' };
+const stKindName = lf => lf.item !== 'issue' ? ST_KIND_NAME[lf.item] : lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'All issues';
+const ST_STATES = { checklist: ['Open', 'Not closed', 'Not Cx complete'], test: ['Not passed', 'Failed'], issue: ['Open'], seal: ['Broken', 'Not applied', 'Re-inspection due'] };
+const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
+const ST_MODULES = [
+    ['schedule', 'Schedule', 'Columns, system data and schedule options'],
+    ['equipment', 'Equipment Tracker', 'System config'],
+    ['tamperseals', 'Tamper Seals', 'Seal tracker settings'],
+    ['dashboard', 'Dashboard', 'Dashboard settings'],
+    ['powerflow', 'Power Flow', 'Match-up settings']
+];
+const ST_TITLES = { sched: 'Schedule settings', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+
+const stUI = {
+    sec: 'sched',
+    sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
+    eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
+    appStatus: ''
+};
+
+const stEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const stIsAdmin = () => window.userRole === 'admin';
+const stClone = x => JSON.parse(JSON.stringify(x));
+const stCaret = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const stOpt = (list, cur) => {
+    const l = list.slice();
+    if (cur && !l.includes(cur)) l.push(cur);
+    return l.map(o => `<option value="${stEsc(o)}"${o === cur ? ' selected' : ''}>${stEsc(o)}</option>`).join('');
+};
+
+if (typeof PAGE_BANDS === 'object' && PAGE_BANDS && !PAGE_BANDS.settings) {
+    PAGE_BANDS.settings = { title: 'Settings', desc: 'Open item rules and appearance for this project; admins also see phase rules and each module\'s own settings.' };
+}
+
+// ---------- Mount and routing ----------
+function stEnsureMount() {
+    if (document.getElementById('st-ds')) return;
+    let host = document.getElementById('settings-view');
+    if (!host) {
+        const fb = document.getElementById('feedback-view');
+        if (!fb || !fb.parentNode) return;
+        host = document.createElement('div');
+        host.id = 'settings-view';
+        host.style.display = 'none';
+        fb.parentNode.insertBefore(host, fb);
+    }
+    host.classList.add('st-host');
+    const box = document.createElement('div');
+    box.id = 'st-ds';
+    box.className = 'lp-ds st-ds';
+    host.appendChild(box);
+    box.addEventListener('click', stOnClick);
+    box.addEventListener('change', stOnChange);
+    box.addEventListener('input', stOnInput);
+    box.addEventListener('keydown', stOnKey);
+}
+
+// Open the Settings page, optionally on a section ('sched' | 'eq' | 'app').
+// opts.activity opens that activity's rule.
+function lpOpenSettings(section, opts) {
+    stEnsureMount();
+    if (section && ST_TITLES[section]) stUI.sec = section;
+    if (!stIsAdmin() && stUI.sec === 'sched' && !section) stUI.sec = 'app';
+    if (!stIsAdmin() && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
+    if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
+    const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
+    if (window.__currentView !== 'settings' && typeof switchMainView === 'function' && btn) switchMainView('settings', btn);
+    else { stRender(); stLoad(); }
+}
+
+if (typeof updatePageBand === 'function') {
+    const _stUpd = updatePageBand;
+    updatePageBand = function (viewType, navBtn) {
+        if (viewType === 'settings') stEnsureMount();
+        _stUpd(viewType, navBtn);
+        if (viewType === 'settings') { stRender(); stLoad(); }
+    };
+}
+
+(function stInit() {
+    const go = () => {
+        stEnsureMount();
+        const b = document.getElementById('nav-settings');
+        if (b) b.onclick = () => lpOpenSettings();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+
+// ---------- Loading ----------
+function stLoad() {
+    if (stUI.sec === 'sched') stLoadSched();
+    if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
+}
+
+async function stLoadSched(force) {
+    const S = stUI.sched;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || S.loading || (S.key === key && S.loaded && !force)) { stApplyWant(); return; }
+    S.loading = true; S.key = key; S.err = ''; S.colMissing = false;
+    stRender();
+    try {
+        const [res] = await Promise.all([
+            _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
+            typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null
+        ]);
+        if (res.error && res.error.code === '42703') S.colMissing = true;
+        else if (res.error) throw res.error;
+        stSetDraft(res.data && res.data.readiness_rules);
+        S.loaded = true;
+    } catch (e) {
+        console.warn('Open item rules could not be loaded', e);
+        S.err = 'The open item rules could not be loaded. Check your connection and try again.';
+    } finally {
+        S.loading = false;
+        stApplyWant();
+        stRender();
+    }
+}
+
+function stSetDraft(raw) {
+    const S = stUI.sched;
+    const c = schedRulesToV2(raw || {});
+    if (!c.types) c.types = schedDefaultTypes();
+    if (!c.status) c.status = stClone(SCHED_STATUS_DEFAULT);
+    S.draft = c;
+    S.base = JSON.stringify(c);
+    S.status = '';
+    if (!Object.keys(S.open).length && c.tree[0]) S.open = { [c.tree[0].id]: true };
+}
+
+function stApplyWant() {
+    const S = stUI.sched;
+    if (!S.wantAct || !S.draft) return;
+    const a = schedRuleFor(S.wantAct, S.draft);
+    if (a) S.open = Object.assign({}, S.open, { [a.id]: true });
+    else if (stIsAdmin()) S.newAct = S.wantAct;
+    S.wantAct = null;
+}
+
+async function stLoadEq(force) {
+    const E = stUI.eq;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || E.loading || (E.key === key && E.loaded && !force)) return;
+    E.loading = true; E.key = key; E.err = '';
+    stRender();
+    try {
+        const { data, error } = await _supabase.from('launchpad_equipment_tracker_data')
+            .select('data, phase_rules, synced_at').eq('project_key', key).maybeSingle();
+        if (error) throw error;
+        E.rules = (data && Array.isArray(data.phase_rules)) ? data.phase_rules : [];
+        E.rows = (data && Array.isArray(data.data)) ? data.data : [];
+        E.syncedAt = (data && data.synced_at) || null;
+        E.loaded = true;
+    } catch (e) {
+        console.warn('Phase rules could not be loaded', e);
+        E.err = 'The phase rules could not be loaded. Check your connection and try again.';
+    } finally {
+        E.loading = false;
+        stRender();
+    }
+}
+
+// ---------- Saving (open item rules) ----------
+const stDirty = () => !!stUI.sched.draft && JSON.stringify(stUI.sched.draft) !== stUI.sched.base;
+
+async function stSave() {
+    const S = stUI.sched;
+    if (!stIsAdmin() || !S.draft || S.saving || S.colMissing) return;
+    const key = LP_CONFIG.projectKey;
+    const cfg = { version: 2, tree: S.draft.tree, types: S.draft.types, status: S.draft.status };
+    S.saving = true; S.status = 'Saving…';
+    stRender();
+    try {
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .upsert({ project_key: key, readiness_rules: cfg, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) {
+            if (error.code === '42703') { S.colMissing = true; S.status = ''; }
+            else S.status = 'Not saved: ' + (error.message || 'try again');
+            return;
+        }
+        S.base = JSON.stringify(S.draft);
+        S.status = 'Saved';
+        if (typeof schedSetRules === 'function' && schedReady.key === key) schedSetRules(stClone(cfg));
+        if (typeof autoCleanUI === 'function') autoCleanUI();
+    } catch (e) {
+        S.status = 'Not saved: ' + (e.message || 'try again');
+    } finally {
+        S.saving = false;
+        stRender();
+    }
+}
+
+function stDiscard() {
+    const S = stUI.sched;
+    if (!S.base) return;
+    S.draft = JSON.parse(S.base);
+    S.status = 'Changes discarded';
+    stRender();
+}
+
+// Change the draft, then redraw.
+function stMut(fn, msg) {
+    const S = stUI.sched;
+    if (!stIsAdmin() || !S.draft) return;
+    fn(S.draft);
+    S.status = msg || '';
+    stRender();
+}
+
+// ---------- Nav actions (existing screens) ----------
+function stNavBtn(view) {
+    return document.querySelector(`#sidebar .nav-item[onclick*="switchMainView('${view}'"]`);
+}
+
+function stOpenConfigAt(selector) {
+    if (typeof openScheduleConfigModal !== 'function') return;
+    openScheduleConfigModal();
+    setTimeout(() => {
+        const t = document.querySelector(selector);
+        if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, 60);
+}
+
+async function stOpenModule(view) {
+    const btn = stNavBtn(view);
+    if (btn) btn.click();
+    if (typeof ensureViewMounted === 'function') { try { await ensureViewMounted(view); } catch (e) { /* the module shows its own error */ } }
+    await new Promise(r => setTimeout(r, 60));
+    if (view === 'schedule') openScheduleConfigModal();
+    else if (view === 'equipment') { if (typeof eqOpenSystemConfig === 'function') eqOpenSystemConfig(); }
+    else if (view === 'tamperseals') {
+        if (typeof tsOpenTools === 'function') tsOpenTools(true);
+        const el = document.querySelector('tamperseal-view');
+        if (el && typeof el.openSettings === 'function') el.openSettings();
+    } else if (view === 'powerflow') {
+        if (typeof pfOpenTools === 'function') pfOpenTools('matchup');
+        const el = document.querySelector('powerflow-view');
+        if (el && typeof el.openSettings === 'function') el.openSettings();
+    } else if (view === 'dashboard') { if (typeof openDashboardSettingsModal === 'function') openDashboardSettingsModal(); }
+}
+
+function stAction(a) {
+    if (!stIsAdmin()) return;
+    if (a === 'access') {
+        const p = document.getElementById('admin-panel');
+        if (typeof toggleAdminPanel === 'function' && (!p || p.style.display === 'none' || !p.style.display)) toggleAdminPanel();
+    } else if (a === 'attributes') {
+        const b = stNavBtn('attributes');
+        if (b && typeof switchMainView === 'function') switchMainView('attributes', b);
+    } else if (a === 'dropdowns') stOpenConfigAt('#settings-container');
+    else if (a === 'modules') stOpenConfigAt('#cfg-nav-schedule');
+    else if (a.startsWith('mod:')) stOpenModule(a.slice(4));
+}
+
+function stGo(sec) {
+    if (!ST_TITLES[sec]) return;
+    stUI.sec = sec;
+    stRender();
+    stLoad();
+    const h = document.querySelector('#st-ds .st-main h1');
+    if (h) h.focus({ preventScroll: true });
+}
+
+function stSetTheme(dark) {
+    if (typeof setChromeDark === 'function') setChromeDark(dark);
+    try { localStorage.setItem(typeof LP_CHROME_DARK_KEY === 'string' ? LP_CHROME_DARK_KEY : 'launchpad_chrome_dark', dark ? 'enabled' : 'disabled'); } catch (e) { /* the choice still applies to this visit */ }
+    stUI.appStatus = (dark ? 'Dark' : 'Light') + ' theme on';
+    stRender();
+    const on = document.querySelector('#st-ds .theme-opt[aria-checked="true"]');
+    if (on) on.focus();
+}
+
+// ---------- Events ----------
+function stOnClick(e) {
+    const t = e.target.closest('[data-st]');
+    if (!t || t.disabled) return;
+    const S = stUI.sched;
+    const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
+    const act = t.dataset.st;
+    switch (act) {
+        case 'go': stGo(t.dataset.sec); break;
+        case 'nav': stAction(t.dataset.v); break;
+        case 'save': stSave(); break;
+        case 'discard': stDiscard(); break;
+        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stLoadSched(true); break;
+        case 'resync': stRunResync(); break;
+        case 'resyncStop': stResync.stop = true; stRender(); break;
+        case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
+        case 'types': S.typesOpen = !S.typesOpen; stRender(); break;
+        case 'addType': {
+            const v = String(S.newType || '').trim();
+            if (!v || S.draft.types.some(x => x.toLowerCase() === v.toLowerCase())) return;
+            S.newType = '';
+            stMut(d => { d.types.push(v); }, 'Added ' + v);
+            break;
+        }
+        case 'delType': { const n = S.draft.types[+t.dataset.i]; stMut(d => { d.types.splice(+t.dataset.i, 1); }, 'Removed ' + n); break; }
+        case 'toggle': { const id = S.draft.tree[a].id; S.open = Object.assign({}, S.open, { [id]: !S.open[id] }); stRender(); break; }
+        case 'expandAll': { const all = S.draft.tree.length && S.draft.tree.every(x => S.open[x.id]); const o = {}; S.draft.tree.forEach(x => { o[x.id] = !all; }); S.open = o; stRender(); break; }
+        case 'delAct': { const n = S.draft.tree[a].name; stMut(d => { d.tree.splice(a, 1); }, 'Removed ' + n); break; }
+        case 'addAct': {
+            const v = S.newAct;
+            if (!v || schedRuleFor(v, S.draft)) return;
+            const id = schedNid('ac');
+            S.newAct = '';
+            S.open = Object.assign({}, S.open, { [id]: true });
+            stMut(d => { d.tree.push({ id, name: v, branches: [{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', leaves: [] }] }); }, 'Added ' + v);
+            break;
+        }
+        case 'addIf': stMut(d => {
+            const bs = d.tree[a].branches;
+            const at = bs.findIndex(x => x.kind === 'else' || x.kind === 'always');
+            const vals = (schedReady.fieldValues || {})['Asset type'] || [];
+            const nb = { id: schedNid('br'), kind: 'if', field: 'Asset type', op: 'is', value: vals[0] || '', leaves: [] };
+            if (at >= 0 && bs[at].kind === 'always') bs[at].kind = 'else';
+            if (at >= 0) bs.splice(at, 0, nb); else bs.push(nb);
+        }, 'Branch added'); break;
+        case 'addElse': stMut(d => { const bs = d.tree[a].branches; bs.push({ id: schedNid('br'), kind: bs.length ? 'else' : 'always', field: '', op: 'is', value: '', leaves: [] }); }, 'Branch added'); break;
+        case 'delBr': stMut(d => {
+            const bs = d.tree[a].branches;
+            bs.splice(b, 1);
+            if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
+        }, 'Branch removed'); break;
+        case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', out: 'open' }); }, 'Check added'); break;
+        case 'delLeaf': stMut(d => { d.tree[a].branches[b].leaves.splice(l, 1); }, 'Check removed'); break;
+        case 'pv': {
+            S.pv = +t.dataset.i;
+            const smp = stSamples()[S.pv];
+            const hit = smp && schedRuleFor(smp.activity, S.draft);
+            if (hit) S.open = Object.assign({}, S.open, { [hit.id]: true });
+            stRender();
+            break;
+        }
+        case 'eqToggle': { const k = t.dataset.ph; stUI.eq.closed = Object.assign({}, stUI.eq.closed, { [k]: !stUI.eq.closed[k] }); stRender(); break; }
+        case 'epv': stUI.eq.pv = +t.dataset.i; stRender(); break;
+    }
+}
+
+function stOnChange(e) {
+    const t = e.target.closest('[data-stc]');
+    if (!t) return;
+    const S = stUI.sched;
+    const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
+    const v = t.value;
+    switch (t.dataset.stc) {
+        case 'navsel':
+            if (v.startsWith('sec:')) stGo(v.slice(4));
+            else { stAction(v); t.value = 'sec:' + stUI.sec; }
+            break;
+        case 'newAct': S.newAct = v; stRender(); break;
+        case 'bfield': stMut(d => { const x = d.tree[a].branches[b]; x.field = v; x.value = ((schedReady.fieldValues || {})[v] || [''])[0] || ''; }); break;
+        case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
+        case 'kind': stMut(d => {
+            const x = d.tree[a].branches[b].leaves[l];
+            x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0];
+            if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
+            if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
+            if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
+            if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
+        }); break;
+        case 'ctype': case 'level': case 'sev': case 'state': stMut(d => { d.tree[a].branches[b].leaves[l][t.dataset.stc] = v; }); break;
+        case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' ? 'warn' : 'open'; }); break;
+    }
+}
+
+function stOnInput(e) {
+    if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
+}
+
+function stOnKey(e) {
+    if (e.key === 'Enter' && e.target.dataset.sti === 'newType') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="addType"]'); if (b) b.click(); return; }
+    // Theme radios: arrow keys move the choice.
+    const r = e.target.closest('.theme-opt');
+    if (r && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        stSetTheme(r.dataset.v !== 'dark');
+    }
+}
+
+// ---------- Preview samples (real schedule lines) ----------
+function stIso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+// Up to six of this week's lines with an activity and asset, those with a
+// rule first; if this week has none, the most recent lines.
+function stSamples() {
+    const data = (typeof __lastScheduleData !== 'undefined' && Array.isArray(__lastScheduleData)) ? __lastScheduleData : [];
+    const ok = data.filter(r => r && r.activity && r.asset && r.day_label && (!r.line_status || r.line_status === 'live'));
+    const t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    const t7 = new Date(t0); t7.setDate(t7.getDate() + 6);
+    const from = stIso(t0), to = stIso(t7);
+    let pool = ok.filter(r => r.day_label >= from && r.day_label <= to);
+    if (!pool.length) pool = ok.slice().sort((x, y) => String(y.day_label).localeCompare(String(x.day_label))).slice(0, 30);
+    const draft = stUI.sched.draft;
+    const has = r => !!(draft && schedRuleFor(r.activity, draft));
+    pool = pool.slice().sort((x, y) => (has(y) - has(x)) || String(x.day_label).localeCompare(String(y.day_label)));
+    const seen = new Set();
+    return pool.filter(r => { const k = schedLow(r.activity) + '|' + schedNorm(r.asset); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 6);
+}
+
+function stHitText(item, x) {
+    if (item === 'checklist') return [x.name || 'Checklist', x.type_name, x.level].filter(Boolean).join(' ') + ' · ' + String(x.status || 'open').toLowerCase();
+    if (item === 'test') return (x.name || 'Test') + ' · ' + String(x.status || '').toLowerCase();
+    if (item === 'issue') return (x.name || 'Issue') + ' open' + (x.priority ? ' · ' + String(x.priority).toLowerCase() : '');
+    if (item === 'seal') return 'Tamper seal ' + (x.seal_number || x.asset_name || '') + ' · ' + String(x.status || '').toLowerCase();
+    return '';
+}
+
+// The preview: which activity / branch / checks the picked line hits.
+function stPreview() {
+    const S = stUI.sched;
+    const samples = stSamples();
+    if (!samples.length) return { samples, none: true };
+    if (S.pv >= samples.length) S.pv = 0;
+    const sm = samples[S.pv];
+    const act = schedRuleFor(sm.activity, S.draft);
+    const rec = schedReady.byNorm ? schedReady.byNorm.get(schedNorm(sm.asset)) : null;
+    const out = { samples, sm, act, rec, leafHits: {}, hits: [], noRule: !act, noData: !schedReady.loaded, noMatch: false };
+    if (!act) return out;
+    if (!rec && !(schedReady.seals && schedReady.seals.has(schedNorm(sm.asset)))) { out.noMatch = true; return out; }
+    const ev = schedEvalActivity(act, rec, sm.asset, S.draft);
+    out.branch = ev.branch;
+    ev.hits.forEach(h => {
+        out.leafHits[h.leaf.id] = h;
+        h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn }));
+    });
+    out.ready = !out.hits.some(h => !h.warn);
+    return out;
+}
+
+// ---------- Render ----------
+function stRender() {
+    const box = document.getElementById('st-ds');
+    if (!box) return;
+    // Keep keyboard focus on the same control across the redraw.
+    const fa = document.activeElement;
+    const fk = fa && box.contains(fa) ? fa.getAttribute('data-fk') : null;
+    const admin = stIsAdmin();
+    if (!admin && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
+    if (!admin && stUI.sec === 'sched' && !stUI.sched.draft && !stUI.sched.loading && !stUI.sched.loaded && !stUI.sched.err) { /* read-only view still loads */ }
+    const S = stUI.sched;
+    const sec = stUI.sec;
+    let status = '';
+    if (sec === 'sched' && admin && S.draft) status = S.saving ? 'Saving…' : (/^Not saved/.test(S.status) ? S.status : (stDirty() ? 'Unsaved changes' : S.status));
+    if (sec === 'app') status = stUI.appStatus;
+    const actions = sec === 'sched' && admin && S.draft && !S.colMissing
+        ? `${stDirty() && !S.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`
+        : '';
+    box.innerHTML = `<div class="st-wrap">
+        ${stNavHtml(admin)}
+        <div class="st-main">
+          <div class="st-row st-headrow">
+            <h1 class="st-h1" tabindex="-1">${ST_TITLES[sec]}</h1>
+            <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
+            <span class="st-grow"></span>${actions}
+          </div>
+          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+        </div>
+      </div>`;
+    if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
+}
+
+function stNavHtml(admin) {
+    const sec = stUI.sec;
+    const b = (s, label) => `<button type="button" class="${sec === s ? 'on' : ''}" data-st="go" data-sec="${s}" data-fk="nav-${s}"${sec === s ? ' aria-current="page"' : ''}>${label}</button>`;
+    const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
+    const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
+    const side = `<nav class="st-side" aria-label="Settings sections">
+        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}
+        ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
+        <span class="grp">Project</span>${b('app', 'Appearance')}
+        ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
+        ${admin && mods.length ? `<span class="grp">Module settings</span>${mods.map(m => link('mod:' + m[0], m[1], 'opens in module')).join('')}` : ''}
+      </nav>`;
+    const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
+    const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
+        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}</optgroup>
+        ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
+        <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
+        ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
+      </select></label>`;
+    return side + sel;
+}
+
+function stBanner(text, tone) {
+    return `<div class="banner st-banner${tone ? ' ' + tone : ''}" role="note"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="10" cy="10" r="7.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 9v5M10 6.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>${text}</span></div>`;
+}
+
+// Admin: resync every Schedule line's Status from the site Sheet
+// (resyncAllScheduleStatuses in index.html). Shown above the rules.
+const stResync = { running: false, stop: false, p: null, msg: '', err: '' };
+function stResyncCard() {
+    const R = stResync, p = R.p;
+    const pct = p && p.total ? Math.round(p.done / p.total * 100) : 0;
+    const progress = R.running && p ? `<div class="st-col" style="gap: 6px;">
+          <div class="st-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}" aria-label="Lines checked"><span style="width: ${pct}%;"></span></div>
+          <span class="cap">${p.done} of ${p.total} lines checked · ${p.changed} updated${p.failed ? ` · ${p.failed} couldn't be checked` : ''}</span></div>` : '';
+    return `<section class="card" aria-labelledby="st-resync-h">
+        <div class="st-row" style="align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+          <div class="st-col" style="gap: 4px; flex: 1 1 320px;">
+            <h2 id="st-resync-h" class="h2">Status from the Google Sheet</h2>
+            <p class="cap">Each line's Status (and Duration) comes from this project's Google Sheet. LaunchPad keeps the next 7 days current on its own. Resync looks every line up again, past and future, and saves any that changed. It can take a few minutes on a large schedule; keep this tab open until it finishes.</p>
+          </div>
+          ${R.running ? `<button type="button" class="btn btn-outline" data-st="resyncStop" data-fk="resyncStop"${R.stop ? ' disabled' : ''}>${R.stop ? 'Stopping…' : 'Stop'}</button>`
+            : `<button type="button" class="btn btn-primary" data-st="resync" data-fk="resync"${window.GOOGLE_SCRIPT_URL ? '' : ' disabled title="This project has no Google Sheet script set up."'}>Resync all statuses</button>`}
+        </div>
+        ${progress}
+        ${!R.running && R.msg ? `<p class="cap" role="status" style="margin: 0; color: #22663b;">${stEsc(R.msg)}</p>` : ''}
+        ${!R.running && R.err ? `<p class="cap" role="alert" style="margin: 0; color: #a32a2a;">${stEsc(R.err)}</p>` : ''}
+      </section>`;
+}
+async function stRunResync() {
+    if (stResync.running || !stIsAdmin() || typeof resyncAllScheduleStatuses !== 'function') return;
+    if (!confirm("Look every Schedule line's Status up from the Google Sheet again?\n\nEvery line, past and future, is checked against the Sheet and any changed Status or Duration is saved. Keep this tab open until it finishes.")) return;
+    Object.assign(stResync, { running: true, stop: false, p: null, msg: '', err: '' });
+    stRender();
+    try {
+        const r = await resyncAllScheduleStatuses(p => { stResync.p = p; stRender(); }, () => stResync.stop);
+        stResync.msg = `${r.stopped ? 'Stopped' : 'Done'} · ${r.done} of ${r.total} lines checked, ${r.changed} updated${r.failed ? `, ${r.failed} couldn't be checked` : ''} · ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    } catch (e) {
+        console.error('Status resync failed', e);
+        stResync.err = 'The resync stopped: ' + (e && e.message ? e.message : e);
+    } finally {
+        stResync.running = false;
+        stRender();
+        if (typeof autoCleanUI === 'function') autoCleanUI();
+    }
+}
+
+function stSchedHtml(admin) {
+    const S = stUI.sched;
+    if (S.err) return `<div class="lp-empty">${stEsc(S.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
+    if (!S.draft) return `<div class="lp-empty">${S.loading ? 'Loading the open item rules…' : 'Open a project to see its rules.'}</div>`;
+    const D = S.draft;
+    const dis = admin ? '' : ' disabled';
+    const pv = stPreview();
+    const notes = (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
+        + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
+        + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
+
+    // Checklist types card.
+    const typesCard = `<section class="card" aria-labelledby="st-types-h">
+        <button type="button" class="sec-head" aria-expanded="${S.typesOpen}" aria-controls="st-types-body" data-st="types" data-fk="types"><span class="caret${S.typesOpen ? ' open' : ''}">${stCaret}</span><span id="st-types-h" class="h2">Checklist types</span><span class="cap">${D.types.length} types · ${stEsc(D.types.join(', '))}</span></button>
+        ${S.typesOpen ? `<div id="st-types-body" class="st-col">
+          <p class="cap">The checklist types used on this project. Checks in the rules below pick from this list; “${SCHED_GATE_TYPE}” is the checklist that gates each level (CxAlloy checklist types with “Tag” or “Gate” in the name).</p>
+          <div class="chips">${D.types.map((n, i) => `<span class="tchip">${stEsc(n)}${admin && n !== SCHED_GATE_TYPE ? `<button type="button" class="tdel" aria-label="Remove ${stEsc(n)}" data-st="delType" data-i="${i}">×</button>` : ''}</span>`).join('')}</div>
+          ${admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="New checklist type" placeholder="Add a checklist type, e.g. Commissioning" value="${stEsc(S.newType)}" data-sti="newType" data-fk="newType"><button type="button" class="btn btn-outline" data-st="addType" data-fk="addType">Add type</button></div>` : ''}
+          <div class="stbuckets">${Object.keys(D.status).map(k => `<div class="bk"><span class="bk-h">Counts as ${stEsc(k)}</span><span class="cap">${stEsc((D.status[k] || []).join(', '))}</span></div>`).join('')}</div>
+          <p class="cap">A checklist status in none of these lists counts as Open; a verified checklist counts as Cx complete.</p>
+        </div>` : ''}
+      </section>`;
+
+    // Rule tree.
+    const FIELDS = Object.keys(SCHED_FIELD_KEYS);
+    const allOpen = D.tree.length && D.tree.every(a => S.open[a.id]);
+    const typeOpts = ['Any type'].concat(D.types);
+    const acts = D.tree.map((a, ai) => {
+        const isOpen = !!S.open[a.id];
+        const nl = a.branches.reduce((n, b) => n + b.leaves.length, 0);
+        const isHitAct = pv.act && pv.act.id === a.id;
+        const canElse = !a.branches.some(b => b.kind === 'else' || b.kind === 'always');
+        const brs = a.branches.map((b, bi) => {
+            const isHit = isHitAct && pv.branch && pv.branch.id === b.id;
+            const pill = b.kind === 'if' ? (bi === 0 ? 'IF' : 'ELSE IF') : (b.kind === 'else' ? 'OTHERWISE' : 'ALWAYS');
+            const vals = (schedReady.fieldValues || {})[b.field] || [];
+            const cond = b.kind === 'if'
+                ? `<select class="sel" aria-label="Condition field" data-stc="bfield" data-a="${ai}" data-b="${bi}" data-fk="bf-${b.id}"${dis}>${stOpt(FIELDS, b.field)}</select><span class="cap">is</span>`
+                  + (vals.length ? `<select class="sel" aria-label="Condition value" data-stc="bvalue" data-a="${ai}" data-b="${bi}" data-fk="bv-${b.id}"${dis}>${stOpt(vals, b.value)}</select>`
+                      : `<input class="sel" type="text" aria-label="Condition value" value="${stEsc(b.value)}" data-stc="bvalue" data-a="${ai}" data-b="${bi}" data-fk="bv-${b.id}"${dis}>`)
+                : `<span class="cap">${b.kind === 'else' ? 'no branch above matched' : 'every asset'}</span>`;
+            const leaves = b.leaves.map((lf, li) => {
+                const h = isHit ? pv.leafHits[lf.id] : null;
+                const n = h ? h.list.length : 0;
+                const hitCls = h ? (n ? (lf.out === 'warn' ? 'hitwarn' : 'hit') : 'hitok') : '';
+                const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
+                const fk = k => `data-fk="${k}-${lf.id}"`;
+                return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
+                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
+                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${stOpt(typeOpts, lf.ctype || 'Any type')}</select>` : ''}
+                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
+                    <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>
+                    <span class="arrow" aria-hidden="true">→</span>
+                    <select class="sel ${lf.out === 'warn' ? 'o-warn' : 'o-open'}" aria-label="Outcome" data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option></select>
+                    ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
+                    ${admin ? `<button type="button" class="tdel" aria-label="Remove check" data-st="delLeaf" ${da}>×</button>` : ''}
+                  </div>`;
+            }).join('');
+            return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${pill}${b.kind === 'if' ? ' ' + stEsc(b.field + ' is ' + b.value) : ''}">
+                <div class="t-brhead"><span class="pill ${b.kind}">${pill}</span>${cond}
+                  ${isHit ? '<span class="hitchip">Preview follows this branch</span>' : ''}
+                  ${admin ? `<button type="button" class="tdel" aria-label="Remove branch" data-st="delBr" data-a="${ai}" data-b="${bi}">×</button>` : ''}</div>
+                <div class="t-leaves" role="group">
+                  <span class="then">THEN check</span>
+                  ${b.leaves.length ? leaves : '<span class="t-leaf empty"><span class="cap">No checks: lines on this branch are always Ready.</span></span>'}
+                  ${admin ? `<button type="button" class="addbtn" data-st="addLeaf" data-a="${ai}" data-b="${bi}" data-fk="al-${b.id}">+ Add check</button>` : ''}
+                </div>
+              </div>`;
+        }).join('');
+        return `<div class="t-act${isHitAct ? ' hit' : ''}" role="treeitem" aria-expanded="${isOpen}" aria-label="When ${stEsc(a.name)}">
+            <div class="t-acthead">
+              <button type="button" class="t-toggle" aria-label="${isOpen ? 'Close' : 'Open'} ${stEsc(a.name)}" aria-expanded="${isOpen}" data-st="toggle" data-a="${ai}" data-fk="tg-${a.id}"><span class="caret${isOpen ? ' open' : ''}">${stCaret}</span></button>
+              <span class="pill when">WHEN</span><span class="t-name">${stEsc(a.name)}</span>
+              <span class="cap">${a.branches.length} ${a.branches.length === 1 ? 'branch' : 'branches'} · ${nl} ${nl === 1 ? 'check' : 'checks'}</span>
+              ${admin ? `<button type="button" class="tdel" aria-label="Remove ${stEsc(a.name)}" data-st="delAct" data-a="${ai}">×</button>` : ''}
+            </div>
+            ${isOpen ? `<div class="t-kids" role="group">${brs}
+              ${admin ? `<div class="st-row"><button type="button" class="addbtn" data-st="addIf" data-a="${ai}" data-fk="ai-${a.id}">+ IF branch</button>${canElse ? `<button type="button" class="addbtn" data-st="addElse" data-a="${ai}" data-fk="ae-${a.id}">+ Otherwise branch</button>` : ''}</div>` : ''}
+            </div>` : ''}
+          </div>`;
+    }).join('');
+    const taken = new Set(D.tree.map(a => schedLow(a.name)));
+    const actList = ((window.dropdownData && window.dropdownData.col3) || []).filter(x => x && !taken.has(schedLow(x)));
+    if (S.newAct && !actList.includes(S.newAct) && !taken.has(schedLow(S.newAct))) actList.unshift(S.newAct);
+    const addRow = admin ? `<div class="st-row">
+        <label class="cap" for="st-add-act">Add an activity</label>
+        <select id="st-add-act" class="sel st-actsel" data-stc="newAct" data-fk="newAct"><option value="">Pick from the Activities list…</option>${actList.map(o => `<option value="${stEsc(o)}"${o === S.newAct ? ' selected' : ''}>${stEsc(o)}</option>`).join('')}</select>
+        <button type="button" class="btn btn-primary" data-st="addAct" data-fk="addAct"${S.newAct ? '' : ' disabled'}>Add activity</button>
+        ${!actList.length ? '<span class="cap">Every activity in the Activities dropdown list has rules. Add activities under Dropdown lists.</span>' : ''}
+      </div>` : '';
+    const treeCard = `<section class="card" aria-labelledby="st-tree-h">
+        <div class="st-row st-between">
+          <div class="st-col" style="gap: 4px; flex: 1 1 280px;">
+            <h2 id="st-tree-h" class="h2">Open item rules</h2>
+            <p class="cap">When a schedule line has this activity, follow the branch that matches its asset. The checks at the end of the branch are what count as open items; “Warning” shows them without stopping the line.</p>
+          </div>
+          ${D.tree.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
+        </div>
+        ${D.tree.length ? `<div class="tree" role="tree" aria-label="Open item rules by activity">${acts}</div>` : '<p class="t-leaf empty cap">No rules yet. Lines show Ready until an activity has rules that find open items.</p>'}
+        ${addRow}
+      </section>`;
+
+    // Preview.
+    let pvOut;
+    if (pv.none) pvOut = '<p class="cap">No schedule lines with an activity and asset are loaded yet. Open the Schedule once, then come back to try the rules on this week\'s lines.</p>';
+    else {
+        const path = !pv.act ? `${stEsc(pv.sm.activity)}` : (pv.noMatch ? `${stEsc(pv.sm.activity)} → asset not in CxAlloy data` : `${stEsc(pv.sm.activity)} → ${pv.branch ? stEsc(schedBranchText(pv.branch)) : 'no branch matched'}`);
+        pvOut = `<div class="pv-list">${pv.samples.map((x, i) => {
+            const rec = schedReady.byNorm ? schedReady.byNorm.get(schedNorm(x.asset)) : null;
+            const sub = [x.asset, schedFieldValue('Asset type', rec), schedFieldValue('Asset phase', rec)].filter(Boolean).join(' · ');
+            const d = typeof schedFmtDate === 'function' ? schedFmtDate(new Date(x.day_label + 'T00:00:00')) : x.day_label;
+            return `<button type="button" class="pv-item${i === S.pv ? ' on' : ''}" aria-pressed="${i === S.pv}" data-st="pv" data-i="${i}" data-fk="pv-${i}"><span class="mono">${stEsc(d)}</span><span>${stEsc(x.activity)}</span><span class="cap">${stEsc(sub)}</span></button>`;
+        }).join('')}</div>
+        <div class="pv-out" aria-live="polite">
+          <span class="cap">${path}</span>
+          ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
+            : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
+            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+        </div>`;
+    }
+    const preview = `<aside class="card preview" aria-labelledby="st-pv-h">
+        <h2 id="st-pv-h" class="h2">Preview</h2>
+        <p class="cap">Try the rules${admin && stDirty() ? ', including unsaved changes,' : ''} on this week's schedule lines.</p>
+        ${pvOut}
+      </aside>`;
+    return notes + typesCard + `<div class="split">${treeCard}${preview}</div>`;
+}
+
+// ---------- Phase rules (read-only, from the project's Google Sheet) ----------
+const stIsActive = r => r.active === true || String(r.active).trim().toUpperCase() === 'TRUE';
+
+function stCond(str) {
+    const s = String(str == null ? '' : str).trim().replace(/^'/, '');
+    if (!s) return null;
+    const m = s.match(/^(>=|<=|>|<|=)?\s*(\d+)$/);
+    if (!m) return { text: s, bad: true };
+    const op = m[1] || '<=';
+    return { text: ({ '>=': '≥', '<=': '≤', '>': '>', '<': '<', '=': '=' }[op]) + ' ' + m[2] };
+}
+
+function stContrast(hex) {
+    const h = String(hex || '').replace('#', '');
+    if (!/^[0-9a-f]{6}$/i.test(h)) return '#141718';
+    const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+    return (r * 299 + g * 587 + b * 114) / 1000 >= 140 ? '#141718' : '#ffffff';
+}
+const stSafeColor = c => /^#[0-9a-f]{3,8}$/i.test(String(c || '').trim()) ? String(c).trim() : '#e0e0e0';
+
+// Which rule produced a status the Sheet wrote ("L2 Complete", maybe with
+// open items appended): the longest matching resulting status.
+function stRuleForStatus(rules, status) {
+    const s = schedLow(status);
+    if (!s) return null;
+    let best = null;
+    rules.forEach(r => {
+        const rs = schedLow(r.resultingStatus);
+        if (rs && (s === rs || s.startsWith(rs)) && (!best || rs.length > schedLow(best.resultingStatus).length)) best = r;
+    });
+    return best;
+}
+
+function stEqHtml() {
+    const E = stUI.eq;
+    const banner = stBanner('Phase rules come from this project\'s Google Sheet (the Phase Rules tab) and sync into LaunchPad. They are read-only here: to change a rule, edit it in the Sheet.');
+    if (E.err) return banner + `<div class="lp-empty">${stEsc(E.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
+    if (!E.loaded) return banner + `<div class="lp-empty">${E.loading ? 'Loading the phase rules…' : 'Open a project to see its phase rules.'}</div>`;
+    // Preview: real assets and the status the Sheet gave each phase.
+    const assets = E.rows.filter(r => r && r.Asset && ST_PHASES.some(p => r[p[0] + ' Overall Status'])).slice(0, 8);
+    if (E.pv >= assets.length) E.pv = 0;
+    const asset = assets[E.pv] || null;
+    const phases = ST_PHASES.map(([ph, title]) => {
+        const rules = E.rules.filter(r => String(r.phase || '').trim().toUpperCase() === ph);
+        const active = rules.filter(stIsActive);
+        const st = asset ? String(asset[ph + ' Overall Status'] || '').trim() : '';
+        const hit = asset ? stRuleForStatus(active, st) : null;
+        return { ph, title, rules, active, st, hit };
+    });
+    const tree = phases.map(p => {
+        const isOpen = !E.closed[p.ph];
+        let nActive = 0;
+        const brs = p.rules.map((r, i) => {
+            const on = stIsActive(r);
+            const conds = [];
+            const prev = String(r.prevStatus == null ? '' : r.prevStatus).trim();
+            if (prev && !['n/a', 'none', '-'].includes(prev.toLowerCase())) {
+                const not = prev.startsWith('!');
+                conds.push(`<span class="mlabel">Previous phase status</span><span class="cap">${not ? 'does not contain' : 'contains'}</span><span class="vbox">${stEsc(not ? prev.slice(1).trim() : prev)}</span>`);
+            }
+            ST_METRICS.forEach(([k, label]) => {
+                const c = stCond(r[k]);
+                if (c) conds.push(`<span class="mlabel">${label}</span><span class="vbox${c.bad ? ' bad' : ''}">${stEsc(c.text)}</span>${c.bad ? '<span class="cap">not a number rule, so this branch never holds</span>' : ''}`);
+            });
+            const pill = !on ? 'OFF' : (!conds.length ? (nActive ? 'ELSE' : 'ALWAYS') : (nActive ? 'ELSE IF' : 'IF'));
+            const pillCls = !on ? 'off' : (!conds.length ? (nActive ? 'else' : 'always') : 'if');
+            if (on) nActive++;
+            const isHit = p.hit === r;
+            const color = stSafeColor(r.color);
+            const extras = [];
+            const yes = v => v === true || String(v).toLowerCase() === 'true';
+            if (yes(r.includeOpenCHKs)) extras.push('lists the open checklists');
+            if (yes(r.includeOpenGatingIssues)) extras.push('lists the open Gating Issues');
+            return `<div class="t-br${isHit ? ' hit' : ''}${on ? '' : ' off'}" role="treeitem" aria-label="${pill} rule ${i + 1}">
+                <div class="t-brhead"><span class="pill ${pillCls}">${pill}</span>
+                  ${!on ? '<span class="cap">turned off in the Sheet</span>' : (!conds.length ? `<span class="cap">${nActive > 1 ? 'none of the branches above held' : 'every asset'}</span>` : '')}
+                  ${isHit ? `<span class="hitchip">Preview: ${stEsc(asset.Asset)} lands here</span>` : ''}</div>
+                <div class="t-leaves" role="group">
+                  ${conds.map((c, ci) => `<div class="t-leaf"><span class="andtag">${ci === 0 ? 'IF' : 'AND'}</span>${c}</div>`).join('')}
+                  <div class="t-leaf result"><span class="then">THEN status</span><span class="stchip" style="background: ${color}; color: ${stContrast(color)};">${stEsc(r.resultingStatus || '(no status)')}</span>${extras.length ? `<span class="cap">and ${extras.join(' and ')}</span>` : ''}</div>
+                </div>
+              </div>`;
+        }).join('');
+        return `<div class="t-act" role="treeitem" aria-expanded="${isOpen}" aria-label="${stEsc(p.title)}">
+            <div class="t-acthead">
+              <button type="button" class="t-toggle" aria-label="${isOpen ? 'Close' : 'Open'} ${stEsc(p.title)}" aria-expanded="${isOpen}" data-st="eqToggle" data-ph="${p.ph}" data-fk="eq-${p.ph}"><span class="caret${isOpen ? ' open' : ''}">${stCaret}</span></button>
+              <span class="pill when">PHASE</span><span class="t-name">${stEsc(p.title)}</span><span class="cap">${p.active.length} of ${p.rules.length} ${p.rules.length === 1 ? 'branch' : 'branches'} on</span>
+            </div>
+            ${isOpen ? `<div class="t-kids" role="group">${brs || '<span class="t-leaf empty"><span class="cap">No rules for this phase in the Sheet.</span></span>'}</div>` : ''}
+          </div>`;
+    }).join('');
+    const card = `<section class="card" aria-labelledby="st-eq-h">
+        <div class="st-col" style="gap: 4px;">
+          <h2 id="st-eq-h" class="h2">Phase rules</h2>
+          <p class="cap">For each phase, branches are tried from the top. The first branch whose conditions all hold sets the phase status shown in the Equipment Status Tracker. A blank number rule always holds; a number on its own means “at most”.</p>
+          ${E.syncedAt ? `<span class="cap">Synced from the Sheet ${stEsc(new Date(E.syncedAt).toLocaleString())}</span>` : ''}
+        </div>
+        ${E.rules.length ? `<div class="tree" role="tree" aria-label="Phase rules">${tree}</div>` : '<p class="t-leaf empty cap">No phase rules have synced from this project\'s Sheet yet.</p>'}
+      </section>`;
+    const preview = `<aside class="card preview" aria-labelledby="st-epv-h">
+        <h2 id="st-epv-h" class="h2">Preview</h2>
+        <p class="cap">The status the Sheet gave a real asset in each phase, and the branch it came from.</p>
+        ${assets.length ? `<div class="pv-list">${assets.map((x, i) => `<button type="button" class="pv-item${i === E.pv ? ' on' : ''}" aria-pressed="${i === E.pv}" data-st="epv" data-i="${i}" data-fk="epv-${i}"><span class="mono">${stEsc(x.Asset)}</span><span class="cap">${stEsc(x.Area || '')}</span></button>`).join('')}</div>
+        <div class="pv-out" aria-live="polite">${phases.map(p => {
+            const color = p.hit ? stSafeColor(p.hit.color) : '#ecebe6';
+            const why = !p.st ? 'No status yet' : (p.hit ? `Branch ${p.rules.indexOf(p.hit) + 1} held` : (/no rule matched/i.test(p.st) ? 'No branch held' : 'Not from a current rule'));
+            return `<div class="epv-row"><span class="mono">${p.ph}</span><span class="stchip" style="background: ${color}; color: ${stContrast(color)};">${stEsc(p.st || '—')}</span><span class="cap">${why}</span></div>`;
+        }).join('')}</div>` : '<p class="cap">No synced assets with phase statuses yet.</p>'}
+      </aside>`;
+    return banner + `<div class="split">${card}${preview}</div>`;
+}
+
+// ---------- Appearance ----------
+function stAppHtml() {
+    const dark = document.body.classList.contains('chrome-dark');
+    const opt = (key, label, desc) => {
+        const on = (key === 'dark') === dark;
+        return `<button type="button" class="theme-opt${on ? ' on' : ''}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-st="theme" data-v="${key}" data-fk="theme-${key}">
+            <span class="mini ${key}" aria-hidden="true"><span class="mh"><i></i></span><span class="mn"><i></i><i></i><i></i></span><span class="mb"><span class="band"></span><span class="cardx"></span></span></span>
+            <span class="radio"><span class="dotr"></span>${label}${key === 'light' ? '<span class="deftag">Default</span>' : ''}</span>
+            <span class="cap">${desc}</span>
+          </button>`;
+    };
+    return `<section class="card" aria-labelledby="st-app-h">
+        <div class="st-col" style="gap: 4px;">
+          <h2 id="st-app-h" class="h2">Theme</h2>
+          <p class="cap">Light is the default. Dark switches every screen to ArcSite’s dark colours: header, side menu, title strips and content. One setting for all of LaunchPad on this browser: every module switches together, straight away.</p>
+        </div>
+        <div class="themes" role="radiogroup" aria-labelledby="st-app-h">
+          ${opt('light', 'Light', 'White header and side menu with Arc Green accents.')}${opt('dark', 'Dark', 'ArcSite dark colours on every screen.')}
+        </div>
+      </section>`;
+}

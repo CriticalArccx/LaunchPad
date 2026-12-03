@@ -4862,7 +4862,11 @@ export class BridgeView extends HTMLElement {
         if (!this.requireEditMode()) return;
         if (!confirm('Delete this schedule item?')) return;
         const item = this.DATA.items.find(i => i.id === id);
-        await this.ItemsDB.remove(id);
+        if (!(await this.ItemsDB.remove(id))) {
+            // The database refused it (ItemsDB.remove logs why); nothing changes on screen.
+            this.toast('The activity could not be deleted. Check your connection and try again.');
+            return;
+        }
         this.DATA.items = this.DATA.items.filter(i => i.id !== id);
         this.multiSelectedIds.delete(id);
         this.updateMultiSelectIndicator();
@@ -5905,11 +5909,33 @@ export class BridgeView extends HTMLElement {
             if (this._launchpadSyncQueue.get(item.id) === run) this._launchpadSyncQueue.delete(item.id);
         }
     }
+    // A Schedule slot still belongs to this item if it's empty, or holds the
+    // same asset or the same activity. Anything else is someone else's line
+    // now (a slot can change hands), so it must not be written over or
+    // removed (ARC-550).
+    async _slotStillOurs(id, item) {
+        const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('*').eq('id', id).maybeSingle();
+        if (error) { console.error('LaunchPad slot check failed', error); return false; }
+        if (!data) return true;
+        const has = v => String(v == null ? '' : v).trim() !== '';
+        const blank = !['time', 'place', 'activity', 'asset', 'trade_partners', 'result', 'notes'].some(c => has(data[c]));
+        if (blank) return true;
+        const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+        return same(data.asset, item.asset_name) || same(data.activity, item.activity_name);
+    }
+
     async _syncItemToLaunchPadCore(item) {
         if (!this._supabase) return false;
         const dayLabel = new Date(item.start_ts).toISOString().slice(0, 10);
         let numericId;
         let oldIdToRemove = null;
+        if (item.launchpad_id && !(await this._slotStillOurs(item.launchpad_id, item))) {
+            // Its slot now holds another line: link it to a fresh slot rather
+            // than writing over (or removing) that line.
+            console.warn(`LaunchPad: slot ${item.launchpad_id} now holds another line; "${item.asset_name} ${item.activity_name}" gets a new slot instead.`);
+            item.launchpad_id = null;
+            item.launchpad_day_label = null;
+        }
         if (item.launchpad_id && item.launchpad_day_label === dayLabel) {
             numericId = item.launchpad_id;
         } else if (!item.launchpad_id) {
@@ -7216,7 +7242,7 @@ export class BridgeView extends HTMLElement {
             const { data: existing } = await this._supabase
                 .from(accessRequestsTable)
                 .select('email')
-                .ilike('email', this.USER_EMAIL)
+                .ilike('email', String(this.USER_EMAIL || '').toLowerCase().replace(/[\\%_]/g, '\\$&'))
                 .maybeSingle();
 
             if (!existing) {

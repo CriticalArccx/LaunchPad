@@ -9,4 +9,13 @@
   --lp-action: #2f7a31;                             /* buttons, bars, titles, links */
   --lp-action-hover: #276629;                       /* hover/pressed on --lp-action */
   --lp-action-tint: var(--Arc-Green-tint, #eaf6ea); /* light fills: secondary buttons, chips, hovers */
+
+  /* ArcLab redesign (2026-11): Arc Green fills with dark text, and a
+     darker green for text and links. Redesigned screens use these; the
+     --lp-action values above stay until every module has moved over.
+     #141718 on #4ebd4f is 8.1:1; #358537 on white is 4.6:1. */
+  --lp-ds-action: var(--Arc-Green, #4ebd4f);        /* primary buttons, module tile, active segment */
+  --lp-ds-on-action: var(--neutrals-lightmode-light-mode-Textprimary, #141718); /* text and icons on --lp-ds-action */
+  --lp-ink: var(--Arc-Green-ink, #358537);          /* green text and links on light surfaces */
+  --lp-ink-hover: #22663b;                          /* link hover (= workflow-success-badgetext) */
 }

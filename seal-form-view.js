@@ -77,80 +77,105 @@ function buildResultMessage(result, successMessage) {
 
 const STYLE = `
 <style>
-    :host { display: block; font-family: Roboto, 'Segoe UI', sans-serif; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); color: #222; }
-    .header { background: var(--lp-action-hover, #276629); color: white; padding: 22px 20px; text-align: center; }
-    .header h1 { margin: 0; font-size: 20px; }
-    .header p { margin: 4px 0 0; font-size: 13px; opacity: 0.9; }
-    .container { max-width: 500px; margin: 0 auto; padding: 20px; }
-    .card { background: white; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); box-sizing: border-box; }
-    .card p { color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size: 14px; line-height: 1.5; margin-top: 0; }
-    label { display: block; font-weight: 600; font-size: 14px; margin: 14px 0 6px; }
+    /* ArcLab redesign (ARC-532): the canvas Seal Form (sf-*). */
+    :host { display: block; font-family: 'Roboto', sans-serif; background: #f3f2ee; color: #141718; }
+    .header { padding: 20px 24px 0; max-width: 960px; margin: 0 auto; box-sizing: border-box; }
+    .header h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.5; }
+    .header p { margin: 2px 0 0; font-size: 14px; line-height: 1.5; color: #6a675f; }
+    .container { max-width: 960px; margin: 0 auto; padding: 16px 24px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: #fff; border: 1px solid #d6d3cb; border-radius: 12px; padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px; }
+    .card p { color: #4e4c46; font-size: 14px; line-height: 1.5; margin: 0; }
+    label { display: block; font-weight: 600; font-size: 14px; line-height: 1.5; margin: 0 0 6px; }
     input[type=text], input[type=email], input[type=date], textarea, select {
-        width: 100%; padding: 12px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius: 8px; font-size: 16px; box-sizing: border-box; font-family: inherit;
+        width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #c9c6bd; border-radius: 6px; font: 430 16px/1.5 'Roboto', sans-serif; box-sizing: border-box; background: #fff; color: #141718;
     }
-    textarea { min-height: 80px; resize: vertical; }
+    textarea { min-height: 88px; padding: 10px 12px; resize: vertical; }
+    input:focus, textarea:focus, select:focus { border-color: var(--lp-ink, #358537); outline: 2px solid #4ebd4f; outline-offset: 0; }
     button.submit-btn {
-        width: 100%; padding: 16px; background: var(--lp-action-hover, #276629); color: white; border: none; border-radius: 8px;
-        font-size: 16px; font-weight: bold; margin-top: 20px; cursor: pointer;
+        min-height: 48px; padding: 0 24px; background: var(--lp-ds-action, #4ebd4f); color: #141718; border: 0; border-radius: 6px;
+        font: 600 16px/1.5 'Roboto', sans-serif; cursor: pointer; align-self: flex-start;
     }
-    button.submit-btn:disabled { background: #aaa; }
-    .success { text-align: center; padding: 40px 20px; }
-    .success .icon { font-size: 48px; }
-    .error-box { background: #ffebee; color: #c62828; padding: 12px; border-radius: 8px; margin-top: 12px; font-size: 14px; }
-    .loading { text-align: center; padding: 60px 20px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); }
-    .empty-note { color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); text-align: center; padding: 10px 0; font-size: 14px; }
-    .ccm-banner {
-        background: #fff3e0; border: 1px solid #ffb74d; color: #e65100; border-radius: 8px;
-        padding: 12px 14px; font-size: 13px; font-weight: 600; margin-bottom: 16px; line-height: 1.4;
-    }
-    .form-explainer {
-        background: var(--lp-action-tint, #eaf6ea); border-left: 3px solid var(--lp-action, #2f7a31); padding: 10px 12px; border-radius: 4px;
-        font-size: 13px; color: #33513a; margin-bottom: 16px; line-height: 1.4;
-    }
+    button.submit-btn:hover { filter: brightness(.86); color: #fff; }
+    button.submit-btn:disabled { opacity: .45; cursor: not-allowed; filter: none; color: #141718; }
+    .success { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding: 16px 0 4px; }
+    .success .icon { width: 56px; height: 56px; border-radius: 9999px; background: #e4f3e8; color: #22663b; display: inline-flex; align-items: center; justify-content: center; }
+    .success .icon svg { width: 28px; height: 28px; }
+    .error-box { background: #fbe9e5; color: #a8321f; padding: 10px 12px; border-radius: 6px; font-size: 13.5px; line-height: 1.5; }
+    .loading { text-align: center; padding: 48px 20px; color: #6a675f; }
+    .empty-note { color: #6a675f; text-align: center; padding: 10px 0; font-size: 14px; margin: 0; }
+    .ccm-banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 8px; background: #fdf1dc; border: 1px solid #f0cf8f; color: #6b4a07; font-size: 14px; line-height: 1.5; font-weight: 500; }
+    .ccm-banner svg { flex: none; margin-top: 2px; }
+    .form-explainer { padding: 12px 14px; border-radius: 8px; background: #eaf6ea; color: #1f5c33; font-size: 14px; line-height: 1.5; }
 
-    .action-btn {
-        display: block; width: 100%; padding: 20px; margin-bottom: 12px; border-radius: 10px; border: none;
-        font-size: 17px; font-weight: bold; color: white; cursor: pointer; text-align: left;
-    }
-    .action-btn .sub { display: block; font-weight: normal; font-size: 12.5px; opacity: 0.9; margin-top: 3px; }
-    .action-break-request { background: #1976d2; }
-    .action-break-seals { background: #c62828; }
-    .action-work-completed { background: #ef6c00; }
-    .back-link { display: inline-block; margin-bottom: 12px; color: var(--lp-action-hover, #276629); font-weight: 600; font-size: 14px; cursor: pointer; text-decoration: none; }
+    .sf-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+    .action-btn { display: flex; align-items: center; gap: 14px; text-align: left; min-height: 88px; padding: 16px; border: 1px solid #d6d3cb; border-left-width: 4px; border-radius: 10px; background: #fff; cursor: pointer; font: inherit; color: #141718; width: 100%; box-sizing: border-box; }
+    .action-btn:hover { background: #f5faf5; }
+    .action-btn:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
+    .action-break-request { border-left-color: #d08a1a; }
+    .action-break-seals { border-left-color: #c2412d; }
+    .action-work-completed { border-left-color: #2f7a31; }
+    .sf-aicon { width: 44px; height: 44px; flex: none; border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; background: #f3f2ee; }
+    .action-break-request .sf-aicon { color: #a86b0c; background: #fdf1dc; }
+    .action-break-seals .sf-aicon { color: #a8321f; background: #fbe9e5; }
+    .action-work-completed .sf-aicon { color: #22663b; background: #e4f3e8; }
+    .sf-at { flex: 1; display: flex; flex-direction: column; gap: 2px; font-size: 16px; font-weight: 600; }
+    .action-btn .sub, .sf-at small { display: block; font-size: 13px; font-weight: 400; color: #6a675f; opacity: 1; margin: 0; }
+    .sf-arrow { font-size: 22px; color: #6a675f; }
+    .back-link { display: inline-block; align-self: flex-start; background: transparent; border: 0; padding: 4px 0; color: var(--lp-ink, #358537); font: 500 14px 'Roboto', sans-serif; cursor: pointer; text-decoration: none; }
+    .back-link:hover { text-decoration: underline; }
 
-    .multiselect-dropdown { position: relative; margin-bottom: 4px; }
-    .multiselect-toggle {
-        width: 100%; text-align: left; padding: 12px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius: 8px; font-size: 15px;
-        background: white; cursor: pointer; box-sizing: border-box; font-family: inherit;
-    }
-    .multiselect-panel {
-        display: none; position: absolute; top: 100%; left: 0; right: 0; margin-top: 4px; background: white;
-        border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.15); z-index: 20;
-        max-height: 260px; overflow-y: auto; padding: 6px 14px;
-    }
-    .multiselect-panel.open { display: block; }
-    .multiselect-search {
-        width: 100%; padding: 8px 10px; margin: 6px 0 8px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); border-radius: 6px;
-        font-size: 14px; box-sizing: border-box; position: sticky; top: 0; background: white; z-index: 2;
-    }
-    .multiselect-options { display: flex; flex-direction: column; }
-    .seal-check { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); font-size: 15px; }
+    .multiselect-dropdown { position: relative; }
+    .multiselect-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #c9c6bd; border-radius: 6px; background: #fff; font: 430 15px/1.4 'Roboto', sans-serif; color: #141718; cursor: pointer; text-align: left; box-sizing: border-box; }
+    .multiselect-toggle:focus-visible { outline: 2px solid #4ebd4f; }
+    .multiselect-panel { display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid #d6d3cb; border-radius: 8px; background: #fff; box-shadow: 0 8px 20px rgba(20, 23, 24, .12); max-height: 300px; overflow-y: auto; }
+    .multiselect-panel.open { display: flex; }
+    .multiselect-search { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid #b2aea4; border-radius: 6px; font: 430 14px 'Roboto', sans-serif; box-sizing: border-box; position: sticky; top: 0; background: #fff; z-index: 2; margin: 0; }
+    .multiselect-options { display: flex; flex-direction: column; border: 1px solid #e7e5df; border-radius: 6px; }
+    .seal-check { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-bottom: 1px solid #e7e5df; font-size: 14px; font-weight: 430; cursor: pointer; margin: 0; min-height: 44px; box-sizing: border-box; }
+    .seal-check:hover { background: #f3f2ee; }
     .seal-check:last-child { border-bottom: none; }
-    .seal-check input { width: 20px; height: 20px; flex-shrink: 0; }
-    .new-seal-box { background: #fff3e0; border: 1px dashed #ef6c00; border-radius: 8px; padding: 14px; margin-top: 10px; }
-    .new-seal-box p { margin: 0 0 10px; font-size: 13px; color: #e65100; font-weight: 600; }
-    .new-seal-box input { margin-bottom: 8px; }
-    .new-seal-box button { width: 100%; padding: 10px; background: #ef6c00; color: white; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; }
+    .seal-check input { accent-color: var(--lp-ink, #358537); width: 17px; height: 17px; flex: none; min-height: 0; }
+    .new-seal-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px dashed #d08a1a; border-radius: 8px; background: #fdf6ea; }
+    .new-seal-box p { margin: 0; font-size: 13px; font-weight: 600; color: #8a5a0a; }
+    .new-seal-box button { min-height: 44px; padding: 0 16px; background: #fff; color: #141718; border: 1px solid #b2aea4; border-radius: 6px; font: 600 14px 'Roboto', sans-serif; cursor: pointer; }
+    @media (max-width: 640px) { .header { padding: 16px 16px 0; } .container { padding: 12px 16px 24px; } }
+    /* Dark mode (product owner, 2026-12-01): :host(.dark). Inside LaunchPad
+       it follows the app's Dark mode; the public page follows the device
+       setting until the person picks with the button in the header. */
+    :host(.dark) { background: #141718; color: #f3f2ee; color-scheme: dark; }
+    :host(.dark) .header p, :host(.dark) .loading, :host(.dark) .empty-note, :host(.dark) .action-btn .sub, :host(.dark) .sf-at small, :host(.dark) .sf-arrow { color: #b2aea4; }
+    :host(.dark) .card, :host(.dark) .action-btn, :host(.dark) .multiselect-panel { background: #1c1f21; border-color: #3a3f42; color: #f3f2ee; }
+    :host(.dark) .card p { color: #d6d3cb; }
+    :host(.dark) input[type=text], :host(.dark) input[type=email], :host(.dark) input[type=date], :host(.dark) textarea, :host(.dark) select,
+    :host(.dark) .multiselect-toggle, :host(.dark) .multiselect-search, :host(.dark) .new-seal-box button { background: #24272a; color: #f3f2ee; border-color: #4a4f52; }
+    :host(.dark) .action-btn:hover, :host(.dark) .seal-check:hover { background: #24272a; }
+    :host(.dark) .sf-aicon { background: #24272a; }
+    :host(.dark) .action-break-request .sf-aicon { color: #f0c46a; background: #3a2e14; }
+    :host(.dark) .action-break-seals .sf-aicon { color: #f19a8a; background: #3d1d18; }
+    :host(.dark) .action-work-completed .sf-aicon { color: #8fd6a2; background: #173222; }
+    :host(.dark) .ccm-banner { background: #3a2e14; border-color: #6b5320; color: #f6dca0; }
+    :host(.dark) .form-explainer { background: #173222; color: #bfe6c8; }
+    :host(.dark) .error-box { background: #3d1d18; color: #f6b5a8; }
+    :host(.dark) .success .icon { background: #173222; color: #8fd6a2; }
+    :host(.dark) .new-seal-box { background: #2b2414; border-color: #b9821f; }
+    :host(.dark) .new-seal-box p { color: #f0c46a; }
+    :host(.dark) .back-link { color: #8fd6a2; }
+    .sf-theme { position: absolute; top: 16px; right: 16px; min-height: 40px; padding: 0 14px; border: 1px solid #b2aea4; border-radius: 6px; background: transparent; color: inherit; font: 500 14px 'Roboto', sans-serif; cursor: pointer; }
+    :host(.dark) .sf-theme { border-color: #6a675f; }
+    :host([embedded]) .sf-theme { display: none; }
+    :host { position: relative; }
+    @media (max-width: 640px) { .sf-theme { top: 12px; right: 12px; } .header { padding-right: 120px; } }
 </style>
 `;
 
 const MARKUP = `
+<button type="button" class="sf-theme" id="sf-theme" aria-pressed="false">Dark mode</button>
 <div class="header">
-    <h1 id="form-title">Tamper Seal Forms</h1>
+    <h1 id="form-title">Seal Form</h1>
     <p id="form-subtitle">Loading...</p>
 </div>
 <div class="container">
-    <div class="ccm-banner">⚠️ Contact the Chain of Custody Manager (CCM) before breaking any seal. Do not break a seal without an approved Break Request on file.</div>
+    <div class="ccm-banner" role="note"><svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2 1.5 13.5h13L8 2Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.5h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>Contact the Chain of Custody Manager (CCM) before breaking any seal. Do not break a seal without an approved break request on file.</span></div>
     <div id="app-content" class="loading">Loading...</div>
 </div>
 `;
@@ -177,9 +202,33 @@ export class SealFormView extends HTMLElement {
         this._mounted = true;
         this._resolveParams();
         this.shadowRoot.innerHTML = STYLE + MARKUP;
+        this._initTheme();
         this._initSupabase();
         document.addEventListener('click', this._outsideClickHandler);
         this.init();
+    }
+
+    // Embedded in LaunchPad: the app sets the .dark class (setChromeDark).
+    // Public page: the saved choice on this device, else the device setting.
+    _initTheme() {
+        const btn = this.$('sf-theme');
+        const apply = dark => { this.classList.toggle('dark', dark); if (btn) { btn.setAttribute('aria-pressed', String(dark)); btn.textContent = dark ? 'Light mode' : 'Dark mode'; } };
+        if (this.hasAttribute('embedded')) {
+            apply(document.body.classList.contains('dark-mode'));
+            return;
+        }
+        let saved = null;
+        try { saved = localStorage.getItem('launchpad_sealform_theme'); } catch (e) { /* storage blocked */ }
+        const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+        apply(saved ? saved === 'dark' : !!(mq && mq.matches));
+        if (mq && mq.addEventListener) mq.addEventListener('change', e => { let s = null; try { s = localStorage.getItem('launchpad_sealform_theme'); } catch (x) {} if (!s) apply(e.matches); });
+        if (btn) btn.onclick = () => {
+            const dark = !this.classList.contains('dark');
+            apply(dark);
+            try { localStorage.setItem('launchpad_sealform_theme', dark ? 'dark' : 'light'); } catch (e) { /* storage blocked */ }
+            document.body.style.background = dark ? '#141718' : '';
+        };
+        document.body.style.background = this.classList.contains('dark') ? '#141718' : '';
     }
 
     disconnectedCallback() {
@@ -360,6 +409,7 @@ export class SealFormView extends HTMLElement {
         }
 
         this.$('form-subtitle').innerText = 'What would you like to do?';
+        this.$('app-content').classList.remove('loading');
 
         try {
             const { data: project } = await this._supabase
@@ -379,7 +429,7 @@ export class SealFormView extends HTMLElement {
             // Only the standalone page (scanned via QR, no shell around it)
             // should get to rename the browser tab — inside index.html's
             // preview tab this would clobber the shell's own title.
-            if (this.SITE_NAME && !this.hasAttribute('embedded')) document.title = `${this.SITE_NAME} Tamper Seal Forms`;
+            if (this.SITE_NAME && !this.hasAttribute('embedded')) document.title = `${this.SITE_NAME} seal forms`;
         } catch (e) {
             console.warn('Could not load project config:', e);
             content.innerHTML = '<div class="card"><div class="error-box">Could not load this project. Please contact your site admin.</div></div>';
@@ -430,21 +480,21 @@ export class SealFormView extends HTMLElement {
     }
 
     renderActionSelect() {
-        this.$('form-title').innerText = this.SITE_NAME ? `${this.SITE_NAME} Tamper Seal Forms` : 'Tamper Seal Forms';
+        this.$('form-title').innerText = this.SITE_NAME ? `${this.SITE_NAME} seal forms` : 'Seal Form';
         this.$('form-subtitle').innerText = 'What would you like to do?';
+        this.$('app-content').classList.remove('loading');
         this.$('app-content').innerHTML = `
+            <div class="sf-actions">
             <button class="action-btn action-break-request" onclick="this.getRootNode().host.selectSection('break-request')">
-                🔒 Break Request
-                <span class="sub">Request approval before breaking a seal</span>
+                <span class="sf-aicon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="9" width="12" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 0 1 6 0V9"/></svg></span><span class="sf-at">Break request<span class="sub">Request approval before breaking a seal</span></span><span class="sf-arrow" aria-hidden="true">›</span>
             </button>
             <button class="action-btn action-break-seals" onclick="this.getRootNode().host.selectSection('break-seals')">
-                ✂️ Break Seals
-                <span class="sub">Log a seal you've broken after approval</span>
+                <span class="sf-aicon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="5.5" cy="14.5" r="2.5"/><path d="M7.5 7 17 15M7.5 13 17 5"/></svg></span><span class="sf-at">Break seals<span class="sub">Log a seal you've broken after approval</span></span><span class="sf-arrow" aria-hidden="true">›</span>
             </button>
             <button class="action-btn action-work-completed" onclick="this.getRootNode().host.selectSection('work-completed')">
-                ✅ Work Completed
-                <span class="sub">Mark work done and ready for reseal</span>
+                <span class="sf-aicon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="m6.8 10.2 2.2 2.2 4.2-4.6"/></svg></span><span class="sf-at">Work completed<span class="sub">Mark work done and ready for reseal</span></span><span class="sf-arrow" aria-hidden="true">›</span>
             </button>
+            </div>
         `;
     }
 
@@ -545,7 +595,7 @@ export class SealFormView extends HTMLElement {
         `).join('');
 
         if (eligible.length === 0) {
-            optionsHtml = '<p class="empty-note">No eligible seals found for the selected asset(s).</p>';
+            optionsHtml = this.noEligibleSealsHtml(section, checkedAssets);
         }
 
         panel.innerHTML = `
@@ -555,6 +605,35 @@ export class SealFormView extends HTMLElement {
             <a class="back-link" style="margin-top:8px;" onclick="this.getRootNode().host.showNewSealBox('${section}')">+ This seal isn't listed / add a new one</a>
         `;
         sealToggle.innerText = 'Select seal(s)... ▾';
+    }
+
+    // Why no seal can be picked (ARC-560): which statuses this form lists,
+    // and which statuses the chosen assets' seals are actually in, so a
+    // project whose seals are all at another step (or at a status that isn't
+    // in any workflow) isn't left guessing.
+    noEligibleSealsHtml(section, checkedAssets) {
+        const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const known = new Map();
+        (this.workflows || []).forEach(w => (w.statuses || []).forEach(st => { if (st && st.name) known.set(st.name.toLowerCase(), st.name); }));
+        const allow = this.sectionFilterStatuses[section];
+        const wanted = Array.isArray(allow)
+            ? allow.map(k => known.get(k) || k)
+            : [...new Set(this.getActiveTransitions().filter(t => t.formTrigger === section).map(t => t.fromName))];
+        const counts = {};
+        this.allSeals.concat(this.newlyCreatedSeals).filter(x => checkedAssets.includes(x.asset_name)).forEach(x => {
+            const n = this.effectiveStatusName(x) || '(no status)';
+            counts[n] = (counts[n] || 0) + 1;
+        });
+        const have = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+        const unknown = have.filter(n => n !== '(no status)' && !known.has(n.toLowerCase()));
+        const title = (sectionConfig[section] && sectionConfig[section].title) || 'this form';
+        return `<div class="empty-note" style="text-align: left;">
+            <p style="margin: 0 0 6px;"><strong>No seals on the selected asset(s) can be used on ${esc(title)}.</strong></p>
+            <p style="margin: 0 0 6px;">${wanted.length ? `This form lists seals that are: <strong>${wanted.map(esc).join(', ')}</strong>.` : 'No status is set to show on this form yet.'}</p>
+            ${have.length ? `<p style="margin: 0 0 6px;">The seals on the selected asset(s) are: ${have.map(n => `${esc(n)} (${counts[n]})`).join(', ')}.</p>` : ''}
+            ${unknown.length ? `<p style="margin: 0 0 6px;">${unknown.map(n => `“${esc(n)}”`).join(', ')} ${unknown.length === 1 ? 'is not a status' : 'are not statuses'} in this project's seal workflows, so ${unknown.length === 1 ? 'it' : 'they'} can't move on from any form.</p>` : ''}
+            <p style="margin: 0;">An admin can change which statuses each form lists, and the workflow steps, in the Tamper Seals settings.</p>
+        </div>`;
     }
 
     updateSealToggleLabel(section) {
@@ -572,7 +651,7 @@ export class SealFormView extends HTMLElement {
                 <input type="text" id="${section}-new-seal-asset" placeholder="Asset Name">
                 <input type="text" id="${section}-new-seal-location" placeholder="Location">
                 <input type="text" id="${section}-new-seal-subarea" placeholder="Sub Area (optional)">
-                <button type="button" onclick="this.getRootNode().host.createNewSeal('${section}')">Add This Seal</button>
+                <button type="button" onclick="this.getRootNode().host.createNewSeal('${section}')">Add this seal</button>
             </div>
         `;
     }
@@ -691,16 +770,16 @@ export class SealFormView extends HTMLElement {
             <div class="card">
                 <p>Select the asset(s) and seal(s) you're requesting to break, and why.</p>
                 ${this.renderAssetSealPickerHtml('break-request')}
-                <label>Reason for Request</label>
+                <label>Reason for request</label>
                 <textarea id="reason" placeholder="e.g. Scheduled testing, issue repair, settings change..."></textarea>
-                <label>Your Name</label>
+                <label>Your name</label>
                 <input type="text" id="reqName">
-                <label>Your Company</label>
+                <label>Your company</label>
                 <select id="reqCompany" onchange="this.getRootNode().host.handleCompanySelectChange('reqCompany', 'reqCompanyNew')"><option value="">Loading companies...</option></select>
                 <input type="text" id="reqCompanyNew" placeholder="Enter your company name" style="display:none; margin-top:8px;">
-                <label>Your Email</label>
+                <label>Your email</label>
                 <input type="email" id="reqEmail">
-                <button class="submit-btn" onclick="this.getRootNode().host.submitBreakRequest()">Submit Break Request</button>
+                <button class="submit-btn" onclick="this.getRootNode().host.submitBreakRequest()">Submit break request</button>
                 <div id="form-error"></div>
             </div>
         `;
@@ -848,14 +927,14 @@ export class SealFormView extends HTMLElement {
             <div class="card">
                 <p><strong>Only break seals the CCM has approved.</strong> Breaking a seal without an approval on file is treated as an unauthorized breach and triggers mandatory LOTO and re-inspection.</p>
                 ${this.renderAssetSealPickerHtml('break-seals')}
-                <label>Email of Person Removing the Seal</label>
+                <label>Email of the person removing the seal</label>
                 <input type="email" id="removerEmail">
                 <label>Company</label>
                 <select id="removerCompany" onchange="this.getRootNode().host.handleCompanySelectChange('removerCompany', 'removerCompanyNew')"><option value="">Loading companies...</option></select>
                 <input type="text" id="removerCompanyNew" placeholder="Enter your company name" style="display:none; margin-top:8px;">
-                <label>Detailed Break Reason</label>
+                <label>Detailed break reason</label>
                 <textarea id="breakReason"></textarea>
-                <button class="submit-btn" onclick="this.getRootNode().host.submitBreakSeals()">Log Seal Break</button>
+                <button class="submit-btn" onclick="this.getRootNode().host.submitBreakSeals()">Log seal break</button>
                 <div id="form-error"></div>
             </div>
         `;
@@ -920,7 +999,7 @@ export class SealFormView extends HTMLElement {
             <div class="card">
                 <p>Let the CxA/CCM know these seals are ready to be replaced.</p>
                 ${this.renderAssetSealPickerHtml('work-completed')}
-                <button class="submit-btn" onclick="this.getRootNode().host.submitWorkCompleted()">Notify Ready for Reseal</button>
+                <button class="submit-btn" onclick="this.getRootNode().host.submitWorkCompleted()">Notify ready for reseal</button>
                 <div id="form-error"></div>
             </div>
         `;
@@ -968,7 +1047,7 @@ export class SealFormView extends HTMLElement {
     showSuccess(title, message) {
         this.$('app-content').innerHTML = `
             <div class="card success">
-                <div class="icon">✅</div>
+                <div class="icon" aria-hidden="true"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg></div>
                 <h2 style="margin:10px 0 6px;">${title}</h2>
                 <p>${message}</p>
             </div>

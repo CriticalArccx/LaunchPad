@@ -1,0 +1,20 @@
+-- Run this once in the Supabase SQL editor (ARC-532, ArcLab redesign).
+--
+-- Adds the Schedule's readiness rules: for each activity, which checks
+-- must be clear on the line's asset before the line counts as Ready.
+-- The Schedule's Status column then shows "Ready" or the open items
+-- (for example "L2 checklists: 3 open"), worked out in the browser from
+-- the project's CxAlloy data (launchpad_dashboard_data) and tamper seals.
+--
+-- jsonb on the existing per-project config row, like status_color_rules:
+--   { "<activity name>": ["chkL2", "issGating", "sealBroken", ...], ... }
+-- Check keys: chkL2 chkL3 chkL4 (checklists open), tstL3 tstL4 (tests not
+-- passed), tstFail (failed tests), issGating issNon (open issues),
+-- sealBroken sealNotApplied sealReinspect (tamper seals).
+--
+-- No backfill: a project with no rules keeps showing today's Status text
+-- until an admin picks the checks for an activity (Schedule line panel,
+-- "Choose checks"). Read and write follow the table's existing policies.
+--
+-- Safe to re-run.
+alter table launchpad_schedule_config add column if not exists readiness_rules jsonb;
