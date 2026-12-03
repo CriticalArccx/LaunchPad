@@ -268,3 +268,24 @@ A read-only comparison of the current UI and this one, run on the same productio
   - **Problem:** some statuses showed the wrong state.
   - **Fix:** states follow what each status means. "Replaced (…)" is Applied, and "Ready for Reseal" is Broken (needs re-seal).
   - **Schedule:** its seal checks use the same mapping.
+
+#### Second round (2026-12-02)
+
+- **Schedule:**
+  - **Site Sheet status:** the Status column still shows readiness. The site Sheet's own status shows on hover, and the line drawer shows it with its link.
+  - **Readiness load failures:** a failed load shows a notice with Retry, and lines keep the Sheet's status. The "Ready activities" filter no longer hides every line, a failure doesn't retry in a loop, and Schedule reloads refresh readiness.
+  - **Columns:** Export, Present and the line drawer use the project's column names and leave out hidden columns. Status exports as text.
+- **Dashboard:**
+  - **Filters:** a tab's Status filter, and the checklist Level filter, only apply on that tab.
+  - **Aging bands:** the Overview uses the same boundaries as the Issues tab.
+- **Power Flow:**
+  - **Open checklists:** "CHK n open" counts open checklists, not open levels.
+  - **Unmatched tags:** they are their own group, "Not matched yet", instead of counting as Designed.
+  - **Source filter:** it works.
+- **The Bridge:**
+  - **Activity panel:** shows Float and "Waiting on" (predecessors not complete yet).
+  - **Bulk-add preview:** Start, Days and Notes can be edited, as in the old planner.
+  - **Viewers:** a "Request edit access" button opens the old planner's request window.
+  - **Not brought over:**
+    - The old planner's "Manage Lists" window, with Reconcile and zone end dates. Nothing in the current UI opens it either; lists are managed through the shared dropdown options.
+    - Day-detail and zoom. The Timeline range filter shows any day or period.
