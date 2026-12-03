@@ -3760,6 +3760,7 @@ function switchMainView(viewType, btn) {
         }
     }
     window.__currentView = viewType;
+    if (window.LP_CONFIG && window.LP_CONFIG.projectKey && window.isAuthorized && LP_RESUME_VIEWS.includes(viewType)) lpResumeSet({ project: window.LP_CONFIG.projectKey, view: viewType });
 
     // 1. Target the main view containers
     const dash = document.getElementById('dashboard-view');
@@ -7508,6 +7509,49 @@ async function applyProjectConfig(projectKey) {
     return true;
 }
 
+// ---------- Reload returns to the same project and screen ----------
+// sessionStorage belongs to this browser tab and survives a reload, but a new
+// tab or a new visit starts empty, so those still open on the project picker
+// (product owner, 2026-12-01). Access is still checked on every load
+// (verifyPermission in continueStartAppAfterProject).
+const LP_RESUME_KEY = 'launchpad_resume';
+function lpResumeGet() {
+    try { const r = JSON.parse(sessionStorage.getItem(LP_RESUME_KEY) || 'null'); return r && r.project ? r : null; } catch (e) { return null; }
+}
+function lpResumeSet(patch) {
+    try {
+        const cur = lpResumeGet() || {};
+        const next = Object.assign({}, cur, patch);
+        // A different project starts on its default screen.
+        if (patch.project && cur.project && patch.project !== cur.project && !('view' in patch)) delete next.view;
+        sessionStorage.setItem(LP_RESUME_KEY, JSON.stringify(next));
+    } catch (e) { /* storage blocked: reload shows the picker as before */ }
+}
+function lpResumeClear() { try { sessionStorage.removeItem(LP_RESUME_KEY); } catch (e) { /* ignore */ } }
+// Screens that can be returned to; anything else (sign-in, picker) can't.
+const LP_RESUME_VIEWS = ['schedule', 'equipment', 'attributes', 'dashboard', 'bridge', 'tamperseals', 'sealform', 'feedback', 'powerflow', 'settings', 'trainings'];
+let lpResumeDone = false;
+// Once the project has loaded: open the screen this tab was on, if it's
+// still available to this user on this project.
+function lpRestoreView() {
+    if (lpResumeDone) return;
+    lpResumeDone = true;
+    const r = lpResumeGet();
+    const view = r && r.view;
+    if (!view || view === 'schedule' || view === window.__currentView || !LP_RESUME_VIEWS.includes(view)) return;
+    if (!window.LP_CONFIG || r.project !== window.LP_CONFIG.projectKey) return;
+    try {
+        if (view === 'settings') { if (typeof lpOpenSettings === 'function') lpOpenSettings(); return; }
+        if (view === 'trainings') { if (typeof lpOpenTrainings === 'function') lpOpenTrainings(); return; }
+        if (typeof lpModuleOn === 'function' && !lpModuleOn(view)) return;
+        const nav = document.querySelector(`#sidebar .nav-item[onclick*="switchMainView('${view}'"]`);
+        if (!nav || nav.style.display === 'none') return;
+        switchMainView(view, nav);
+    } catch (e) {
+        console.warn('Could not reopen the last screen', e);
+    }
+}
+
 // Figures out which project this user should land in. Returns true if
 // LP_CONFIG is ready to use immediately; returns false if the picker screen
 // is now showing and waiting on a click (chooseProject() below resumes the
@@ -7527,6 +7571,12 @@ async function selectProject(userEmail, knownUser) {
     if (skipOnce) {
         sessionStorage.removeItem('launchpad_skip_picker_once');
         return applyProjectConfig(skipOnce);
+    }
+    // A reload of a tab that was already in a project goes back to it.
+    const resume = lpResumeGet();
+    if (resume) {
+        if (await applyProjectConfig(resume.project)) return true;
+        lpResumeClear(); // project gone: show the picker as usual
     }
 
     const { data: memberships, error } = await _supabase
@@ -7908,6 +7958,7 @@ async function pickerDeclineAllRequests() {
 // fresh login, with no special-casing needed.
 // ===== VIEWER ROLE GATING =====
 function openProjectPicker() {
+    lpResumeClear();
     localStorage.removeItem('launchpad_project');
     sessionStorage.removeItem('launchpad_skip_picker_once');
     location.reload();
@@ -8297,6 +8348,7 @@ async function continueStartAppAfterProject(user) {
     const permissions = await verifyPermission(user.email); 
     if (permissions.isAuthorized) {
         window.isAuthorized = true;
+        lpResumeSet({ project: window.LP_CONFIG.projectKey });
         window.isAdmin = permissions.isAdmin;
         ensureMyName(user); // not awaited: loads names, may ask once (ARC-209)
         updateHeaderUser(user);
@@ -8440,7 +8492,11 @@ async function continueStartAppAfterProject(user) {
                     applyScheduleDataToDom(__lastScheduleData || cachedSchedule);
                     compactAllRenderedDays();
                 }
-            }).catch(e => console.error('Background config refresh failed:', e));
+            }).catch(e => console.error('Background config refresh failed:', e))
+              // Module switches only arrive here on a first visit; otherwise
+              // the cached ones were applied above and the screen reopens now.
+              .finally(lpRestoreView);
+            if (cachedAppConfig) lpRestoreView();
             loadData(false, scheduleDataPromise).catch(e => console.error('Background schedule refresh failed:', e));
 
             return;
@@ -8461,6 +8517,7 @@ async function continueStartAppAfterProject(user) {
         initRealtimeSync();
         applyViewFilter('view2');
         collapseEverything();
+        lpRestoreView();
         loader.classList.add('hidden');
         setTimeout(() => { loader.style.display = 'none'; autoCleanUI(); compactAllRenderedDays(); }, 800);
         return;
@@ -8481,6 +8538,7 @@ async function continueStartAppAfterProject(user) {
 // picker to go back to (selectProject() picked a project on its own), so the
 // caller can fall back to the sign-in form.
 async function returnToPicker(user, message) {
+    lpResumeClear();
     localStorage.removeItem('launchpad_project');
     if (await selectProject(user.email, user)) return false;
     const list = document.getElementById('project-picker-list');
@@ -8536,6 +8594,7 @@ async function logout() {
     // used here.
     localStorage.removeItem('launchpad_project');
     
+    lpResumeClear();
     // 2. THE FIX: Wait for Supabase to actually sign out
     if (_supabase && _supabase.auth) {
         await _supabase.auth.signOut();
