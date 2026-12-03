@@ -73,19 +73,56 @@ function eqDeriveLabels(cfg) {
     });
 }
 
+// ---------- The project's System config (Settings > Equipment) ----------
+// Same settings the live tracker applies: phase / column names
+// (customHeaders), the per-level Show Gate Column / Enable Support CLs
+// switches (a level with both off is hidden), and the status colours.
+function eqHdr(k) { const h = eqUI.cfg.customHeaders || {}; return String(h[k] == null ? '' : h[k]).trim(); }
+function eqLvName(l) { return eqHdr(l.toLowerCase() + 'Phase') || l; }
+function eqGateHead(l) { return eqHdr(l.toLowerCase() + 'Gate') || `${eqGateLabel(l)} CL`; }
+function eqStatusHead(l, dflt) { return eqHdr(l.toLowerCase() + 'Status') || dflt; }
+function eqIssName() { return eqHdr('issPhase') || 'Issues'; }
+function eqIssOpenHead(dflt) { return eqHdr('issStatus') || dflt; }
+function eqAreaHead() { return eqHdr('areaPrefix') || 'Location'; }
+function eqShowGate(l) { return eqUI.cfg[`show${l}Gate`] !== false; }
+function eqShowSupp(l) { return eqUI.cfg[`show${l}Supp`] !== false; }
+function eqShowLevel(l) { return eqShowGate(l) || eqShowSupp(l); }
+function eqLevels() { return ['L2', 'L3', 'L4'].filter(eqShowLevel); }
+
+// The colour the live tracker paints a status with (its getDynamicStyle
+// order): a phase rule's colour, then the System config status lists'
+// colours (exact name first, then contained). null when nothing matches.
+function eqCfgColor(v, type) {
+    const C = eqUI.cfg;
+    const rules = C.phaseRules || [];
+    const rule = rules.find(r => r.resultingStatus && v === String(r.resultingStatus).toLowerCase().trim())
+        || rules.find(r => r.resultingStatus && String(r.resultingStatus).trim() && v.includes(String(r.resultingStatus).toLowerCase().trim()));
+    if (rule && rule.color) return rule.color;
+    const L = k => (C[k] || []).filter(x => x && x.name && x.color);
+    const nm = x => String(x.name).toLowerCase().trim();
+    let open = L('openStatuses'), closed = L('closedStatuses'), cx = L('cxCompleteStatuses');
+    if (type === 'test') { open = L('testOpenStatuses'); closed = L('testClosedStatuses'); cx = []; }
+    else if (type === 'issue') {
+        open = L('issueOpenStatuses'); closed = L('issueClosedStatuses');
+        const st = open.find(x => v.includes(nm(x))) || closed.find(x => v.includes(nm(x)));
+        if (st) return st.color;
+        const pri = L('gatingIssues').find(x => v.includes(nm(x))) || L('nonGatingIssues').find(x => v.includes(nm(x)));
+        if (pri) return pri.color;
+    }
+    const hit = cx.find(x => v === nm(x)) || closed.find(x => v === nm(x)) || open.find(x => v === nm(x))
+        || cx.find(x => v.includes(nm(x))) || closed.find(x => v.includes(nm(x))) || open.find(x => v.includes(nm(x)));
+    return hit ? hit.color : null;
+}
+const eqColorTone = c => ({ success: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', notStarted: 'none', draft: 'info', closed: 'ok' }[typeof badgeFromColor === 'function' ? badgeFromColor(c) : ''] || '');
+
 // ---------- Status words -> tones and states ----------
 function eqListNames(k) { return (eqUI.cfg[k] || []).map(s => String((s && s.name) || s).toLowerCase().trim()).filter(Boolean); }
-function eqTone(value, type) {
+function eqTone(value, type, overall) {
     const v = String(value == null ? '' : value).toLowerCase().trim();
     if (!v || v === 'n/a' || v === 'clear' || v === '-' || /no (cl|l3|l4)/.test(v)) return 'none';
     if (!isNaN(v)) return Number(v) === 0 ? 'ok' : 'bad';
-    const rules = eqUI.cfg.phaseRules || [];
-    const rule = rules.find(r => r.resultingStatus && v === String(r.resultingStatus).toLowerCase().trim())
-        || rules.find(r => r.resultingStatus && String(r.resultingStatus).trim() && v.includes(String(r.resultingStatus).toLowerCase().trim()));
-    if (rule && rule.color && typeof badgeFromColor === 'function') {
-        const st = badgeFromColor(rule.color);
-        return { success: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', notStarted: 'none', closed: 'ok' }[st] || 'info';
-    }
+    const cfgColor = eqCfgColor(v, type);
+    if (cfgColor) return eqColorTone(cfgColor) || 'info';
     const done = type === 'test' ? eqListNames('testClosedStatuses') : type === 'issue' ? eqListNames('issueClosedStatuses') : eqListNames('cxCompleteStatuses').concat(eqListNames('closedStatuses'));
     const open = type === 'test' ? eqListNames('testOpenStatuses') : type === 'issue' ? eqListNames('issueOpenStatuses') : eqListNames('openStatuses');
     if (/not (yet )?started|^new$|^not scheduled/.test(v)) return 'none';
@@ -93,6 +130,8 @@ function eqTone(value, type) {
     if (/\bincomplete\b|not complete/.test(v)) return 'warn';
     if (done.some(n => v === n || v.includes(n)) || /complete|verified|closed|passed|finished|done/.test(v)) return 'ok';
     if (open.some(n => v === n || v.includes(n)) || /open|progress|started|pending|review|scheduled/.test(v)) return 'warn';
+    // An overall status nothing matches: the System config fallback colour.
+    if (overall && eqUI.cfg.fallbackColor) return eqColorTone(eqUI.cfg.fallbackColor) || 'info';
     return 'info';
 }
 const eqToneState = { ok: 'success', warn: 'inProgress', bad: 'failure', info: 'partial', none: 'notStarted' };
@@ -113,7 +152,7 @@ function eqAssetState(row) {
     const cx = eqCxState(e && e.status);
     if (cx) return cx;
     // No CxAlloy status: infer from the levels.
-    const t = ['L4', 'L3', 'L2'].map(l => eqTone(row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist'));
+    const t = ['L4', 'L3', 'L2'].map(l => eqTone(row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist', true));
     if (t[0] === 'ok') return 'success';
     if (t.includes('bad')) return 'failure';
     if (t.includes('ok') || t.includes('warn')) return 'inProgress';
@@ -196,7 +235,7 @@ function eqGating(txt) { return eqStatusIn(txt, 'gatingIssues'); }
 function eqRecord(row) {
     const e = eqUI.eqByNorm.get(eqNorm(row.Asset)) || {};
     const issues = eqIssues(row).filter(eqIssueOpen);
-    const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + eqGates(row, l).concat(eqSupports(row, l)).filter(c => eqChkOpen(c, l)).length, 0);
+    const openChk = ['L2', 'L3', 'L4'].reduce((n, l) => n + (eqShowGate(l) ? eqGates(row, l) : []).concat(eqShowSupp(l) ? eqSupports(row, l) : []).filter(c => eqChkOpen(c, l)).length, 0);
     const lines = ((typeof __lastScheduleData !== 'undefined' && __lastScheduleData) || [])
         .filter(r => eqNorm(r.asset) === eqNorm(row.Asset) && r.day_label >= schedDayKey(new Date()) && (!r.line_status || r.line_status === 'live'))
         .sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)));
@@ -209,7 +248,7 @@ function eqRecord(row) {
     };
 }
 
-function eqIncomplete(r) { return ['l2', 'l3', 'l4'].some(k => eqTone(r[k], k === 'l4' ? 'test' : 'checklist') !== 'ok'); }
+function eqIncomplete(r) { return eqLevels().some(l => eqTone(r[l.toLowerCase()], l === 'L4' ? 'test' : 'checklist', true) !== 'ok'); }
 
 // The Filters panel: a filter for every column header of the list, in the
 // same order, plus Building phase (product owner, 2026-12-02). Each is a
@@ -230,6 +269,11 @@ const EQ_FILTERS = [
     ['phase', 'Building phase', r => r.phase || '(none)']
 ];
 const eqSel = k => Array.isArray(eqUI.f[k]) ? eqUI.f[k] : [];
+// The filters the settings show, labelled with the project's names.
+function eqFiltersShown() {
+    return EQ_FILTERS.filter(f => !/^l[234]$/.test(f[0]) || eqShowLevel(f[0].toUpperCase()))
+        .map(f => f[0] === 'area' ? [f[0], eqAreaHead(), f[2]] : /^l[234]$/.test(f[0]) ? [f[0], eqLvName(f[0].toUpperCase()), f[2]] : f);
+}
 function eqFilterCount() { return EQ_FILTERS.filter(f => eqSel(f[0]).length).length + (eqUI.incOnly ? 1 : 0); }
 function eqPassesFilters(r) { return EQ_FILTERS.every(f => { const v = eqSel(f[0]); return !v.length || v.includes(String(f[2](r) == null ? '' : f[2](r))); }); }
 
@@ -249,7 +293,7 @@ function eqBadge(state, label, size) {
 }
 function eqLvBadge(text, type) {
     if (!text || String(text).trim() === 'N/A') return '<span class="eq-na">N/A</span>';
-    return eqBadge(eqToneState[eqTone(text, type)], String(text));
+    return eqBadge(eqToneState[eqTone(text, type, true)], String(text));
 }
 
 function eqRender() {
@@ -287,7 +331,7 @@ function eqRender() {
 // assets, with how many assets have each, and a search box.
 function eqFilterFields(all) {
     const order = { status: EQ_STATE_ORDER.map(k => EQ_STATE_LABELS[k]) };
-    return `<div class="eq-mf-grid">${EQ_FILTERS.map(([k, label, get]) => {
+    return `<div class="eq-mf-grid">${eqFiltersShown().map(([k, label, get]) => {
         const cnt = {};
         all.forEach(r => { const v = String(get(r) == null ? '' : get(r)); if (v) cnt[v] = (cnt[v] || 0) + 1; });
         let vals = Object.keys(cnt);
@@ -313,8 +357,9 @@ function eqFilterFields(all) {
 
 function eqViewHtml(list) {
     if (eqUI.view === 'list') {
-        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>Location</th><th>Status</th><th>L2</th><th>L3</th><th>L4</th><th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
-          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td><td>${eqLvBadge(r.l2)}</td><td>${eqLvBadge(r.l3)}</td><td>${eqLvBadge(r.l4, 'test')}</td><td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
+        const lvs = eqLevels();
+        return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>${eqEsc(eqAreaHead())}</th><th>Status</th>${lvs.map(l => `<th>${eqEsc(eqLvName(l))}</th>`).join('')}<th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th><th>Next activity</th></tr></thead><tbody>
+          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td>${lvs.map(l => `<td>${eqLvBadge(r[l.toLowerCase()], l === 'L4' ? 'test' : 'checklist')}</td>`).join('')}<td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td><td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td></tr>`).join('')}
         </tbody></table></div>`;
     }
     if (eqUI.view === 'card') {
@@ -326,45 +371,47 @@ function eqViewHtml(list) {
             <div class="kcol-body">${groups[k].length ? groups[k].map(r => `
               <div class="cardwrap${eqUI.sel === r.ref ? ' sel' : ''}"><div class="al-card"><button type="button" class="rec" data-asset="${eqEsc(r.ref)}">
                 <span class="rec-top"><span class="eq-ref">${eqEsc(r.ref)}</span><span class="rec-sub">${eqEsc(r.area)}</span></span>
-                <span class="eq-lvs">${['l2', 'l3', 'l4'].map((lk, i) => `<span class="eq-lv"><span>L${i + 2}</span>${eqLvBadge(r[lk], lk === 'l4' ? 'test' : 'checklist')}</span>`).join('')}</span>
+                <span class="eq-lvs">${eqLevels().map(l => `<span class="eq-lv"><span>${eqEsc(eqLvName(l))}</span>${eqLvBadge(r[l.toLowerCase()], l === 'L4' ? 'test' : 'checklist')}</span>`).join('')}</span>
                 <span class="eq-iss"><span class="cnt-chip${r.gating ? ' alert' : ''}">${r.gating} Gating</span><span class="cnt-chip">${r.nonGating} Non-Gating</span><span class="rec-sub">open issues</span></span>
               </button></div></div>`).join('') : '<span class="kcol-empty">Nothing here.</span>'}</div>
           </section>`).join('')}</div></div>`;
     }
     if (eqUI.view === 'matrix') {
-        const lv = ['L2', 'L3', 'L4'].filter(l => eqUI.groups[l]);
-        const cols = ['140px', '160px'].concat(lv.flatMap(() => ['120px', '170px'])).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
+        const lv = eqLevels().filter(l => eqUI.groups[l]);
+        const nG = l => eqShowGate(l) ? 1 : 0;
+        const cols = ['140px', '160px'].concat(lv.flatMap(l => (nG(l) ? ['120px'] : []).concat(['170px']))).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
         return `${eqGroupToggles()}<div class="view-box eq-mx-box"><div class="mx" role="table" aria-label="Equipment status matrix">
-          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">Location</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${l}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">Issues</span>' : ''}</div>
-          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateLabel(l))} CL</span><span class="mx-cell lbl">Overall</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating Issues</span><span class="mx-cell lbl">Non-Gating Issues</span>' : ''}</div>
+          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">${eqEsc(eqAreaHead())}</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span ${1 + nG(l)};">${eqEsc(eqLvName(l))}</span>`).join('')}${eqUI.groups.ISS ? `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${eqEsc(eqIssName())}</span>` : ''}</div>
+          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => (nG(l) ? `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateHead(l))}</span><span class="mx-cell lbl">` : '<span class="mx-cell lbl mx-gap">') + `${eqEsc(eqStatusHead(l, 'Overall'))}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating Issues</span><span class="mx-cell lbl">Non-Gating Issues</span>' : ''}</div>
           ${list.map(r => `<div class="mx-line mx-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}">
             <span class="mx-cell"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button></span><span class="mx-cell eq-ell">${eqEsc(r.area)}</span>
-            ${lv.map(l => { const g = eqGates(r.row, l)[0]; return `<span class="mx-cell mx-gap eq-mono">${g ? eqEsc(g.id || g.text) : '–'}</span><span class="mx-cell">${eqLvBadge(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>`; }).join('')}
+            ${lv.map(l => { const g = eqGates(r.row, l)[0]; return (nG(l) ? `<span class="mx-cell mx-gap eq-mono">${g ? eqEsc(g.id || g.text) : '–'}</span><span class="mx-cell">` : '<span class="mx-cell mx-gap">') + `${eqLvBadge(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>`; }).join('')}
             ${eqUI.groups.ISS ? `<span class="mx-cell mx-gap eq-mono">${r.gating}</span><span class="mx-cell eq-mono">${r.nonGating}</span>` : ''}
           </div>`).join('')}
         </div></div><span class="lp-muted">Gate CL is the checklist that gates each level. Status words come from the project sheet.</span>`;
     }
     // Checklists (default): gate tiles and overall status per level; a level
     // opens to its support checklists; issues as tiles.
-    const lv = ['L2', 'L3', 'L4'].filter(l => eqUI.groups[l]);
-    const maxG = l => Math.max(1, ...list.map(r => eqGates(r.row, l).length));
-    const maxS = l => eqUI.open[l] ? Math.max(1, ...list.map(r => eqSupports(r.row, l).length)) : 0;
+    const lv = eqLevels().filter(l => eqUI.groups[l]);
+    const maxG = l => eqShowGate(l) ? Math.max(1, ...list.map(r => eqGates(r.row, l).length)) : 0;
+    const maxS = l => eqShowSupp(l) && eqUI.open[l] ? Math.max(1, ...list.map(r => eqSupports(r.row, l).length)) : 0;
     const maxI = eqUI.groups.ISS && eqUI.open.ISS ? Math.max(1, ...list.map(r => eqIssues(r.row).length)) : 0;
     const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
     const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
     const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
-    const sum = (v, type) => `<span class="ck-sum ck-${eqTone(v, type)}">${eqEsc(v || '–')}</span>`;
-    const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">Location</span>
-      ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};"><button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>${l}</span>`).join('')}
-      ${eqUI.groups.ISS ? `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${1 + maxI};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}">${eqUI.open.ISS ? '−' : '+'}</button>Issues</span>` : ''}</div>`;
+    const sum = (v, type) => `<span class="ck-sum ck-${eqTone(v, type, true)}">${eqEsc(v || '–')}</span>`;
+    const expBtn = l => eqShowSupp(l) ? `<button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>` : '';
+    const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">${eqEsc(eqAreaHead())}</span>
+      ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};">${expBtn(l)}${eqEsc(eqLvName(l))}</span>`).join('')}
+      ${eqUI.groups.ISS ? `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${1 + maxI};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}">${eqUI.open.ISS ? '−' : '+'}</button>${eqEsc(eqIssName())}</span>` : ''}</div>`;
     const sub = `<div class="ck-line ck-subrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz"></span><span class="ck-h ck-frz2"></span>
-      ${lv.map(l => `<span class="ck-h ck-gap" style="grid-column: span ${maxG(l)};">${eqEsc(eqGateLabel(l))} CL</span><span class="ck-h">Overall status</span>${maxS(l) ? `<span class="ck-h" style="grid-column: span ${maxS(l)};">Support checklists</span>` : ''}`).join('')}
-      ${eqUI.groups.ISS ? `<span class="ck-h ck-gap">Open</span>${maxI ? `<span class="ck-h" style="grid-column: span ${maxI};">Issues</span>` : ''}` : ''}</div>`;
+      ${lv.map(l => (maxG(l) ? `<span class="ck-h ck-gap" style="grid-column: span ${maxG(l)};">${eqEsc(eqGateHead(l))}</span><span class="ck-h">` : '<span class="ck-h ck-gap">') + `${eqEsc(eqStatusHead(l, 'Overall status'))}</span>${maxS(l) ? `<span class="ck-h" style="grid-column: span ${maxS(l)};">Support checklists</span>` : ''}`).join('')}
+      ${eqUI.groups.ISS ? `<span class="ck-h ck-gap">${eqEsc(eqIssOpenHead('Open'))}</span>${maxI ? `<span class="ck-h" style="grid-column: span ${maxI};">${eqEsc(eqIssName())}</span>` : ''}` : ''}</div>`;
     const rows = list.map(r => {
         const cells = lv.map(l => {
             const g = eqGates(r.row, l), s = eqSupports(r.row, l);
             return Array.from({ length: maxG(l) }, (_, i) => `<span class="ck-c${i === 0 ? ' ck-gap' : ''}">${tile(g[i], l === 'L4' ? 'test' : 'checklist')}</span>`).join('') +
-                `<span class="ck-c">${sum(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>` +
+                `<span class="ck-c${maxG(l) ? '' : ' ck-gap'}">${sum(r.row[`${l} Overall Status`], l === 'L4' ? 'test' : 'checklist')}</span>` +
                 Array.from({ length: maxS(l) }, (_, i) => `<span class="ck-c">${tile(s[i])}</span>`).join('');
         }).join('');
         const iss = eqIssues(r.row);
@@ -376,9 +423,9 @@ function eqViewHtml(list) {
 }
 
 function eqGroupToggles(withExpand) {
-    const allOpen = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]);
+    const allOpen = eqLevels().filter(eqShowSupp).concat(['ISS']).every(k => eqUI.open[k]);
     return `<div class="eq-groups" role="group" aria-label="Show column groups"><span class="lbl">Show</span>
-      ${[['L2', 'L2'], ['L3', 'L3'], ['L4', 'L4'], ['ISS', 'Issues']].map(g => `<button type="button" class="btn btn-outline toggle${eqUI.groups[g[0]] ? ' on' : ''}" aria-pressed="${eqUI.groups[g[0]]}" data-eqgroup="${g[0]}">${g[1]}</button>`).join('')}
+      ${eqLevels().map(l => [l, eqLvName(l)]).concat([['ISS', eqIssName()]]).map(g => `<button type="button" class="btn btn-outline toggle${eqUI.groups[g[0]] ? ' on' : ''}" aria-pressed="${eqUI.groups[g[0]]}" data-eqgroup="${g[0]}">${eqEsc(g[1])}</button>`).join('')}
       ${withExpand ? `<button type="button" class="btn btn-outline" data-eqexpand="1">${allOpen ? 'Close all levels' : 'Open all levels'}</button>
         <span class="eq-legend">${['ok', 'warn', 'bad', 'info', 'none'].map(t => `<span><span class="ck-sw ck-${t}"></span>${EQ_TONE_LABEL[t]}</span>`).join('')}</span>` : ''}
     </div>`;
@@ -398,7 +445,7 @@ function eqWire(box) {
         if (eqUI.pop && !t.closest('.eq-mf-pop')) { eqUI.pop = null; eqRender(); return; }
         const g = t.closest('[data-eqgroup]'); if (g) { eqUI.groups[g.dataset.eqgroup] = !eqUI.groups[g.dataset.eqgroup]; eqRender(); return; }
         const o = t.closest('[data-eqopen]'); if (o) { eqUI.open[o.dataset.eqopen] = !eqUI.open[o.dataset.eqopen]; eqRender(); return; }
-        if (t.closest('[data-eqexpand]')) { const all = ['L2', 'L3', 'L4', 'ISS'].every(k => eqUI.open[k]); ['L2', 'L3', 'L4', 'ISS'].forEach(k => { eqUI.open[k] = !all; }); eqRender(); return; }
+        if (t.closest('[data-eqexpand]')) { const ks = eqLevels().filter(eqShowSupp).concat(['ISS']); const all = ks.every(k => eqUI.open[k]); ks.forEach(k => { eqUI.open[k] = !all; }); eqRender(); return; }
         const a = t.closest('[data-asset]');
         if (a) { eqUI.sel = a.dataset.asset; eqRender(); eqOpenAsset(a.dataset.asset); }
     };
@@ -444,7 +491,7 @@ function eqExport() {
         filtered: () => list, all: () => all,
         value: (r, k) => k === 'state' ? EQ_STATE_LABELS[r.state] : r[k],
         groups: { label: 'Statuses', list: EQ_STATE_ORDER.map(k => [EQ_STATE_LABELS[k], EQ_STATE_LABELS[k]]), of: r => EQ_STATE_LABELS[r.state] },
-        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', 'Location'], ['phase', 'Building phase'], ['state', 'Status'], ['l2', 'L2 overall status'], ['l3', 'L3 overall status'], ['l4', 'L4 overall status'], ['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']]
+        cols: [['ref', 'Asset'], ['title', 'Description'], ['area', eqAreaHead()], ['phase', 'Building phase'], ['state', 'Status']].concat(eqLevels().map(l => [l.toLowerCase(), `${eqLvName(l)} ${eqStatusHead(l, 'overall status')}`])).concat([['openChk', 'Open CHK'], ['gating', 'Open Gating Issues'], ['nonGating', 'Open Non-Gating Issues'], ['next', 'Next activity']])
     });
 }
 
