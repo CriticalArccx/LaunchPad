@@ -2758,7 +2758,19 @@ function scheduleValueBadge(text) {
     const v = String(text == null ? '' : text).trim();
     const lower = v.toLowerCase();
     if (!v || lower === 'select...' || lower === '...' || lower === 'na' || lower.includes('no rule matched')) return '';
-    const matched = statusColorRules.find(r => r.id !== 'default' && (r.keywords || []).some(kw => kw && lower.includes(kw.toLowerCase())));
+    // A keyword right after "not" / "non-" doesn't count: "Not Ready - CL-4
+    // open" isn't green for "ready" (it's red for "open").
+    const has = kw => {
+        const k = String(kw || '').toLowerCase();
+        if (!k.trim()) return false;
+        let i = lower.indexOf(k);
+        while (i !== -1) {
+            if (!/(?:\bnot\s+|\bnon-?\s*)$/.test(lower.slice(0, i))) return true;
+            i = lower.indexOf(k, i + 1);
+        }
+        return false;
+    };
+    const matched = statusColorRules.find(r => r.id !== 'default' && (r.keywords || []).some(has));
     const rule = matched || statusColorRules.find(r => r.id === 'default') || defaultStatusColorRules[defaultStatusColorRules.length - 1];
     return statusRuleBadge(rule);
 }

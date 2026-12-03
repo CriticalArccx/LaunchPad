@@ -66,7 +66,7 @@ const SCHED_GATE_TYPE = 'Gate (Tag)';
 // Branch condition fields, read from the asset's CxAlloy equipment record.
 const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 
-const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
+const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
 
 const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
@@ -122,6 +122,7 @@ async function schedReadinessLoad() {
     schedReady.key = key;
     schedReady.error = '';
     schedReady.promise = (async () => {
+        await schedSheetLoad(key);
         try {
             const [rulesRes, dashRes, sealRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
@@ -143,7 +144,7 @@ async function schedReadinessLoad() {
             console.warn('Readiness data could not be loaded', e);
             // Keep the last good data if there is any; otherwise lines show the
             // site Sheet's own Status. Retry or a Schedule reload tries again.
-            schedReady.error = 'Readiness could not be loaded, so lines show the site Sheet\'s status.';
+            schedReady.error = 'LaunchPad\'s open item checks could not be loaded. The Status column still shows the site Sheet\'s status.';
         } finally {
             schedReady.loading = false;
             schedReadyNotice();
@@ -346,31 +347,82 @@ function schedOpenByCat(rec, assetText) {
     return out;
 }
 
+// ---------- Sheet status (synced) ----------
+// The Status column shows the site Sheet's status for the line's Activity
+// (Level 2/3/4) and Asset: its LP_Data tab, synced into launchpad_lp_status
+// by the sync job (sync/lp_status.sql). Until a project has synced rows, the
+// line's saved status (the per-line Sheet lookup) shows instead.
+const schedSheetNorm = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLowerCase();
+async function schedSheetLoad(key) {
+    try {
+        const { data, error } = await _supabase.from('launchpad_lp_status').select('rows, synced_at').eq('project_key', key).maybeSingle();
+        if (error) throw error;
+        const m = new Map();
+        ((data && data.rows) || []).forEach(r => { if (r && r.asset) m.set(schedSheetNorm(r.phase) + '|' + schedSheetNorm(r.asset), { status: String(r.status || ''), link: String(r.link || '') }); });
+        schedReady.sheet = m;
+        schedReady.sheetSyncedAt = (data && data.synced_at) || null;
+    } catch (e) {
+        // Not set up yet (sync/lp_status.sql) or not readable: keep the saved status.
+        if (!(e && (e.code === 'PGRST205' || e.code === '42P01'))) console.warn('The synced Sheet status could not be loaded; lines show their saved status.', e);
+        schedReady.sheet = new Map();
+        schedReady.sheetSyncedAt = null;
+    }
+    schedReady.sheetKey = key;
+}
+// "No Rule Matched / N/A" from the Sheet's rules reads as Ready (product
+// owner, 2026-12-01: no rule match means Ready).
+const SCHED_NO_RULE = /no rule matched/i;
+const schedShownStatus = t => SCHED_NO_RULE.test(String(t || '').replace(/<[^>]*>/g, '')) ? 'Ready' : t;
+// The Sheet's status for an Activity and Asset, or null if none is synced.
+function schedSheetStatus(activity, asset) {
+    if (!schedReady.sheet || !schedReady.sheet.size || !asset) return null;
+    const s = schedReady.sheet.get(schedSheetNorm(activity) + '|' + schedSheetNorm(asset));
+    return s && s.status ? Object.assign({}, s, { status: schedShownStatus(s.status) }) : null;
+}
+// A line's status text: the synced Sheet status, else what's saved on the line.
+function schedLineStatus(r) {
+    const s = r ? schedSheetStatus(r.activity, r.asset) : null;
+    return s ? s.status : (r ? schedShownStatus(r.status) : '');
+}
+
 // ---------- Status column ----------
-// The status cell's HTML is saved to the database as-is, so readiness is
-// drawn from attributes on the cell (css/launchpad-schedule.css), never
-// written inside it.
+// The cell's saved HTML is never changed here. When the Sheet's status is
+// synced, it is drawn over the cell (data-lp-ready="sheet", data-lp-text,
+// data-lp-tone from the Status badge rules; css/launchpad-schedule.css);
+// otherwise the saved status shows as before. LaunchPad's open item rules
+// don't change the column: they mark the row (data-lp-rules) for the hover,
+// the week counts and the "Ready activities" filter, and list in the panel.
 function schedPaintReadiness() {
-    if (!schedReady.loaded) return;
     document.querySelectorAll('#main-content-area .cell-row').forEach(row => {
         const cell = row.querySelector('.status-cell[data-col-index="5"]');
         if (!cell) return;
-        const res = isRowReallyBlank(row) ? null : schedReadinessForRow(row);
-        if (isRowReallyBlank(row)) { cell.removeAttribute('data-lp-ready'); cell.removeAttribute('data-lp-text'); return; }
-        const stored = typeof schedStoredStatus === 'function' ? schedStoredStatus(cell.innerHTML).text : '';
-        if (stored) cell.setAttribute('title', 'Site Sheet status: ' + stored); else cell.removeAttribute('title');
-        if (!res || res.noMatch) { cell.setAttribute('data-lp-ready', 'ready'); cell.setAttribute('data-lp-text', 'Ready'); return; }
-        const w = res.warnings || [];
-        cell.setAttribute('data-lp-ready', res.ready ? 'ready' : 'open');
-        cell.setAttribute('data-lp-text', res.ready
-            ? 'Ready' + (w.length ? ` · ${w.length} warning${w.length === 1 ? '' : 's'}` : '')
-            : res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
+        if (isRowReallyBlank(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); return; }
+        let sheet = schedSheetStatus(schedCellValue(row, 3), schedCellValue(row, 4));
+        // A saved "No Rule Matched / N/A" (not synced yet) also reads as Ready.
+        if (!sheet && SCHED_NO_RULE.test(cell.textContent || '')) sheet = { status: 'Ready', link: '' };
+        if (sheet) {
+            cell.setAttribute('data-lp-ready', 'sheet');
+            cell.setAttribute('data-lp-text', sheet.status);
+            const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(sheet.status) : '';
+            if (tone) cell.setAttribute('data-lp-tone', tone); else cell.removeAttribute('data-lp-tone');
+        } else {
+            ['data-lp-ready', 'data-lp-text', 'data-lp-tone'].forEach(a => cell.removeAttribute(a));
+        }
+        if (!schedReady.loaded) { cell.removeAttribute('data-lp-rules'); cell.removeAttribute('title'); return; }
+        const res = schedReadinessForRow(row);
+        const w = (res && res.warnings) || [];
+        const open = res && !res.noMatch && !res.ready;
+        cell.setAttribute('data-lp-rules', open ? 'open' : 'ready');
+        cell.setAttribute('title', open
+            ? 'Open items (LaunchPad rules):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
+            : 'Ready by LaunchPad\'s open item rules' + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
     });
-    // Week headers: "n with open items".
+    if (!schedReady.loaded) return;
+    // Week headers: "n with open items" (LaunchPad's rules).
     document.querySelectorAll('#main-content-area .week-container').forEach(wk => {
         const head = wk.querySelector(':scope > .week-header');
         if (!head) return;
-        const n = wk.querySelectorAll('.cell-row .status-cell[data-lp-ready="open"]').length;
+        const n = wk.querySelectorAll('.cell-row .status-cell[data-lp-rules="open"]').length;
         let chip = head.querySelector('.lp-open-chip');
         if (!chip) { chip = document.createElement('span'); chip.className = 'cnt-chip alert lp-open-chip'; head.insertBefore(chip, head.querySelector('.roll')); }
         chip.hidden = !n;
@@ -395,6 +447,7 @@ function schedReadyNotice() {
 }
 function schedReadinessRetry() {
     schedReady.key = null;
+    schedReady.sheetKey = null;
     schedReady.error = '';
     schedReady.promise = null;
     return schedReadinessLoad();

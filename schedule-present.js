@@ -71,7 +71,7 @@ function schedPresRender() {
     const all = data.filter(r => schedIsRealLine(r) && (!r.line_status || r.line_status === 'live') && r.day_label >= rng.from && r.day_label <= rng.to)
         .sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)) || schedTimeKey(a.time) - schedTimeKey(b.time));
     const ready = r => (typeof schedReadinessForLine === 'function') ? schedReadinessForLine(r) : null;
-    const st = r => schedStateFrom(r.result, r.status);
+    const st = r => schedStateFrom(r.result, schedLineStatus(r));
     const cnt = f => all.filter(f).length;
     const anyReadiness = typeof schedLineIsReady === 'function' && schedReady.loaded;
     const kpis = [

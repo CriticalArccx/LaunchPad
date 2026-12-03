@@ -248,7 +248,7 @@ function schedRefreshTop() {
     const lines = schedWindowLines();
     const byState = {};
     lines.forEach(r => {
-        const st = schedStateFrom(r.result, r.status);
+        const st = schedStateFrom(r.result, schedLineStatus(r));
         byState[st] = (byState[st] || 0) + 1;
     });
     const total = lines.length;

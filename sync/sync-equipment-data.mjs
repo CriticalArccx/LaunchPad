@@ -111,6 +111,36 @@ async function syncEquipmentTracker(projectKey, scriptUrl) {
         }]),
     });
     console.log(`[${projectKey}] equipment tracker: synced ${(payload.data || []).length} row(s)`);
+    return payload.data || [];
+}
+
+// The Schedule's Status column (ARC-532): every LP_Data row of the site's
+// Sheet (its Phase Rules LP result per level and asset), via the site
+// script's existing getLpStatus action, with each asset's CxAlloy link taken
+// from the equipment tracker rows just synced. Stored in launchpad_lp_status
+// (sync/lp_status.sql), one current row per project.
+async function syncLpStatus(projectKey, scriptUrl, trackerRows) {
+    const data = await fetchAppsScriptJson(`${scriptUrl}?action=getLpStatus`);
+    if (data.error) throw new Error(`Apps Script returned an error: ${data.error}`);
+    // A site without the action answers with its default data instead: skip
+    // it (the Schedule keeps the per-line lookup) until apps-script/site/LpStatus.gs is added.
+    if (!Array.isArray(data.rows)) throw new Error('this site has no getLpStatus action yet (add apps-script/site/LpStatus.gs)');
+    const linkByAsset = {};
+    (trackerRows || []).forEach(r => {
+        const a = String((r && r.Asset) || '').trim();
+        if (a && r.Asset_Link) linkByAsset[a.toUpperCase()] = r.Asset_Link;
+    });
+    const rows = data.rows
+        .filter(r => r && r.asset)
+        .map(r => ({ phase: String(r.phase || '').trim(), asset: String(r.asset).trim(), status: String(r.status || '').trim(),
+            // The status's own link (apps-script/site/LpStatus.gs), else the asset's CxAlloy link.
+            link: String(r.link || '').trim() || linkByAsset[String(r.asset).trim().toUpperCase()] || '',
+            duration: String(r.duration || '').trim() }));
+    await supabaseRequest('launchpad_lp_status', {
+        method: 'POST',
+        body: JSON.stringify([{ project_key: projectKey, rows, synced_at: new Date().toISOString() }]),
+    });
+    console.log(`[${projectKey}] Schedule status: synced ${rows.length} row(s)`);
 }
 
 async function syncDashboard(projectKey, scriptUrl) {
@@ -158,11 +188,19 @@ async function main() {
     let hadCriticalError = false;
     for (const project of projects) {
         const projectKey = project.project_key;
+        let trackerRows = null;
         try {
-            await syncEquipmentTracker(projectKey, project.google_script_url);
+            trackerRows = await syncEquipmentTracker(projectKey, project.google_script_url);
         } catch (e) {
             hadCriticalError = true;
             console.error(`[${projectKey}] equipment tracker sync failed:`, e.message);
+        }
+        // Non-fatal, like the dashboard: a site without getLpStatus deployed,
+        // or before sync/lp_status.sql is run, keeps the per-line lookup.
+        try {
+            await syncLpStatus(projectKey, project.google_script_url, trackerRows);
+        } catch (e) {
+            console.warn(`[${projectKey}] Schedule status sync failed (non-fatal):`, e.message);
         }
         try {
             await syncDashboard(projectKey, project.google_script_url);

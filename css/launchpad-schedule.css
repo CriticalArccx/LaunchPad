@@ -785,3 +785,19 @@ html body .lp-ds .stats-grid .al-card, html body .lp-ds .kcol .al-card, html bod
 .lp-ds .banner.lp-warn { background: #fdf1dc; color: #6b4a07; align-items: center; }
 .lp-ds .banner.lp-warn > span { flex: 1; }
 body.dark-mode .lp-ds .banner.lp-warn { background: #3a3220; color: #f2c66d; }
+
+/* The site Sheet's synced status over the Status cell (schedule-readiness.js),
+   coloured by the Status badge rules. */
+html body #schedule-view .cell-row .status-cell[data-lp-ready="sheet"]::after {
+  display: inline-flex; align-items: center; min-height: 20px; padding: 2px 10px; border-radius: 9999px;
+  background: #eeece7; color: #4e4c46; font-weight: 600; white-space: normal; overflow-wrap: anywhere;
+}
+html body #schedule-view .cell-row .status-cell[data-lp-tone="success"]::after { background: #e2f3e8; color: #22663b; }
+html body #schedule-view .cell-row .status-cell[data-lp-tone="inProgress"]::after { background: #fdf1dc; color: #6b4a07; }
+html body #schedule-view .cell-row .status-cell[data-lp-tone="failure"]::after { background: #fce4e4; color: #a32a2a; }
+html body #schedule-view .cell-row .status-cell[data-lp-tone="partial"]::after { background: #e3eefb; color: #1f4f8a; }
+body.dark-mode #schedule-view .cell-row .status-cell[data-lp-ready="sheet"]::after { background: #2a2e31; color: #d8d5ce; }
+body.dark-mode #schedule-view .cell-row .status-cell[data-lp-tone="success"]::after { background: #1e3a28; color: #9fd8b1; }
+body.dark-mode #schedule-view .cell-row .status-cell[data-lp-tone="inProgress"]::after { background: #3a3220; color: #f2c66d; }
+body.dark-mode #schedule-view .cell-row .status-cell[data-lp-tone="failure"]::after { background: #43201f; color: #f2a5a1; }
+body.dark-mode #schedule-view .cell-row .status-cell[data-lp-tone="partial"]::after { background: #1d2c40; color: #a8c7f0; }

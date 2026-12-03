@@ -23,7 +23,7 @@ function schedFilteredLines(useWindow) {
         if (selectedPlaces.length && !selectedPlaces.some(p => lc(p) === lc(r.place))) return false;
         if (selectedActivities.length && !selectedActivities.some(a => lc(a) === lc(r.activity))) return false;
         if (selectedResults.length && !selectedResults.some(x => lc(x) === lc(r.result))) return false;
-        if (schedStatusFilter && schedStateFrom(r.result, r.status) !== schedStatusFilter) return false;
+        if (schedStatusFilter && schedStateFrom(r.result, schedLineStatus(r)) !== schedStatusFilter) return false;
         if (typeof isMyActivitiesActive !== 'undefined' && isMyActivitiesActive && !lc(r.trade_partners).includes(company)) return false;
         if (typeof isCriticalPathFilterActive !== 'undefined' && isCriticalPathFilterActive && !crit.has(String(r.id))) return false;
         if (q && ![r.time, r.place, r.activity, r.asset, r.status, r.trade_partners, r.result, r.notes, r.people].some(v => lc(v).includes(q))) return false;
@@ -75,13 +75,13 @@ function schedRenderCards(box) {
     const lines = schedFilteredLines(true);
     const groups = {};
     SCHED_STATE_ORDER.forEach(k => { groups[k] = []; });
-    lines.forEach(r => { groups[schedStateFrom(r.result, r.status)].push(r); });
+    lines.forEach(r => { groups[schedStateFrom(r.result, schedLineStatus(r))].push(r); });
     box.innerHTML = `<div style="overflow-x: auto; padding-bottom: 4px;"><div class="kanban">` + SCHED_STATE_ORDER.map(k => {
         const cards = groups[k];
         return `<section aria-label="${SCHED_STATE_LABELS[k]}" class="kcol${k === 'success' ? ' done' : ''}">
           <div class="kcol-head"><span class="dot tone-${k}"></span><h3>${SCHED_STATE_LABELS[k]}</h3><span class="kcol-n">${cards.length}</span></div>
           <div class="kcol-body">${cards.length ? cards.map(r => {
-            const st = schedStateFrom(r.result, r.status);
+            const st = schedStateFrom(r.result, schedLineStatus(r));
             const meta = [['Asset', r.asset], ['Place', r.place], ['Trade partners', r.trade_partners], ['LOTO', r.loto]].filter(m => m[1]);
             return `<div class="cardwrap${schedSelectedRowId === 'row-wrapper-' + r.id ? ' sel' : ''}"><div class="al-card">
               <button type="button" class="rec" data-id="${r.id}" aria-label="Open ${schedEsc(schedLineRef(r))} ${schedEsc(r.activity)}">
@@ -114,7 +114,7 @@ function schedRenderCalendar(box) {
         const shown = evs.slice(0, 3);
         cells += `<div class="cal-day${d.getMonth() !== first.getMonth() ? ' out' : ''}${key === todayKey ? ' today' : ''}">
           <span class="cal-num">${d.getDate()}</span>
-          ${shown.map(r => { const st = schedStateFrom(r.result, r.status);
+          ${shown.map(r => { const st = schedStateFrom(r.result, schedLineStatus(r));
             return `<button type="button" class="cal-ev${schedSelectedRowId === 'row-wrapper-' + r.id ? ' sel' : ''}" data-id="${r.id}" title="${schedEsc(`${r.time || ''} ${r.activity || ''} · ${r.asset || ''} · ${SCHED_STATE_LABELS[st]}`)}"><span class="dot tone-${st}"></span><span class="t">${schedEsc(`${r.time ? r.time + ' ' : ''}${r.activity || ''}${r.asset ? ' · ' + r.asset : ''}`)}</span></button>`; }).join('')}
           ${evs.length > 3 ? `<span class="cal-more">+${evs.length - 3} more</span>` : ''}
         </div>`;
@@ -167,7 +167,7 @@ function schedRenderGantt(box) {
     const showToday = today >= start && today <= end;
     const todayLeft = `${(pct(today) + 0.5 / spanDays * 100).toFixed(3)}%`;
     const rows = lines.map(r => {
-        const st = schedStateFrom(r.result, r.status);
+        const st = schedStateFrom(r.result, schedLineStatus(r));
         const d = new Date(r.day_label + 'T00:00:00');
         return `<button type="button" class="g-row${schedSelectedRowId === 'row-wrapper-' + r.id ? ' sel' : ''}" data-id="${r.id}" aria-label="${schedEsc(`${schedLineRef(r)} ${r.activity || ''}, ${SCHED_STATE_LABELS[st]}`)}">
           <span class="g-lab"><span class="g-lab1"><span class="g-ref">${schedEsc(r.asset || '')}</span><span class="g-title">${schedEsc(r.activity || '')}</span></span>

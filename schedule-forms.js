@@ -29,9 +29,9 @@ function schedExpCols() {
 
 function schedExportValue(r, key) {
     if (key === 'date') return r.day_label || '';
-    if (key === 'state') return SCHED_STATE_LABELS[schedStateFrom(r.result, r.status)];
+    if (key === 'state') return SCHED_STATE_LABELS[schedStateFrom(r.result, schedLineStatus(r))];
     // Status is saved as the site Sheet's HTML (a link); export its text.
-    if (key === 'status') return schedStoredStatus(r.status).text;
+    if (key === 'status') return schedStoredStatus(schedLineStatus(r)).text;
     return r[key] == null ? '' : String(r[key]);
 }
 

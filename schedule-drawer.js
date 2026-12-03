@@ -97,7 +97,8 @@ function schedOpenLine(row) {
     if (row.querySelector('[data-col-index="11"]') && !schedColHidden(11)) fields.push([schedColName(11), v(11)]);
     // The Status the site Sheet looked up (the Status column shows readiness).
     const statusCell = row.querySelector('.status-cell[data-col-index="5"]');
-    const stored = schedStoredStatus(statusCell ? statusCell.innerHTML : '');
+    const synced = typeof schedSheetStatus === 'function' ? schedSheetStatus(v(3), asset) : null;
+    const stored = synced ? { text: synced.status, link: synced.link } : schedStoredStatus(statusCell ? statusCell.innerHTML : '');
     const lineRef = `${schedFmtDate(new Date(date + 'T00:00:00'))} · line ${row.getAttribute('data-row-index') || ''}`.trim();
     const notes = v(8).trim();
     const done = state === 'success';
@@ -117,7 +118,7 @@ function schedOpenLine(row) {
         </div>
         <dl class="lp-drawer-fields">
           ${fields.map(([k, val]) => `<div><dt>${schedEsc(k)}</dt><dd>${val ? schedEsc(val) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}
-          ${stored.text ? `<div><dt>Site Sheet status</dt><dd>${stored.link ? `<a href="${schedEsc(stored.link)}" target="_blank" rel="noopener">${schedEsc(stored.text)}</a>` : schedEsc(stored.text)}</dd></div>` : ''}
+          ${stored.text ? `<div><dt>${schedEsc(schedColName(5) || 'Status')} (site Sheet)</dt><dd>${stored.link ? `<a href="${schedEsc(stored.link)}" target="_blank" rel="noopener">${schedEsc(stored.text)}</a>` : schedEsc(stored.text)}</dd></div>` : ''}
         </dl>
         <section class="lp-drawer-open" aria-label="Open items" hidden></section>
         ${asset ? `<div class="lp-drawer-asset"><span class="lp-drawer-asset-t"><span class="lbl">Asset</span><span class="lp-drawer-asset-tag">${schedEsc(asset)}</span></span>
