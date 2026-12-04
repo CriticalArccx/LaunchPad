@@ -69,7 +69,8 @@ the lines it needs, and Schedule's Reschedule dialog lists milestones a move wou
 The Bridge's plan comes from Smartsheet (ARC-610). Bridge → Import takes rows pasted from
 the sheet; each activity a row becomes keeps the row's Smartsheet ID in `sheet_ref`, and the
 pasted rows are recorded in sheet order in `launchpad_bridge_sheet_imports` (insert-only,
-`sync/bridge_smartsheet.sql`). "For Smartsheet" exports an .xlsx to paste back into the same
+`sync/bridge_smartsheet.sql`). Export → For Smartsheet (a report in The Bridge's Export
+panel, next to Pull plan and Completion plan) downloads an .xlsx to paste back into the same
 sheet: Duration and Predecessors (lags worked out from The Bridge's dates) for every row,
 and Start dates only for rows without predecessors, since the sheet calculates the rest.
 Smartsheet stays the source of the plan; LaunchPad never writes to it.

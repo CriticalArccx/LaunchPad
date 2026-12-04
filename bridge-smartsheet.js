@@ -5,7 +5,7 @@
 // the pasted rows are recorded in launchpad_bridge_sheet_imports in sheet
 // order (sync/bridge_smartsheet.sql).
 //
-// Export ("For Smartsheet"): an .xlsx to paste back into the same sheet.
+// Export (Export, then For Smartsheet): an .xlsx to paste back into the same sheet.
 // The sheet has dependencies on, so Start dates of rows with predecessors
 // are Smartsheet's to calculate. The export therefore gives, for every row
 // in sheet order, Duration and Predecessors (with lags worked out so
@@ -120,7 +120,7 @@ async function brSsSaveImport(el, sheet) {
         return true;
     } catch (e) {
         console.error('Could not record the Smartsheet import', e);
-        brToast('Activities were added, but the Smartsheet row order wasn\'t saved, so "For Smartsheet" can\'t include them. Has sync/bridge_smartsheet.sql been run?', 8000);
+        brToast('Activities were added, but the Smartsheet row order wasn\'t saved, so the For Smartsheet export can\'t include them. Has sync/bridge_smartsheet.sql been run?', 8000);
         return false;
     }
 }
@@ -260,16 +260,17 @@ function brSsPlan(el, byRow) {
 }
 
 // ---------- The file ----------
+// Returns the message the Export panel shows.
 async function brSsExport() {
     const el = brEl();
-    if (!el || !el.DATA || !el._supabase) { brToast('Open The Bridge first.'); return; }
+    if (!el || !el.DATA || !el._supabase) return 'Open The Bridge first.';
     let byRow;
     try { byRow = await brSsLoadImports(el); }
-    catch (e) { console.error('Could not load the Smartsheet imports', e); brToast('Couldn\'t load the Smartsheet import. Has sync/bridge_smartsheet.sql been run?', 6000); return; }
-    if (!byRow.size) { brToast('Nothing imported from Smartsheet yet. Use Import with rows copied from the sheet first.', 6000); return; }
+    catch (e) { console.error('Could not load the Smartsheet imports', e); return 'Couldn\'t load the Smartsheet import. Has sync/bridge_smartsheet.sql been run?'; }
+    if (!byRow.size) return 'Nothing imported from Smartsheet yet. Use Import with rows copied from the sheet first.';
     const plan = brSsPlan(el, byRow);
     try { await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'); }
-    catch (e) { brToast('Couldn\'t load the spreadsheet library. Check your connection.', 5000); return; }
+    catch (e) { return 'Couldn\'t load the spreadsheet library. Check your connection.'; }
     const us = iso => { const [y, m, d] = iso.split('-').map(Number); return `${m}/${d}/${String(y).slice(2)}`; };
     const X = window.XLSX;
     const wb = X.utils.book_new();
@@ -302,25 +303,18 @@ async function brSsExport() {
     const key = (window.LP_CONFIG && window.LP_CONFIG.projectKey) || 'project';
     X.writeFile(wb, `launchpad-${key}-bridge-for-smartsheet-${brIso(Date.now())}.xlsx`);
     const changed = plan.paste.filter(p => p.changed).length;
-    brToast(`Exported ${plan.paste.length} Smartsheet row${plan.paste.length === 1 ? '' : 's'}: ${changed} changed, ${plan.starts.length} start date${plan.starts.length === 1 ? '' : 's'} to set${plan.added.length ? `, ${plan.added.length} added in LaunchPad` : ''}.`, 6000);
+    return `Downloaded ${plan.paste.length} Smartsheet row${plan.paste.length === 1 ? '' : 's'}: ${changed} changed, ${plan.starts.length} start date${plan.starts.length === 1 ? '' : 's'} to set${plan.added.length ? `, ${plan.added.length} added in LaunchPad` : ''}. The How to use tab has the paste-back steps.`;
 }
 
-// "For Smartsheet" next to Export on The Bridge's page band.
-if (typeof schedBandActions === 'function') {
-    const _brSsBand = schedBandActions;
-    schedBandActions = function (viewType) {
-        _brSsBand(viewType);
-        if (viewType !== 'bridge') return;
-        const box = document.getElementById('page-band-actions');
-        if (!box || box.querySelector('[data-br-ss]')) return;
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'btn btn-outline';
-        b.dataset.brSs = '1';
-        b.title = 'Duration, Predecessors and Start dates to paste back into the Smartsheet you imported from';
-        b.innerHTML = '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>For Smartsheet';
-        b.onclick = brSsExport;
-        const exp = box.querySelector('[onclick="brExport()"]');
-        if (exp && exp.nextSibling) box.insertBefore(b, exp.nextSibling); else box.appendChild(b);
+// The "For Smartsheet" report in The Bridge's Export panel (brExport).
+function brSsExportOpts() {
+    return {
+        title: 'Export for Smartsheet', slug: 'bridge-for-smartsheet', cols: [],
+        custom: {
+            format: 'Excel (.xlsx), 4 tabs',
+            label: 'Download for Smartsheet',
+            about: 'Duration and Predecessors for every row imported from Smartsheet, in the sheet\'s row order with its IDs, so The Bridge\'s dates can be pasted back into the same sheet. Also lists the Start dates to set (rows with no predecessors) and the activities added in LaunchPad. Covers the whole plan; filters don\'t apply.',
+            run: brSsExport
+        }
     };
 }
