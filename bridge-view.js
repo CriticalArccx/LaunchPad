@@ -1616,6 +1616,17 @@ export class BridgeView extends HTMLElement {
         }
         if (this.UNIFIED_SCHEDULE) this.TABLES.items = this.LAUNCHPAD_TABLE;
         this._setupItemsDB();
+        // Smartsheet round trip (ARC-610): items keep the Smartsheet ID of the
+        // row they were imported from, once sync/bridge_smartsheet.sql has
+        // added sheet_ref to this project's table. Until then it's left out
+        // of every write, so nothing fails on the missing column.
+        this.SHEET_REF_OK = false;
+        if (this._supabase) {
+            try {
+                const { error } = await this._supabase.from(this.TABLES.items).select('sheet_ref').limit(1);
+                this.SHEET_REF_OK = !error;
+            } catch (e) { /* stays off */ }
+        }
     }
 
     // A day is an active schedule day only if its weekday is in
@@ -1851,6 +1862,7 @@ export class BridgeView extends HTMLElement {
                 : (typeof source.predecessor_ids === 'string' ? (JSON.parse(source.predecessor_ids || '[]')).map(String) : []),
             launchpad_id: String(row.id),
             launchpad_day_label: dayLabel,
+            sheet_ref: source.sheet_ref || row.sheet_ref || null,
             _pendingDraft: hasDraft,
             // Always read off the live row, never `source` — this is
             // written live (see ItemsDB.update()'s special case above),
@@ -1885,7 +1897,9 @@ export class BridgeView extends HTMLElement {
             bridge_type: item.type || '',
             area: item.area || '',
             asset_type: item.asset_type || '',
-            predecessor_ids: this.numericPredecessorIds(item)
+            predecessor_ids: this.numericPredecessorIds(item),
+            // Only sent when known, so a save never clears it.
+            ...(this.SHEET_REF_OK && item.sheet_ref ? { sheet_ref: item.sheet_ref } : {})
         };
     }
 
@@ -4998,6 +5012,8 @@ export class BridgeView extends HTMLElement {
                 // saveItemModal()'s own payload for the full story.
                 type: '', zone: '', asset_type: ''
             };
+            // Every day of a split activity keeps its Smartsheet row's ID.
+            if (item.sheet_ref && this.SHEET_REF_OK) payload.sheet_ref = item.sheet_ref;
             const saved = await this.ItemsDB.insert(payload);
             const newDay = saved ? { ...saved, duration_hours: 24 } : { id: uid(), ...payload };
             this.DATA.items.push(newDay);
@@ -5562,6 +5578,7 @@ export class BridgeView extends HTMLElement {
                 // default, so omitting it entirely fails the insert.
                 type: '', zone: '', asset_type: ''
             };
+            if (r.sheetRef && this.SHEET_REF_OK) payload.sheet_ref = r.sheetRef;
             const saved = await this.ItemsDB.insert(payload);
             const newItem = saved ? { ...saved, duration_hours: payload.duration_hours } : { id: uid(), ...payload };
             this.DATA.items.push(newItem);
