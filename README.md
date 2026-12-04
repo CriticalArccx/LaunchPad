@@ -9,7 +9,7 @@ from that project's Google Sheet and LaunchPad's own Supabase data.
 | Page | File |
 |---|---|
 | LaunchPad (schedule, dashboard tab, settings) | `index.html`, `dashboard.js`, `settings.js` |
-| Pull Plan Scheduler (The Bridge); its Milestones view is off until enabled in Settings → The Bridge, data in `sync/milestones.sql` | `bridge.html`, `bridge-view.js`, `bridge-milestones.js` |
+| Pull Plan Scheduler (The Bridge); its Milestones view is off until enabled in Settings → The Bridge, data in `sync/milestones.sql`; Smartsheet import/export in `sync/bridge_smartsheet.sql` | `bridge.html`, `bridge-view.js`, `bridge-milestones.js`, `bridge-smartsheet.js` |
 | Equipment Status Tracker | `equipment-tracker.html`, `equipment-tracker-view.js` |
 | Asset Tamper Seal Log | `tamperseal.html`, `tamperseal-view.js` |
 | Tamper Seal Request | `seal-form.html`, `seal-form-view.js` |
@@ -66,6 +66,13 @@ chosen area also takes in lines added to it later.
 Bridge works out the rest in the browser, and Done comes from each line's Schedule result.
 With Milestones on, the Bridge Schedule view also draws each milestone as a row linked from
 the lines it needs, and Schedule's Reschedule dialog lists milestones a move would push.
+The Bridge's plan comes from Smartsheet (ARC-610). Bridge → Import takes rows pasted from
+the sheet; each activity a row becomes keeps the row's Smartsheet ID in `sheet_ref`, and the
+pasted rows are recorded in sheet order in `launchpad_bridge_sheet_imports` (insert-only,
+`sync/bridge_smartsheet.sql`). "For Smartsheet" exports an .xlsx to paste back into the same
+sheet: Duration and Predecessors (lags worked out from The Bridge's dates) for every row,
+and Start dates only for rows without predecessors, since the sheet calculates the rest.
+Smartsheet stays the source of the plan; LaunchPad never writes to it.
 The History in Bridge's detail panel reads moved and removed lines through
 `lp_schedule_line_history()` (`sync/line_history.sql`); until that's run it shows only the
 current lines.
