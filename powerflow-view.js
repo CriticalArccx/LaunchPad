@@ -800,7 +800,7 @@ ${offShown.length > 400 ? `<p class="small muted">Showing 400 of ${offShown.leng
 <li>Come back here and press <b>Refresh</b>.</li></ol>` },
             { done: lpOk, title: 'Connect LP Status from the project\'s Google Sheet', body: `
 <ol><li>Open this project's Google Sheet, then <b>Extensions → Apps Script</b>.</li>
-<li>Replace the script with the latest <b>MSA3A_Code_updated.gs</b> from the LaunchPad repo (it adds the <b>getLpStatus</b> action).</li>
+<li>Add the <b>getLpStatus</b> action to the script. Ask the LaunchPad platform owner for the current version of the script; it is no longer kept in the LaunchPad repo.</li>
 <li><b>Deploy → Manage deployments</b>, edit the existing web app deployment, choose <b>New version</b> and <b>Deploy</b>. Keep the same deployment so the URL doesn't change.</li>
 <li>Press <b>Refresh</b> here. Until this is done, every matched asset shows as Designed.</li></ol>` },
             { done: true, title: 'Turn the module on for this project', body: `
