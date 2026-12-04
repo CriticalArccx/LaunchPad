@@ -1,21 +1,23 @@
 // The Bridge <-> Smartsheet round trip (ARC-610).
 //
 // Import (bridge-edit.js, "Import"): rows pasted from Smartsheet keep the
-// sheet's ID (its auto-number column) on every activity they become, and
+// sheet's ID on every activity they become (durations come from Start and
+// Finish dates), and
 // the pasted rows are recorded in launchpad_bridge_sheet_imports in sheet
 // order (sync/bridge_smartsheet.sql).
 //
 // Export (Export, then For Smartsheet): an .xlsx to paste back into the same sheet.
 // The sheet has dependencies on, so Start dates of rows with predecessors
 // are Smartsheet's to calculate. The export therefore gives, for every row
-// in sheet order, Duration and Predecessors (with lags worked out so
+// in sheet order, Duration and Predecessors (lags adjusted so
 // Smartsheet lands on The Bridge's dates), and lists Start dates only for
 // rows without predecessors. Decisions: product owner, 2026-12-03.
 //   - One Smartsheet row with several assets: earliest start to latest
 //     finish across all its activities.
 //   - Rows The Bridge didn't import (no asset, summary rows) keep their
 //     pasted values, so pasting over them changes nothing.
-//   - FF and SF links are kept as they were; only FS and SS lags are set.
+//   - Lags (FS, SS, FF and SF) change only by how far The Bridge moved
+//     each end of the link, so links it didn't move keep their text.
 
 // ---------- Reading Smartsheet values ----------
 // Durations: "3", "3d", "2w" (5 working days), "4h" (8-hour day).
@@ -73,36 +75,76 @@ function brSsCells(text) {
     row.push(cell); rows.push(row);
     return rows;
 }
-// The whole paste: one entry per sheet row, numbered from the first row.
+// Columns, found by the pasted header row when there is one. Without a
+// header, the layout of the project's schedule sheet (product owner,
+// 2026-12-04): ID, WBS Code, Activity, Asset, Notes, Predecessors, Start
+// Date, Finish Date, Duration, Assigned To.
+const BR_SS_DEFAULT_COLS = { id: 0, wbs: 1, task: 2, asset: 3, notes: 4, preds: 5, start: 6, finish: 7, duration: 8, assigned: 9 };
+const BR_SS_HEADERS = [
+    ['id', /^(row\s*)?id$/], ['wbs', /^wbs/], ['task', /^(activity|task|task name)$/], ['asset', /^assets?$/],
+    ['notes', /^(notes?|description|comments?)$/], ['preds', /^predecessors?$/], ['start', /^start/],
+    ['finish', /^(finish|end)/], ['duration', /^duration/], ['assigned', /^(assigned|contractor|owner)/]
+];
+function brSsHeaderCols(cells) {
+    const norm = cells.map(c => String(c || '').trim().toLowerCase());
+    if (!norm.some(c => /^(row\s*)?id$/.test(c)) || !norm.some(c => /^(activity|task)/.test(c))) return null;
+    const cols = {};
+    BR_SS_HEADERS.forEach(([k, re]) => { const i = norm.findIndex(c => re.test(c)); if (i >= 0) cols[k] = i; });
+    return cols;
+}
+// Working days from start to finish, both included, on The Bridge's own
+// Included Days and Blackout Dates (Monday to Friday until it's loaded).
+function brSsWorkingDays(start, finish) {
+    const el = typeof brEl === 'function' ? brEl() : null;
+    const incl = d => el && typeof el.isDayIncluded === 'function' && typeof el.dayIndexForDate === 'function'
+        ? el.isDayIncluded(Math.floor(el.dayIndexForDate(d))) : d.getDay() !== 0 && d.getDay() !== 6;
+    let n = 0;
+    for (let d = new Date(start), g = 0; d <= finish && g < 3660; d.setDate(d.getDate() + 1), g++) if (incl(d)) n++;
+    return Math.max(1, n);
+}
+// The whole paste: one entry per sheet line, in sheet order.
+//  - row: the number Predecessors refer to. When every ID is a plain number
+//    (the sheet's IDs skip numbers, and links point at them), it's the ID.
+//    Otherwise (IDs such as MSA-0101) it's Smartsheet's row number, counted
+//    from firstInput (default 1), blank lines included.
+//  - days: from Start and Finish (product owner, 2026-12-04). A one-day row
+//    whose Duration is under a day (0.5d) keeps it. No Finish: Duration.
 function brSsParsePaste(text, firstInput) {
     const raw = String(text || '');
     if (!raw.trim()) return { error: 'Paste the rows first.' };
     const lines = brSsCells(raw);
     while (lines.length && lines[lines.length - 1].every(c => !String(c).trim())) lines.pop();
-    if (lines.length && /^\s*id\b/i.test(lines[0][0] || '') && lines[0].some(c => /activity|task/i.test(c))) lines.shift();
+    const head = lines.length ? brSsHeaderCols(lines[0]) : null;
+    if (head) lines.shift();
     if (!lines.length) return { error: 'Paste the rows first.' };
+    const cols = head || BR_SS_DEFAULT_COLS;
+    const ids = lines.map(p => String(p[cols.id] == null ? '' : p[cols.id]).trim()).filter(Boolean);
+    const numericIds = ids.length > 0 && ids.every(x => /^\d+$/.test(x));
     let first = parseInt(firstInput, 10);
-    if (!(first >= 1)) {
-        // Not given: a plain-number ID on the first row is taken as its row
-        // number (how this box was used before), otherwise row 1.
-        const id0 = String(lines[0][0] || '').trim();
-        first = /^\d+$/.test(id0) ? Number(id0) : 1;
-    }
+    if (!(first >= 1)) first = 1;
     const rows = lines.map((p, i) => {
-        const c = k => String(p[k] == null ? '' : p[k]).trim();
-        const preds = brSsPreds(c(3));
-        const days = brSsDuration(c(4));
-        const start = brSsDate(c(5));
+        const c = k => cols[k] === undefined ? '' : String(p[cols[k]] == null ? '' : p[cols[k]]).trim();
+        const preds = brSsPreds(c('preds'));
+        const start = brSsDate(c('start'));
+        const finish = brSsDate(c('finish'));
+        const dur = brSsDuration(c('duration'));
+        let days;
+        if (start && finish && finish >= start) {
+            days = brSsWorkingDays(start, finish);
+            if (days === 1 && dur && dur > 0 && dur < 1) days = dur;
+        } else days = dur && dur > 0 ? dur : 1;
         return {
-            row: first + i, id: c(0), task: c(1),
-            assets: c(2).split(/[,|]/).map(s => s.trim()).filter(Boolean),
-            predsRaw: c(3), preds, predRows: preds.map(t => t.row),
-            durationRaw: c(4), days: days && days > 0 ? days : 1,
-            startRaw: c(5), startDate: start || new Date(new Date().setHours(7, 0, 0, 0)), startOk: !!start,
-            assigned: c(6), notes: c(7)
+            line: i, row: numericIds ? (c('id') ? Number(c('id')) : null) : first + i,
+            id: c('id'), wbs: c('wbs'), task: c('task'),
+            assets: c('asset').split(/[,|]/).map(s => s.trim()).filter(Boolean),
+            predsRaw: c('preds'), preds, predRows: preds.map(t => t.row),
+            durationRaw: c('duration'), days,
+            startRaw: c('start'), startDate: start || new Date(new Date().setHours(7, 0, 0, 0)), startOk: !!start,
+            finishRaw: c('finish'), finishOk: !!finish,
+            assigned: c('assigned'), notes: c('notes')
         };
     });
-    return { first, rows };
+    return { first, numericIds, header: !!head, rows };
 }
 
 // ---------- Import record ----------
@@ -110,9 +152,9 @@ async function brSsSaveImport(el, sheet) {
     const key = window.LP_CONFIG && window.LP_CONFIG.projectKey;
     if (!el || !el._supabase || !key || !sheet) return false;
     const rows = sheet.rows.map(r => ({
-        row: r.row, id: r.id, task: r.task, assets: r.assets,
+        row: r.row, line: r.line, id: r.id, wbs: r.wbs, task: r.task, assets: r.assets,
         preds: r.predsRaw, duration: r.durationRaw, days: r.days,
-        start: r.startRaw, startDay: r.startOk ? brIso(r.startDate.getTime()) : null
+        start: r.startRaw, startDay: r.startOk ? brIso(r.startDate.getTime()) : null, finish: r.finishRaw
     }));
     try {
         const { error } = await el._supabase.from('launchpad_bridge_sheet_imports').insert({ project_key: key, first_row: sheet.first, rows });
@@ -130,7 +172,9 @@ async function brSsLoadImports(el) {
     const { data, error } = await el._supabase.from('launchpad_bridge_sheet_imports').select('rows, created_at').eq('project_key', key).order('created_at', { ascending: true });
     if (error) throw error;
     const byRow = new Map();
-    (data || []).forEach(imp => (imp.rows || []).forEach(r => { if (r && Number.isFinite(Number(r.row))) byRow.set(Number(r.row), r); }));
+    (data || []).forEach((imp, k) => (imp.rows || []).forEach((r, j) => {
+        if (r && r.row !== null && r.row !== '' && Number.isFinite(Number(r.row))) byRow.set(Number(r.row), Object.assign({ imp: k, line: Number.isFinite(r.line) ? r.line : j }, r));
+    }));
     return byRow;
 }
 
@@ -192,14 +236,16 @@ function brSsPlan(el, byRow) {
         : `${t.row}${t.type}${t.lag ? (t.lag > 0 ? ' +' : ' -') + Math.abs(t.lag) + 'd' : ''}`;
 
     const paste = [], starts = [];
-    const nums = [...byRow.keys()].sort((a, b) => a - b);
+    // Sheet order: by import, then line. A new paste block starts wherever
+    // the next row isn't the next line of the same paste.
+    const nums = [...byRow.keys()].sort((a, b) => { const x = byRow.get(a), y = byRow.get(b); return (x.imp - y.imp) || (x.line - y.line) || (a - b); });
     let block = 0, prev = null;
     nums.forEach(n => {
-        if (prev === null || n !== prev + 1) block++;
-        prev = n;
         const r = byRow.get(n);
+        if (prev === null || r.imp !== prev.imp || r.line !== prev.line + 1) block++;
+        prev = r;
         const g = r.id ? groups.get(String(r.id)) : null;
-        const out = { row: n, id: r.id || '', task: r.task || '', duration: r.duration || '', preds: r.preds || '', changed: '', block, note: '' };
+        const out = { row: n, id: r.id || '', wbs: r.wbs || '', task: r.task || '', start: r.start || '', finish: r.finish || '', duration: r.duration || r.days || '', preds: r.preds || '', changed: '', block, note: '' };
         if (!g) {
             out.note = r.assets && r.assets.length && r.task ? 'No activities in The Bridge; left as it was' : 'Not in The Bridge; left as it was';
             paste.push(out);
@@ -207,6 +253,9 @@ function brSsPlan(el, byRow) {
         }
         const days = g.start === g.finish ? round2(Math.min(1, g.maxDays)) : (() => { let c = 0; for (let x = g.start; x <= g.finish; x++) if (incl(x)) c++; return c; })();
         out.duration = days;
+        const us = iso => { const [y, m, d] = iso.split('-').map(Number); return `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}/${String(y).slice(2)}`; };
+        out.start = us(isoOf(g.start));
+        out.finish = us(isoOf(g.finish));
 
         // Predecessor rows now linked in The Bridge.
         const own = new Set(g.items.map(i => String(i.id)));
@@ -224,24 +273,43 @@ function brSsPlan(el, byRow) {
         bridgeRows.forEach(n2 => { if (!toks.some(t => t.row === n2)) toks.push({ row: n2, type: 'FS', lag: 0, added: true }); });
 
         const pg = t => { const x = byRow.get(t.row); return x && x.id ? groups.get(String(x.id)) : null; };
-        const implied = t => { const p = pg(t); return t.type === 'FS' ? addWd(p.finish, 1 + t.lag) : addWd(p.start, t.lag); };
-        const need = t => { const p = pg(t); return t.type === 'FS' ? wd(p.finish, g.start) - 1 : wd(p.start, g.start); };
-        const drivers = toks.filter(t => (t.type === 'FS' || t.type === 'SS') && pg(t));
         const startIso = isoOf(g.start);
         const startMoved = startIso !== r.startDay;
-        // A link to a row The Bridge didn't import (a summary row, say) may
-        // be what sets this row's date; then only add lag if the row moved.
-        const unknownDriver = toks.some(t => (t.type === 'FS' || t.type === 'SS') && !pg(t));
-        drivers.forEach(t => { if (implied(t) > g.start) { t.lag = need(t); t.set = true; } });
-        if (drivers.length && (startMoved || !unknownDriver)) {
-            const top = drivers.reduce((a, b) => implied(b) > implied(a) ? b : a);
-            if (implied(top) < g.start) { top.lag = need(top); top.set = true; }
-        }
+        // The sheet's own links already give its dates, including half-day
+        // tasks and 0-day deliveries that share a day with what follows.
+        // So a link's lag only changes by how far The Bridge moved its two
+        // ends, in working days: the start (FS, SS) or finish (FF, SF) of
+        // this row, against the finish (FS, FF) or start (SS, SF) of its
+        // predecessor. Links that didn't move keep their text. A row The
+        // Bridge didn't import (a summary row) counts as not moved.
+        const shift = (rr, gg) => {
+            if (!rr || !gg) return { start: 0, finish: 0 };
+            const s0 = rr.startDay ? dayOf(new Date(rr.startDay + 'T07:00').getTime()) : null;
+            const f = brSsDate(rr.finish);
+            const f0 = f ? dayOf(f.getTime()) : s0 === null ? null : addWd(s0, Math.max(0, Math.ceil((Number(rr.days) || 1) - 1e-9) - 1));
+            return { start: s0 === null ? 0 : wd(s0, gg.start), finish: f0 === null ? 0 : wd(f0, gg.finish) };
+        };
+        const mine = shift(r, g);
+        toks.forEach(t => {
+            if (t.added) {
+                // A link made in The Bridge: FS, with lag only if it has a gap.
+                const p = pg(t);
+                const gap = p ? wd(p.finish, g.start) - 1 : 0;
+                if (gap > 0) t.lag = gap;
+                return;
+            }
+            const theirs = shift(byRow.get(t.row), pg(t));
+            const delta = (t.type === 'FS' || t.type === 'SS' ? mine.start : mine.finish) - (t.type === 'FS' || t.type === 'FF' ? theirs.finish : theirs.start);
+            if (delta) { t.lag += delta; t.set = true; }
+        });
         out.preds = toks.map(t => (!t.added && !t.set ? t.raw : fmtTok(t))).join(', ');
-        if (toks.some(t => t.type === 'FF' || t.type === 'SF')) out.note = 'FF/SF links kept as they were';
 
         const changes = [];
         if (Math.abs((Number(r.days) || 0) - days) > 0.01) changes.push('duration');
+        // Unchanged: the sheet's own text (a delivery's 0 stays 0).
+        else if (r.duration) out.duration = r.duration;
+        if (!mine.start && r.start) out.start = r.start;
+        if (!mine.finish && r.finish) out.finish = r.finish;
         if (norm(out.preds) !== norm(r.preds)) changes.push('predecessors');
         if (!toks.length) {
             if (startMoved) changes.push('start');
@@ -276,9 +344,9 @@ async function brSsExport() {
     const wb = X.utils.book_new();
     const sheet = (rows, widths) => { const ws = X.utils.aoa_to_sheet(rows); ws['!cols'] = widths.map(w => ({ wch: w })); return ws; };
     X.utils.book_append_sheet(wb, sheet([
-        ['Row', 'ID', 'Task', 'Duration', 'Predecessors', 'Changed', 'Paste block', 'Note'],
-        ...plan.paste.map(p => [p.row, p.id, p.task, p.duration, p.preds, p.changed, p.block, p.note])
-    ], [6, 14, 34, 10, 26, 24, 11, 40]), 'Paste into Smartsheet');
+        ['Row', 'ID', 'WBS Code', 'Activity', 'Start Date', 'Finish Date', 'Duration', 'Predecessors', 'Changed', 'Paste block', 'Note'],
+        ...plan.paste.map(p => [p.row, p.id, p.wbs, p.task, p.start, p.finish, p.duration, p.preds, p.changed, p.block, p.note])
+    ], [6, 10, 20, 24, 11, 11, 10, 26, 24, 11, 40]), 'Paste into Smartsheet');
     X.utils.book_append_sheet(wb, sheet([
         ['Row', 'ID', 'Task', 'Start', 'Changed'],
         ...plan.starts.map(s => [s.row, s.id, s.task, us(s.start), s.changed])
@@ -292,7 +360,7 @@ async function brSsExport() {
         [''],
         ['1. Open the Smartsheet you imported from. Clear any filters, expand every row, and don\'t re-sort it.'],
         ['2. On "Paste into Smartsheet", check that the Row and ID columns match the sheet\'s row numbers and IDs.'],
-        ['3. Copy the Duration cells and paste them over the Duration column, starting at the first row listed. Do the same with Predecessors.'],
+        ['3. Copy the Predecessors cells and paste them over the Predecessors column, starting at the first row listed. Then do the same with either Duration or Finish Date, whichever the sheet lets you edit (Smartsheet works out the other).'],
         ['   If "Paste block" has more than one number, paste each block separately at its own first row.'],
         ['4. On "Start dates", set each listed row\'s Start in Smartsheet (only rows with no predecessors; Smartsheet works out the rest).'],
         ['5. Rows on "Added in LaunchPad" were created in The Bridge and have no Smartsheet row; add them by hand if they belong in the sheet.'],

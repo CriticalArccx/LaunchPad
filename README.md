@@ -67,11 +67,14 @@ Bridge works out the rest in the browser, and Done comes from each line's Schedu
 With Milestones on, the Bridge Schedule view also draws each milestone as a row linked from
 the lines it needs, and Schedule's Reschedule dialog lists milestones a move would push.
 The Bridge's plan comes from Smartsheet (ARC-610). Bridge → Import takes rows pasted from
-the sheet; each activity a row becomes keeps the row's Smartsheet ID in `sheet_ref`, and the
+the sheet (ID, WBS Code, Activity, Asset, Notes, Predecessors, Start Date, Finish Date, Duration,
+Assigned To, or any order with the header row); each activity runs from its Start Date to its
+Finish Date in working days, and each activity a row becomes keeps the row's Smartsheet ID in `sheet_ref`, and the
 pasted rows are recorded in sheet order in `launchpad_bridge_sheet_imports` (insert-only,
 `sync/bridge_smartsheet.sql`). Export → For Smartsheet (a report in The Bridge's Export
 panel, next to Pull plan and Completion plan) downloads an .xlsx to paste back into the same
-sheet: Duration and Predecessors (lags worked out from The Bridge's dates) for every row,
+sheet: Start, Finish, Duration and Predecessors for every row (a link's lag changes only by how
+far The Bridge moved its two ends; unchanged values keep the sheet's text),
 and Start dates only for rows without predecessors, since the sheet calculates the rest.
 Smartsheet stays the source of the plan; LaunchPad never writes to it.
 The History in Bridge's detail panel reads moved and removed lines through

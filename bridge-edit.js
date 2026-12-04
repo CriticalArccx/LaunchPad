@@ -336,9 +336,9 @@ function brRenderBulk() {
           <div class="lp-form-f"><label class="lp-form-lab" for="brb-dur">Duration (days)</label><input class="input" id="brb-dur" type="number" min="0.25" step="0.25" value="1"></div></div>
         <label class="lp-chk"><input type="checkbox" id="brb-link" checked> Link each asset's activities in order (each starts after the one before)</label>
         <div class="lp-form-f"><label class="lp-form-lab" for="brb-notes">Notes</label><input class="input" id="brb-notes"></div>`
-        : `<p class="lp-muted" style="margin: 0;">Paste rows from Smartsheet (or any sheet), columns in this order: ID, Activity, Asset(s), Predecessors, Duration, Start date, Assigned to, Notes. Copy one continuous block of rows with filters cleared and every row expanded, so row numbers match the sheet. An Asset cell can list several assets (comma or |); each becomes its own activity, and all of them keep the row's ID for the export back to Smartsheet. Start dates are kept as given.</p>
-        <div class="lp-form-row"><div class="lp-form-f"><label class="lp-form-lab" for="brb-first">Row number of the first pasted row</label><input class="input" id="brb-first" type="number" min="1" step="1" placeholder="1" value="${brEsc(brBulk.first || '')}"><span class="lp-muted" style="font-size: 12px;">Smartsheet's row number on the left. Predecessors refer to these.</span></div></div>
-        <div class="lp-form-f"><label class="lp-form-lab" for="brb-paste">Rows</label><textarea class="input" id="brb-paste" rows="8" placeholder="MSA-0101&#9;Level 2&#9;UPS-A1, UPS-A2&#9;&#9;2d&#9;12/7/26&#9;Volt Co&#9;&#10;MSA-0102&#9;Level 3&#9;UPS-A1&#9;1FS +1d&#9;1d&#9;12/10/26&#9;Volt Co&#9;"></textarea></div>`;
+        : `<p class="lp-muted" style="margin: 0;">Paste rows from the schedule sheet, with or without its header row. Without a header, columns in this order: ID, WBS Code, Activity, Asset, Notes, Predecessors, Start Date, Finish Date, Duration, Assigned To. With the header, columns are found by name and can be in any order. Copy one continuous block with filters cleared and every row expanded. Each activity's length runs from its Start Date to its Finish Date in working days (a one-day row keeps a Duration under a day, such as 0.5d). An Asset cell can list several assets (comma or |); each becomes its own activity, and all keep the row's ID for the export back.</p>
+        <div class="lp-form-row"><div class="lp-form-f"><label class="lp-form-lab" for="brb-first">Row number of the first pasted row</label><input class="input" id="brb-first" type="number" min="1" step="1" placeholder="1" value="${brEsc(brBulk.first || '')}"><span class="lp-muted" style="font-size: 12px;">Only needed when IDs aren't plain numbers: Smartsheet's row number on the left, which Predecessors then refer to. With number IDs, Predecessors refer to the IDs.</span></div></div>
+        <div class="lp-form-f"><label class="lp-form-lab" for="brb-paste">Rows</label><textarea class="input" id="brb-paste" rows="8" placeholder="4&#9;Z1.EYD.FBAT.2&#9;Delivery&#9;SSS-1A&#9;SSS-A Delivery&#9;&#9;11/04/26&#9;11/04/26&#9;0&#9;&#10;6&#9;Z1.EYD.FBAT.3&#9;Other&#9;SSS-1A&#9;LOTO in place&#9;4&#9;12/04/26&#9;12/04/26&#9;1d&#9;"></textarea></div>`;
     const known = (k, v) => brListNames(k === 'asset' ? 'assets' : 'activities').some(n => n.toLowerCase() === String(v).toLowerCase());
     const unknown = [...new Set(brBulk.rows.flatMap(r => [['asset', r.asset], ['activity', r.activity]].filter(([k, v]) => !known(k, v)).map(([k, v]) => k + ':' + v)))];
     const preview = brBulk.rows.length ? `
@@ -406,7 +406,7 @@ function brBulkPreview() {
         brBulk.first = parsed.first;
         brBulk.sheet = parsed;
         const pos = {};
-        parsed.rows.filter(s => s.assets.length && s.task).forEach(s => {
+        parsed.rows.filter(s => s.assets.length && s.task && s.row !== null).forEach(s => {
             pos[s.row] = [];
             s.assets.forEach(asset => {
                 rows.push({ srcIndex: s.row, sheetRef: s.id, asset, activity: s.task, duration: s.days, area: areaOf(asset), contractor: s.assigned, notes: s.notes, start: s.startDate.toISOString(), predSrcIndices: s.predRows });
@@ -414,6 +414,8 @@ function brBulkPreview() {
             });
         });
         if (!rows.length) return fail('No rows could be read. Each row needs at least an ID, an Activity and an Asset.');
+        const noFinish = parsed.rows.filter(s => s.assets.length && s.task && !s.finishOk).length;
+        if (noFinish) brToast(`${noFinish} row${noFinish === 1 ? ' has' : 's have'} no Finish Date that could be read; ${noFinish === 1 ? 'its' : 'their'} Duration was used instead.`, 6000);
         rows.forEach(r => { r.predLinkIndices = [...new Set(r.predSrcIndices.flatMap(si => pos[si] || []))]; });
     }
     brBulk.rows = rows;
