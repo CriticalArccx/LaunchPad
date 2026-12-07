@@ -1,0 +1,28 @@
+-- Run this once in the Supabase SQL editor (ARC-633).
+--
+-- The Schedule's phase rules: the table that was the "Phase Rules LP" tab
+-- in each project's Google Sheet. Each rule says, for a phase (L2, L3, L4),
+-- which status an asset gets from its open checklist and issue counts. The
+-- central engine (apps-script/central-engine/Engine.gs) works out each
+-- asset's status from them, writes LP_Data back to the site Sheet, and the
+-- Schedule's Status column reads LP_Data.
+--
+-- LaunchPad is now where they're kept and edited (Schedule config >
+-- Phase rules). The Sheet only takes in the CxAlloy API data; the engine
+-- reads these rules from here.
+--
+-- jsonb, the table as it is laid out in the Sheet, so the engine reads it
+-- exactly as it read the tab:
+--   { "headers": ["Rule Active?", "Phase", "Previous Phase Status", ...,
+--                 "Resulting Status", "Include Open CHKs Per Phase", ...],
+--     "rows":    [[true, "L2", "", "0", ...], ...] }
+-- "Rule Active?" and the "Include ..." columns are true/false; the other
+-- cells are text.
+--
+-- No backfill: a project with no rules saved here starts from its Sheet's
+-- Phase Rules LP tab the first time an admin opens Schedule config, and
+-- the engine keeps using that tab until the rules are saved here.
+-- Read and write follow the table's existing policies.
+--
+-- Safe to re-run.
+alter table launchpad_schedule_config add column if not exists phase_rules jsonb;

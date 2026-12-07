@@ -1877,7 +1877,7 @@ body.help-docked #loading-overlay {
             <div style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
                     <h2 class="ds-section-title">Phase rules</h2>
-                    <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Read from and saved to the project's Google Sheet.</p>
+                    <p id="phase-rules-source" style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Saved in LaunchPad. The central engine uses them to work out each asset's status for the Schedule.</p>
                 </div>
                 <button type="button" class="tool-btn" onclick="loadPhaseRules()"><svg class="lp-icon lp-icon--sm" aria-hidden="true"><use href="#i-refresh"></use></svg> Refresh rules</button>
             </div>
@@ -5398,16 +5398,51 @@ function toggleFilterArray(val, arr) {
 let currentPhaseRulesHeaders = [];
 // NEW: Define which exact columns should be treated as Checkboxes
 const booleanPhaseHeaders = ['Rule Active?', 'Include Open CHKs Per Phase', 'Include Open Gating Issues'];
+// Schedule phase rules (ARC-633): kept in launchpad_schedule_config.phase_rules
+// ({ headers, rows }, sync/schedule_phase_rules.sql) and read from there by
+// the central engine. A project with none saved yet starts from its Sheet's
+// Phase Rules LP tab. phaseRulesState.loaded stays false until a load
+// worked, so a failed load can never save an empty table over the rules.
+const phaseRulesState = { loaded: false, source: '', colMissing: false };
+
+function setPhaseRulesSource(text, warn) {
+    const el = document.getElementById('phase-rules-source');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = warn ? '#7a5600' : '';
+}
+
+// The rules: LaunchPad's saved copy, else the Sheet's tab. { headers, rows, source }
+async function fetchPhaseRulesTable() {
+    const { data: row, error } = await _supabase.from('launchpad_schedule_config').select('phase_rules').eq('project_key', window.LP_CONFIG.projectKey).maybeSingle();
+    phaseRulesState.colMissing = !!(error && error.code === '42703');
+    if (error && !phaseRulesState.colMissing) throw error;
+    const saved = row && row.phase_rules;
+    if (saved && Array.isArray(saved.headers) && saved.headers.length) {
+        return { headers: saved.headers, rows: Array.isArray(saved.rows) ? saved.rows : [], source: 'launchpad' };
+    }
+    if (!GOOGLE_SCRIPT_URL) return { headers: [], rows: [], source: 'none' };
+    const response = await fetch(`${GOOGLE_SCRIPT_URL}?action=getPhaseRules&t=${new Date().getTime()}`);
+    const data = await response.json();
+    if (data.status !== 'success' || !data.data || !data.data.length) return { headers: [], rows: [], source: 'none' };
+    return { headers: data.data[0], rows: data.data.slice(1), source: 'sheet' };
+}
 
 async function loadPhaseRules() {
     const tableHead = document.getElementById('phase-rules-header');
     const tableBody = document.getElementById('phase-rules-body');
-    tableHead.innerHTML = '<th style="padding: 8px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); position: sticky; top: 0; z-index: 100;">Fetching data from Google Sheets...</th>';
+    tableHead.innerHTML = '<th style="padding: 8px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); position: sticky; top: 0; z-index: 100;">Loading the phase rules...</th>';
     tableBody.innerHTML = '';
+    phaseRulesState.loaded = false;
 
     try {
-        const response = await fetch(`${GOOGLE_SCRIPT_URL}?action=getPhaseRules&t=${new Date().getTime()}`);
-        const data = await response.json();
+        const t = await fetchPhaseRulesTable();
+        phaseRulesState.source = t.source;
+        if (phaseRulesState.colMissing) setPhaseRulesSource('Shown from the Google Sheet. They can\'t be saved in LaunchPad until an admin runs sync/schedule_phase_rules.sql in Supabase.', true);
+        else if (t.source === 'sheet') setPhaseRulesSource('Read from the project\'s Google Sheet (Phase Rules LP tab) and not saved in LaunchPad yet. Save to keep them in LaunchPad; from then on the central engine uses LaunchPad\'s copy.', true);
+        else if (t.source === 'none') setPhaseRulesSource('No phase rules were found in LaunchPad or the Google Sheet.', true);
+        else setPhaseRulesSource('Saved in LaunchPad. The central engine uses them to work out each asset\'s status for the Schedule.');
+        const data = { status: 'success', data: t.headers.length ? [t.headers].concat(t.rows) : [] };
 
         if (data.status === 'success' && data.data.length > 0) {
             currentPhaseRulesHeaders = data.data[0]; // First row is headers
@@ -5435,9 +5470,11 @@ async function loadPhaseRules() {
                 }).join('') + `<td style="padding: 4px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); text-align: center;"><span style="cursor:pointer; color:red; font-weight:bold;" onclick="this.closest('tr').remove()">X</span></td>`;
                 tableBody.appendChild(tr);
             });
+            phaseRulesState.loaded = true;
         }
     } catch (error) {
-        tableHead.innerHTML = '<th style="padding: 8px; color: red;">Failed to load rules. Check Apps Script URL.</th>';
+        console.error('Phase rules could not be loaded', error);
+        tableHead.innerHTML = '<th style="padding: 8px; color: red;">The phase rules could not be loaded. Check your connection and use Refresh rules.</th>';
     }
 }
 
@@ -5459,9 +5496,27 @@ function addPhaseRuleRow() {
     document.getElementById('phase-rules-body').appendChild(tr);
 }
 
+// Saves the rules in LaunchPad (launchpad_schedule_config.phase_rules), then
+// copies them to the Sheet's Phase Rules LP tab for sites whose Sheet still
+// works out statuses itself (not yet on the central engine). Returns
+// { error } for the Schedule config save.
 async function savePhaseRules() {
     const tableBody = document.getElementById('phase-rules-body');
-    if (!tableBody.children.length) return;
+    if (!phaseRulesState.loaded || !currentPhaseRulesHeaders.length) return null;
+
+    const table = { headers: currentPhaseRulesHeaders.map(h => String(h)), rows: [] };
+    Array.from(tableBody.children).forEach(tr => {
+        table.rows.push(Array.from(tr.querySelectorAll('input')).map(input =>
+            (input.dataset.type === 'boolean' || input.type === 'checkbox') ? input.checked : input.value));
+    });
+    if (!phaseRulesState.colMissing) {
+        // The config row was just saved by saveScheduleConfig, so update it.
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .update({ phase_rules: table }).eq('project_key', window.LP_CONFIG.projectKey);
+        if (error && error.code !== '42703') return { error };
+        if (!error) { phaseRulesState.source = 'launchpad'; setPhaseRulesSource('Saved in LaunchPad. The central engine uses them to work out each asset\'s status for the Schedule.'); }
+    }
+    if (!GOOGLE_SCRIPT_URL) return null;
 
     const rows = [currentPhaseRulesHeaders]; // Start with headers
     Array.from(tableBody.children).forEach(tr => {
@@ -5490,10 +5545,12 @@ async function savePhaseRules() {
             body: JSON.stringify({ action: 'setPhaseRules', data: rows }),
             mode: 'no-cors'
         });
-        console.log("Phase Rules saved successfully to Google Sheets!");
+        console.log("Phase Rules copied to the Google Sheet's Phase Rules LP tab.");
     } catch (e) {
-        console.error("Failed to save Phase Rules:", e);
+        // LaunchPad's copy is saved; only the Sheet's copy is behind.
+        console.warn("Phase Rules could not be copied to the Google Sheet:", e);
     }
+    return null;
 }
 
 
