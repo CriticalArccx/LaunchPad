@@ -12,10 +12,14 @@
 // through the element's own data layer.
 //
 // Status: Done / In progress / Blocked from the line's Schedule Result;
-// otherwise Ready or Blocked from the readiness rules; Superseded when the
-// activity was replaced; else Planned.
+// otherwise Ready or Blocked from the readiness rules; Failed / Rescheduled
+// when a Schedule reschedule replaced the activity (shown greyed, as closed
+// work); else Planned. "Closed" also covers Cancelled / N/A results, so the
+// totals and filters say "Rescheduled / Cancelled".
 
-const BR_STATE_LABELS = { notStarted: 'Planned', partial: 'Ready', inProgress: 'In progress', success: 'Done', failure: 'Blocked', closed: 'Superseded' };
+const BR_STATE_LABELS = { notStarted: 'Planned', partial: 'Ready', inProgress: 'In progress', success: 'Done', failure: 'Blocked', closed: 'Rescheduled / Cancelled' };
+// One activity's status label (ARC-615: a replaced one reads Failed / Rescheduled).
+function brStateLabel(x) { return x && x.rescheduled ? 'Failed / Rescheduled' : BR_STATE_LABELS[x && x.status]; }
 const BR_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure', 'closed'];
 const BR_DAY = 86400000;
 const brUI = { key: null, loading: false, items: [], results: {}, crit: {}, ms: null, msOn: false, msErr: '', mode: 'schedule', view: 'gantt', q: '', status: '', sel: null, cal: null, endMs: null, wpc: 1, req: 'req', error: '' };
@@ -116,7 +120,7 @@ function brItem(it, el) {
         id: String(it.id), it, launchpadId: it.launchpad_id ? String(it.launchpad_id) : null,
         asset: it.asset_name || '', title: it.activity_name || '', contractor: it.contractor_name || '', area,
         start: brDayStart(start), end, hours, preds: (it.predecessor_ids || []).map(String), notes: it.notes || '',
-        critical: !!brUI.crit[it.id], status, ready, result: res.result || ''
+        critical: !!brUI.crit[it.id], status, rescheduled: !!it.superseded_by, ready, result: res.result || ''
     };
 }
 
@@ -151,12 +155,12 @@ function brFiltered() {
     const rg = brRange();
     return brUI.items.filter(x => (!brUI.status || x.status === brUI.status) && lpColPass(BR_COLS, brUI.cf, x) &&
         (!brUI.critOnly || x.critical) && (!rg || (x.end >= rg.lo && x.start <= rg.hi)) &&
-        (!q || [x.asset, x.title, x.contractor, x.area, x.notes, BR_STATE_LABELS[x.status]].some(v => String(v || '').toLowerCase().includes(q))))
+        (!q || [x.asset, x.title, x.contractor, x.area, x.notes, brStateLabel(x)].some(v => String(v || '').toLowerCase().includes(q))))
         .sort((a, b) => a.start - b.start || a.asset.localeCompare(b.asset));
 }
 
 function brBadge(x, size) {
-    const label = BR_STATE_LABELS[x.status];
+    const label = brStateLabel(x);
     if (!(window.ArcLab && ArcLab.createStatusBadge)) return brEsc(label);
     return ArcLab.createStatusBadge(x.status, { label, size: size || 'compact' }).outerHTML;
 }
@@ -266,7 +270,7 @@ function brViewHtml(list) {
             if (i === 35 && d.getMonth() !== first.getMonth()) break;
             const k = schedDayKey(d); const ev = byDay[k] || [];
             cells += `<div class="cal-day${d.getMonth() !== first.getMonth() ? ' out' : ''}${k === today ? ' today' : ''}"><span class="cal-num">${d.getDate()}</span>
-              ${ev.slice(0, 3).map(x => `<button type="button" class="cal-ev${brUI.sel === x.id ? ' sel' : ''}" data-br="${brEsc(x.id)}" title="${brEsc(`${x.asset} · ${x.title} · ${BR_STATE_LABELS[x.status]}`)}"><span class="dot tone-${x.status}"></span><span class="t">${brEsc(x.asset)} · ${brEsc(x.title)}</span></button>`).join('')}
+              ${ev.slice(0, 3).map(x => `<button type="button" class="cal-ev${brUI.sel === x.id ? ' sel' : ''}" data-br="${brEsc(x.id)}" title="${brEsc(`${x.asset} · ${x.title} · ${brStateLabel(x)}`)}"><span class="dot tone-${x.status}"></span><span class="t">${brEsc(x.asset)} · ${brEsc(x.title)}</span></button>`).join('')}
               ${ev.length > 3 ? `<span class="cal-more">+${ev.length - 3} more</span>` : ''}</div>`;
         }
         return `<div class="view-box lp-cal"><div class="lp-cal-head"><h2>${brEsc(first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h2>
@@ -381,9 +385,9 @@ function brGanttHtml(list) {
     const gH = rows.length * RH;
     const rowsHtml = rows.map(({ x, left, width }) => {
         const dates = brFmt(x.start) + (x.end !== x.start ? ' – ' + brFmt(x.end) : '');
-        return `<button type="button" class="g-row${brUI.sel === x.id ? ' sel' : ''}${brUI.multi && brUI.multi.has(x.id) ? ' multi' : ''}${chain && !chain.has(x.id) ? ' dim' : ''}" data-br="${brEsc(x.id)}" aria-label="${brEsc(`${x.asset} ${x.title}, ${dates}, ${BR_STATE_LABELS[x.status]}${x.critical ? ', critical path' : ''}`)}">
+        return `<button type="button" class="g-row${brUI.sel === x.id ? ' sel' : ''}${brUI.multi && brUI.multi.has(x.id) ? ' multi' : ''}${chain && !chain.has(x.id) ? ' dim' : ''}" data-br="${brEsc(x.id)}" aria-label="${brEsc(`${x.asset} ${x.title}, ${dates}, ${brStateLabel(x)}${x.critical ? ', critical path' : ''}`)}">
           <span class="g-lab"><span class="g-lab1"><span class="g-ref">${brEsc(x.asset)}</span><span class="g-title">${brEsc(x.title)}</span></span>
-            <span class="g-lab2">${brEsc(dates)} · ${BR_STATE_LABELS[x.status]}</span></span>
+            <span class="g-lab2">${brEsc(dates)} · ${brStateLabel(x)}</span></span>
           <span class="g-track">${msMarks.map(m => `<span class="g-ms" style="left: ${m.left};"></span>`).join('')}${showToday ? `<span class="g-today" style="left: ${pct(todayMs + BR_DAY / 2)};"></span>` : ''}<span class="g-bar tone-${x.status}${x.critical ? ' crit' : ''}${brUI.edit ? ' editable' : ''}" style="left: ${left.toFixed(2)}%; width: ${width.toFixed(2)}%;">${brUI.edit ? '<span class="g-h l" data-brh="l" title="Drag to change the start"></span><span class="g-h r" data-brh="r" title="Drag to change the length"></span><span class="g-dot" data-brh="link" title="Drag to another activity to make this its predecessor"></span>' : ''}</span></span>
         </button>`;
     }).join('');
@@ -431,7 +435,7 @@ function brMilestonesHtml() {
         const items = lines.filter(x => x.start >= brDayStart(loC) && x.start <= hiC);
         cols.push(`<div class="br-tl-col"><div class="br-tl-head"><strong>${brEsc(end.name)}-${i * brUI.wpc}</strong><span class="lp-muted">${brEsc(brFmt(loC))} – ${brEsc(brFmt(hiC))}</span></div>
           ${todayMs >= brDayStart(loC) && todayMs <= hiC ? '<span class="br-tl-today">Today</span>' : ''}
-          <div class="br-tl-body">${items.map(x => `<button type="button" class="cal-ev${brUI.sel === x.id ? ' sel' : ''}" data-br="${brEsc(x.id)}" title="${brEsc(`${x.asset} ${x.title} (${BR_STATE_LABELS[x.status]})`)}"><span class="dot tone-${x.status}"></span><span class="t">${brEsc(x.asset)} · ${brEsc(x.title)}</span></button>`).join('')}</div></div>`);
+          <div class="br-tl-body">${items.map(x => `<button type="button" class="cal-ev${brUI.sel === x.id ? ' sel' : ''}" data-br="${brEsc(x.id)}" title="${brEsc(`${x.asset} ${x.title} (${brStateLabel(x)})`)}"><span class="dot tone-${x.status}"></span><span class="t">${brEsc(x.asset)} · ${brEsc(x.title)}</span></button>`).join('')}</div></div>`);
     }
     const seg = (name, opts, cur, attr) => `<div class="seg" role="group" aria-label="${name}">${opts.map(o => `<button type="button" class="seg-btn${String(o[0]) === String(cur) ? ' on' : ''}" aria-pressed="${String(o[0]) === String(cur)}" ${attr}="${o[0]}">${brEsc(o[1])}</button>`).join('')}</div>`;
     return `<div class="br-msv">
@@ -558,7 +562,7 @@ function brExportPlanOpts() {
         title: 'Export the pull plan', report: 'The Bridge · Pull plan', slug: 'pull-plan', dateLabel: 'Start', cols,
         filtered: () => brFiltered(), all: () => brUI.items.slice(),
         dateOf: x => schedDayKey(new Date(x.start)),
-        value: (x, k) => k === 'start' || k === 'end' ? schedDayKey(new Date(x[k])) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'critical' ? (x.critical ? 'Yes' : 'No') : k === 'feeds' ? brFeeds(x.id).join('; ') : x[k]
+        value: (x, k) => k === 'start' || k === 'end' ? schedDayKey(new Date(x[k])) : k === 'status' ? brStateLabel(x) : k === 'critical' ? (x.critical ? 'Yes' : 'No') : k === 'feeds' ? brFeeds(x.id).join('; ') : x[k]
     };
 }
 function brExportCompletionOpts() {
@@ -575,7 +579,7 @@ function brExportCompletionOpts() {
         dateOf: x => schedDayKey(new Date(x.start)),
         groups: { label: 'Contractors', list: names.map(n => [n, n]), of: r => r.who }, groupHeadings: true,
         cols: [['who', 'Contractor'], ['start', 'Date'], ['asset', 'Asset'], ['title', 'Activity'], ['area', 'Area'], ['days', 'Duration (days)'], ['status', 'Status'], ['notes', 'Notes']],
-        value: (x, k) => k === 'start' ? schedDayKey(new Date(x.start)) : k === 'status' ? BR_STATE_LABELS[x.status] : k === 'days' ? Math.round(x.hours / 24 * 100) / 100 : x[k]
+        value: (x, k) => k === 'start' ? schedDayKey(new Date(x.start)) : k === 'status' ? brStateLabel(x) : k === 'days' ? Math.round(x.hours / 24 * 100) / 100 : x[k]
     };
 }
 function brExport() {
