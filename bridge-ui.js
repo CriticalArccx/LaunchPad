@@ -579,7 +579,11 @@ function brExportCompletionOpts() {
     };
 }
 function brExport() {
-    lpOpenExportPanel(Object.assign(brExportPlanOpts(), { variants: [['plan', 'Pull plan', brExportPlanOpts], ['completion', 'Completion plan', brExportCompletionOpts]], variantKey: 'plan' }));
+    const variants = [['plan', 'Pull plan', brExportPlanOpts], ['completion', 'Completion plan', brExportCompletionOpts]];
+    // For Smartsheet (ARC-610, bridge-smartsheet.js): the file to paste back
+    // into the sheet The Bridge was imported from.
+    if (typeof brSsExportOpts === 'function') variants.push(['smartsheet', 'For Smartsheet', brSsExportOpts]);
+    lpOpenExportPanel(Object.assign(brExportPlanOpts(), { variants, variantKey: 'plan' }));
 }
 
 // Planning tools: the existing planner, shown in place of the new screen

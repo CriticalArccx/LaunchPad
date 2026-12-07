@@ -23,7 +23,7 @@ const LP_EXP_RANGES = { all: 'All dates', week: 'Next 7 days', '3w': 'Next 3 wee
 const lpExp = { opts: null, fmt: 'csv', range: 'all', from: '', to: '', scope: 'filtered', cols: [], groups: [], done: '' };
 
 function lpOpenExportPanel(opts) {
-    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: opts.defaultRange || 'all', from: '', to: '', scope: 'filtered', cols: opts.cols.map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [] });
+    if (!lpExp.opts || lpExp.opts.slug !== opts.slug) Object.assign(lpExp, { range: opts.defaultRange || 'all', from: '', to: '', scope: 'filtered', cols: (opts.cols || []).map(c => c[0]), groups: opts.groups ? opts.groups.list.map(g => g[0]) : [], busy: false });
     lpExp.opts = opts;
     lpExp.done = '';
     lpRenderExportPanel();
@@ -51,10 +51,44 @@ function lpExportRows() {
 
 const lpExpDay = iso => iso ? schedFmtDate(new Date(iso + 'T00:00:00')) : '';
 
+// A report with its own file (custom: { about, label, run() -> message }):
+// only the Report choice, a note and one button. The Bridge's "For
+// Smartsheet" report uses it (ARC-610).
+function lpRenderCustomExport(o, el) {
+    const seg = list => '<div class="seg" role="group" aria-label="variant" style="flex-wrap: wrap;">' +
+        list.map(x => '<button type="button" class="seg-btn' + (x[0] === o.variantKey ? ' on' : '') + '" aria-pressed="' + (x[0] === o.variantKey) + '" data-lpexp="variant" data-v="' + x[0] + '">' + schedEsc(x[1]) + '</button>').join('') + '</div>';
+    el.innerHTML = '<div class="al-card lp-drawer-card">' +
+        '<div class="lp-drawer-top"><h2 class="lp-form-h">' + schedEsc(o.title) + '</h2><button type="button" class="icon-btn" aria-label="Close export" onclick="schedCloseDrawer()">' + SCHED_ICON_X + '</button></div>' +
+        (o.variants ? '<div class="lp-form-f"><span class="lbl">Report</span>' + seg(o.variants.map(v => [v[0], v[1]])) + '</div>' : '') +
+        '<div class="lp-form-f"><span class="lbl">Format</span><span class="lp-muted">' + schedEsc(o.custom.format || 'Excel (.xlsx)') + '</span></div>' +
+        '<div class="lp-form-f"><span class="lp-muted">' + schedEsc(o.custom.about) + '</span></div>' +
+        (lpExp.done ? '<div class="banner" role="status"><span>' + schedEsc(lpExp.done) + '</span></div>' : '') +
+        '<div class="lp-drawer-actions"><button type="button" class="btn btn-primary" data-lpexpgo="1"' + (lpExp.busy ? ' disabled' : '') + '>' + schedEsc(lpExp.busy ? 'Preparing…' : o.custom.label) + '</button>' +
+            '<button type="button" class="btn btn-outline" onclick="schedCloseDrawer()">Cancel</button></div>' +
+        '</div>';
+    el.onclick = async e => {
+        const s = e.target.closest('[data-lpexp="variant"]');
+        if (s) {
+            const v = (o.variants || []).find(x => x[0] === s.dataset.v);
+            if (v) lpOpenExportPanel(Object.assign(v[2](), { variants: o.variants, variantKey: v[0] }));
+            return;
+        }
+        if (!e.target.closest('[data-lpexpgo]') || lpExp.busy) return;
+        lpExp.busy = true; lpExp.done = ''; lpRenderExportPanel();
+        try { lpExp.done = (await o.custom.run()) || ''; }
+        catch (err) { console.error('Export failed', err); lpExp.done = 'The export failed. Check your connection and try again.'; }
+        lpExp.busy = false;
+        if (lpExp.opts === o) lpRenderExportPanel();
+    };
+    el.onchange = null;
+    el.hidden = false;
+}
+
 function lpRenderExportPanel() {
     const o = lpExp.opts;
     const el = schedEnsureDrawer();
     schedDrawerRowId = null;
+    if (o.custom) { lpRenderCustomExport(o, el); return; }
     const { rows, from, to, bad } = lpExportRows();
     const seg = (name, list, cur) => '<div class="seg" role="group" aria-label="' + schedEsc(name) + '" style="flex-wrap: wrap;">' +
         list.map(x => '<button type="button" class="seg-btn' + (x[0] === cur ? ' on' : '') + '" aria-pressed="' + (x[0] === cur) + '" data-lpexp="' + name + '" data-v="' + x[0] + '">' + schedEsc(x[1]) + '</button>').join('') + '</div>';
