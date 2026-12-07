@@ -10349,6 +10349,16 @@ function lpMoveCellToSlot(colIndex, dayLabel, to, value, fromCell, focus) {
 // compactDayRows()'s own scraping logic so both agree on what "empty"
 // means per column type (status is a span with a "..." placeholder, trade
 // partners stores its real value in data-selected, not .value).
+// A slot holds a line when it has an Activity or an Asset: the same rule the
+// line counts use (schedIsRealLine(), schedule-ui.js). A slot left with only
+// a Status (and maybe a Duration) is what remains when a line moved while
+// its Status lookup was on its way back (ARC-618): it isn't shown or counted.
+// isRowReallyBlank() below stays the rule for "is this slot free to use".
+function lpRowIsLine(row) {
+    const v = c => { const el = row.querySelector(`[data-col-index="${c}"]`); return el ? String(el.value || '').trim() : ''; };
+    return !!(v(3) || v(4));
+}
+
 function isRowReallyBlank(row) {
     for (let col = 1; col <= 11; col++) {
         const el = row.querySelector(`[data-col-index="${col}"]`);
@@ -12516,6 +12526,12 @@ async function lookupColumn5Value(rowNum, dayLabel, isBackground = false) {
 
         // NEW FIX: Abort immediately if the user deleted this row while we were waiting!
         if (deletingRows.has(parseInt(rowNum))) return;
+        // Nor if the line moved away or changed while the Sheet answered
+        // (ARC-618): saving its Status then left a slot holding only a
+        // Status, shown as an extra line on that day.
+        if (document.getElementById(`${dayLabel}-r${rowNum}-c3`)?.value !== val3 ||
+            document.getElementById(`${dayLabel}-r${rowNum}-c4`)?.value !== val4 ||
+            document.getElementById(`${dayLabel}-r${rowNum}-c5`) !== col5) return;
 
         if (data && data.result) {
             if (data.result !== col5.innerText || (data.url && !col5.innerHTML.includes('target="_blank"'))) {
@@ -12737,9 +12753,12 @@ function refreshRowVisibility(row) {
         // Blank lines are never shown (ARC-184), on any day — "+ Add Line"
         // opens one at a time and marks it data-user-added so it stays put
         // while being filled in. A line someone is typing in is never hidden.
+        // Shown only with an Activity or an Asset (ARC-618): a slot holding
+        // only a Status left over from a moved line made a day look longer
+        // than its line count.
         if (row.getAttribute('data-user-added') !== 'true' &&
             !row.contains(document.activeElement) &&
-            isRowReallyBlank(row)) {
+            !lpRowIsLine(row)) {
             shouldShow = false;
         }
 

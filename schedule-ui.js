@@ -286,7 +286,7 @@ function schedRefreshTop() {
     const w = schedWindow();
     document.getElementById('sched-window-text').textContent = w.start && w.end ? `${schedFmtDate(w.start)} – ${schedFmtDate(w.end)}` : '';
     const visible = Array.from(document.querySelectorAll('#main-content-area .cell-row'))
-        .filter(r => r.style.display !== 'none' && !isRowReallyBlank(r)).length;
+        .filter(r => r.style.display !== 'none' && lpRowIsLine(r)).length;
     const active = schedActiveFilterCount();
     document.getElementById('sched-count-text').textContent = active ? `${visible} of ${total} lines` : `${total} line${total === 1 ? '' : 's'}`;
 
@@ -351,7 +351,7 @@ function schedDecorateList() {
     document.querySelectorAll('#main-content-area .week-container').forEach(wk => {
         const head = wk.querySelector(':scope > .week-header');
         if (!head) return;
-        const rows = Array.from(wk.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && !isRowReallyBlank(r));
+        const rows = Array.from(wk.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && lpRowIsLine(r));
         const byState = {};
         rows.forEach(r => { const s = schedRowState(r); byState[s] = (byState[s] || 0) + 1; });
         let count = head.querySelector('.lp-wk-count');
@@ -375,7 +375,7 @@ function schedDecorateList() {
         const rowsDiv = h.nextElementSibling;
         const c = h.querySelector('.day-line-count');
         if (!rowsDiv || !c) return;
-        const n = Array.from(rowsDiv.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && !isRowReallyBlank(r)).length;
+        const n = Array.from(rowsDiv.querySelectorAll('.cell-row')).filter(r => r.style.display !== 'none' && lpRowIsLine(r)).length;
         c.textContent = n ? `${n} line${n === 1 ? '' : 's'}` : '';
     });
 }
@@ -391,7 +391,7 @@ function schedPickRow(row) {
 document.addEventListener('click', e => {
     const row = e.target.closest && e.target.closest('#main-content-area .cell-row');
     if (!row || e.target.closest('select, input, textarea, button, a, label, [data-col-index]')) return;
-    if (isRowReallyBlank(row)) return;
+    if (!lpRowIsLine(row)) return;
     schedPickRow(row);
 });
 
