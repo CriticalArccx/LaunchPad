@@ -448,15 +448,24 @@ html body #schedule-view .add-rows-btn { display: none !important; }
   animation: lp-drawer-center-in .16s ease;
 }
 @keyframes lp-drawer-center-in { from { opacity: 0; } to { opacity: 1; } }
-#sched-drawer.lp-drawer-center .lp-drawer-card { min-height: 0; }
-#sched-drawer .br-bulk-preview { max-height: 280px; }
-#sched-drawer.lp-drawer-center .br-bulk-preview { max-height: calc(100vh - 360px); min-height: 160px; }
-#sched-drawer.lp-drawer-center .br-bulk-preview thead th { position: sticky; top: 0; z-index: 1; }
-#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="start"] { width: 160px; }
-#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="duration"] { width: 84px; }
-#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="notes"] { width: 100%; min-width: 240px; }
-#sched-drawer.lp-drawer-center .br-bulk-preview td { white-space: nowrap; }
-#sched-drawer.lp-drawer-center .br-bulk-preview td:nth-last-child(2) { white-space: normal; min-width: 180px; }
+/* The card fits the screen: everything keeps its size except the preview
+   table, which takes what's left and scrolls, so the buttons stay in view. */
+#sched-drawer.drawer.lp-drawer-center { display: flex; flex-direction: column; overflow: hidden; }
+#sched-drawer.lp-drawer-center .lp-drawer-card { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+#sched-drawer .br-bulk-preview { max-height: 280px; overflow: auto; }
+#sched-drawer.lp-drawer-center .lp-drawer-card > * { flex-shrink: 0; }
+#sched-drawer .br-bulk-preview .br-bp-sub { font-size: 12px; line-height: 1.4; white-space: normal; }
+#sched-drawer .br-bulk-preview .br-bp-warn { font-size: 12px; line-height: 1.4; color: #9a5b00; white-space: normal; }
+#sched-drawer.lp-drawer-center .br-bulk-preview { flex: 0 1 auto; flex-shrink: 1; max-height: none; min-height: 160px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview thead th { position: sticky; top: 0; z-index: 2; background: #ffffff; white-space: nowrap; }
+body.dark-mode #sched-drawer.lp-drawer-center .br-bulk-preview thead th { background: var(--dk-surface, #1e2122); }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="start"],
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="finish"] { width: 136px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="duration"] { width: 72px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="notes"] { width: 100%; min-width: 160px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="contractor"] { width: 110px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview td { white-space: nowrap; vertical-align: top; }
+#sched-drawer.lp-drawer-center .br-bulk-preview td.br-bp-preds { white-space: normal; min-width: 130px; max-width: 190px; }
 @media (max-width: 768px) {
   #sched-drawer.drawer.lp-drawer-center { top: 0; left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: none; box-shadow: none; }
   #sched-drawer.drawer { top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none; border-radius: 0; z-index: 2000; }

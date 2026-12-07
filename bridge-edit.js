@@ -347,9 +347,7 @@ function brRenderBulk() {
         <h3 class="lp-form-lab" style="margin: 8px 0 0;">Preview · ${brBulk.rows.length} activit${brBulk.rows.length === 1 ? 'y' : 'ies'}</h3>
         ${unknown.length ? `<div class="banner" role="note" style="background: #fdf1dc; color: #6b4a07;"><span>Not in the project's lists yet. Tick to add them, or those rows are skipped:</span></div><div class="br-checklist">${unknown.map(u => { const [k, v] = [u.slice(0, u.indexOf(':')), u.slice(u.indexOf(':') + 1)]; return `<label class="lp-chk"><input type="checkbox" data-brbnew="${brEsc(u)}"${brBulk.create[u] ? ' checked' : ''}> Add ${k} “${brEsc(v)}”</label>`; }).join('')}</div>` : ''}
         ${brBulk.mode === 'sheet' && brEl() && brEl().SHEET_REF_OK === false ? '<div class="banner" role="note" style="background: #fdf1dc; color: #6b4a07;"><span>This project can\'t keep Smartsheet IDs yet (run sync/bridge_smartsheet.sql), so these activities won\'t be matched on the export back to Smartsheet.</span></div>' : ''}
-        <div class="view-box br-bulk-preview"><table class="eq-table"><thead><tr>${brBulk.mode === 'sheet' ? '<th>ID (row)</th>' : ''}<th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>Notes</th><th>After</th><th></th></tr></thead><tbody>
-          ${brBulk.rows.map((r, i) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return `<tr><td${brBulk.mode === 'sheet' ? '' : ' hidden'}>${brEsc(r.sheetRef || r.srcIndex || '')}${r.sheetRef && r.srcIndex ? ` <span class="lp-muted">(${brEsc(r.srcIndex)})</span>` : ''}</td><td${known('asset', r.asset) ? '' : ' class="br-unknown"'}>${brEsc(r.asset)}</td><td${known('activity', r.activity) ? '' : ' class="br-unknown"'}>${brEsc(r.activity)}</td><td><input class="input br-bf" type="date" aria-label="Start for row ${i + 1}" data-brbf="start" data-i="${i}" value="${brEsc(brIso(new Date(r.start).getTime()))}"></td><td><input class="input br-bf" type="number" min="0.25" step="0.25" aria-label="Days for row ${i + 1}" data-brbf="duration" data-i="${i}" value="${brEsc(r.duration)}"></td><td><input class="input br-bf" aria-label="Notes for row ${i + 1}" data-brbf="notes" data-i="${i}" value="${brEsc(r.notes || '')}" placeholder="Notes"></td><td>${pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean).join('<br>') || '—'}</td><td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td></tr>`; }).join('')}
-        </tbody></table></div>` : '';
+        <div class="view-box br-bulk-preview"><table class="eq-table">${brBulkTable(known)}</table></div>` : '';
     d.innerHTML = `<div class="al-card lp-drawer-card" id="br-bulk">
         <div class="lp-drawer-top"><h2 class="lp-form-h">${brBulk.mode === 'combo' ? 'Bulk add activities' : 'Import activities'}</h2><button type="button" class="icon-btn" aria-label="Close" onclick="schedCloseDrawer()">${SCHED_ICON_X}</button></div>
         ${brBulk.rows.length ? '' : step1}
@@ -369,10 +367,55 @@ function brRenderBulk() {
         // A preview row's Start (keeps its time of day), Days or Notes, as the old planner's preview allowed.
         const f = e.target.closest('[data-brbf]'); if (!f) return;
         const r = brBulk.rows[Number(f.dataset.i)]; if (!r) return;
-        if (f.dataset.brbf === 'start' && f.value) { const t = new Date(r.start); const [y, m, dd] = f.value.split('-').map(Number); t.setFullYear(y, m - 1, dd); r.start = t.toISOString(); }
-        else if (f.dataset.brbf === 'duration') { r.duration = Math.max(0.25, parseFloat(f.value) || 1); f.value = r.duration; }
+        if (f.dataset.brbf === 'start' && f.value) { const t = new Date(r.start); const [y, m, dd] = f.value.split('-').map(Number); t.setFullYear(y, m - 1, dd); r.start = t.toISOString(); if (r.finish) brBulkSetFinish(r, Number(f.dataset.i)); }
+        else if (f.dataset.brbf === 'duration') { r.duration = Math.max(0.25, parseFloat(f.value) || 1); f.value = r.duration; if (r.finish) brBulkSetFinish(r, Number(f.dataset.i)); }
+        else if (f.dataset.brbf === 'finish' && f.value) {
+            // Days follow the new Finish, in working days; a one-day
+            // activity keeps a part day (0.5).
+            const fin = new Date(f.value + 'T07:00');
+            const start = new Date(r.start);
+            if (fin < new Date(start.getFullYear(), start.getMonth(), start.getDate())) { f.value = brIso(new Date(r.finish).getTime()); return; }
+            const days = brSsWorkingDays(start, fin);
+            r.duration = days === 1 && r.duration < 1 ? r.duration : days;
+            r.finish = fin.toISOString();
+            const dd = d.querySelector(`[data-brbf="duration"][data-i="${f.dataset.i}"]`); if (dd) dd.value = r.duration;
+        }
+        else if (f.dataset.brbf === 'contractor') r.contractor = f.value.trim();
         else if (f.dataset.brbf === 'notes') r.notes = f.value;
     };
+}
+// The preview table. Import: the schedule sheet's own columns, in its
+// order (ID, WBS Code, Activity, Asset, Notes, Predecessors, Start Date,
+// Finish Date, Days, Assigned To). Bulk add: its shorter set.
+function brBulkTable(known) {
+    const sheet = brBulk.mode === 'sheet';
+    const cls = (k, v) => known(k, v) ? '' : ' class="br-unknown"';
+    const dateIn = (k, i, iso, label) => `<input class="input br-bf" type="date" aria-label="${label} for row ${i + 1}" data-brbf="${k}" data-i="${i}" value="${brEsc(iso ? brIso(new Date(iso).getTime()) : '')}">`;
+    const after = (r) => { const pl = r.predLinkIndices !== undefined ? r.predLinkIndices : (r.predLinkIndex !== undefined && r.predLinkIndex !== null ? [r.predLinkIndex] : []); return pl.map(j => brBulk.rows[j] ? brEsc(brBulk.rows[j].asset + ' · ' + brBulk.rows[j].activity) : '').filter(Boolean); };
+    const daysIn = (r, i) => `<input class="input br-bf" type="number" min="0.25" step="0.25" aria-label="Days for row ${i + 1}" data-brbf="duration" data-i="${i}" value="${brEsc(r.duration)}">`;
+    const notesIn = (r, i) => `<input class="input br-bf" aria-label="Notes for row ${i + 1}" data-brbf="notes" data-i="${i}" value="${brEsc(r.notes || '')}" placeholder="Notes">`;
+    const rm = i => `<td><button type="button" class="icon-btn" aria-label="Remove row ${i + 1}" data-brbrm="${i}">✕</button></td>`;
+    if (!sheet) {
+        return `<thead><tr><th>Asset</th><th>Activity</th><th>Start</th><th>Days</th><th>Notes</th><th>After</th><th></th></tr></thead><tbody>${brBulk.rows.map((r, i) =>
+            `<tr><td${cls('asset', r.asset)}>${brEsc(r.asset)}</td><td${cls('activity', r.activity)}>${brEsc(r.activity)}</td><td>${dateIn('start', i, r.start, 'Start')}</td><td>${daysIn(r, i)}</td><td>${notesIn(r, i)}</td><td>${after(r).join('<br>') || '—'}</td>${rm(i)}</tr>`).join('')}</tbody>`;
+    }
+    return `<thead><tr><th>ID</th><th>WBS Code</th><th>Activity</th><th>Asset</th><th>Notes</th><th>Predecessors</th><th>Start Date</th><th>Finish Date</th><th>Days</th><th>Assigned To</th><th></th></tr></thead><tbody>${brBulk.rows.map((r, i) => {
+        const links = after(r);
+        const preds = r.predsRaw ? `${brEsc(r.predsRaw)}${links.length ? `<div class="lp-muted br-bp-sub">after ${links.join(', ')}</div>` : ''}${(r.predMissing || []).length ? `<div class="br-bp-warn">Not in this paste: ${brEsc(r.predMissing.join(', '))}</div>` : ''}` : '—';
+        const dur = r.durationRaw && brSsDuration(r.durationRaw) !== Number(r.duration) ? `<div class="lp-muted br-bp-sub">sheet: ${brEsc(r.durationRaw)}</div>` : '';
+        return `<tr><td>${brEsc(r.sheetRef || '')}${r.srcIndex && String(r.srcIndex) !== String(r.sheetRef) ? ` <span class="lp-muted">(row ${brEsc(r.srcIndex)})</span>` : ''}</td>` +
+            `<td>${brEsc(r.wbs || '') || '—'}</td><td${cls('activity', r.activity)}>${brEsc(r.activity)}</td><td${cls('asset', r.asset)}>${brEsc(r.asset)}</td>` +
+            `<td>${notesIn(r, i)}</td><td class="br-bp-preds">${preds}</td>` +
+            `<td>${dateIn('start', i, r.start, 'Start date')}</td><td>${dateIn('finish', i, r.finish, 'Finish date')}</td>` +
+            `<td>${daysIn(r, i)}${dur}</td>` +
+            `<td><input class="input br-bf" aria-label="Assigned to for row ${i + 1}" data-brbf="contractor" data-i="${i}" value="${brEsc(r.contractor || '')}" placeholder="—"></td>${rm(i)}</tr>`;
+    }).join('')}</tbody>`;
+}
+// After a Start or Days change: the Finish that follows, shown in the row.
+function brBulkSetFinish(r, i) {
+    r.finish = brSsFinishFrom(new Date(r.start), r.duration).toISOString();
+    const f = document.querySelector(`#br-bulk [data-brbf="finish"][data-i="${i}"]`);
+    if (f) f.value = brIso(new Date(r.finish).getTime());
 }
 function brBulkPreview() {
     const el = brEl();
@@ -411,14 +454,19 @@ function brBulkPreview() {
         parsed.rows.filter(s => s.assets.length && s.task && s.row !== null).forEach(s => {
             pos[s.row] = [];
             s.assets.forEach(asset => {
-                rows.push({ srcIndex: s.row, sheetRef: s.id, asset, activity: s.task, duration: s.days, area: areaOf(asset), contractor: s.assigned, notes: s.notes, start: s.startDate.toISOString(), predSrcIndices: s.predRows });
+                const finish = s.finishOk && s.finishDate >= s.startDate ? s.finishDate : brSsFinishFrom(s.startDate, s.days);
+                rows.push({ srcIndex: s.row, sheetRef: s.id, wbs: s.wbs, asset, activity: s.task, duration: s.days, durationRaw: s.durationRaw, area: areaOf(asset), contractor: s.assigned, notes: s.notes, start: s.startDate.toISOString(), finish: finish.toISOString(), predsRaw: s.predsRaw, predSrcIndices: s.predRows });
                 pos[s.row].push(rows.length - 1);
             });
         });
         if (!rows.length) return fail('No rows could be read. Each row needs at least an ID, an Activity and an Asset.');
         const noFinish = parsed.rows.filter(s => s.assets.length && s.task && !s.finishOk).length;
         if (noFinish) brToast(`${noFinish} row${noFinish === 1 ? ' has' : 's have'} no Finish Date that could be read; ${noFinish === 1 ? 'its' : 'their'} Duration was used instead.`, 6000);
-        rows.forEach(r => { r.predLinkIndices = [...new Set(r.predSrcIndices.flatMap(si => pos[si] || []))]; });
+        rows.forEach(r => {
+            r.predLinkIndices = [...new Set(r.predSrcIndices.flatMap(si => pos[si] || []))];
+            // Predecessors outside this paste (or rows without an asset) can't be linked.
+            r.predMissing = r.predSrcIndices.filter(si => !pos[si]);
+        });
     }
     brBulk.rows = rows;
     brRenderBulk();

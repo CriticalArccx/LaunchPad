@@ -94,13 +94,28 @@ function brSsHeaderCols(cells) {
 }
 // Working days from start to finish, both included, on The Bridge's own
 // Included Days and Blackout Dates (Monday to Friday until it's loaded).
-function brSsWorkingDays(start, finish) {
+function brSsIncluded(d) {
     const el = typeof brEl === 'function' ? brEl() : null;
-    const incl = d => el && typeof el.isDayIncluded === 'function' && typeof el.dayIndexForDate === 'function'
+    return el && typeof el.isDayIncluded === 'function' && typeof el.dayIndexForDate === 'function'
         ? el.isDayIncluded(Math.floor(el.dayIndexForDate(d))) : d.getDay() !== 0 && d.getDay() !== 6;
+}
+function brSsWorkingDays(start, finish) {
     let n = 0;
-    for (let d = new Date(start), g = 0; d <= finish && g < 3660; d.setDate(d.getDate() + 1), g++) if (incl(d)) n++;
+    for (let d = new Date(start), g = 0; d <= finish && g < 3660; d.setDate(d.getDate() + 1), g++) if (brSsIncluded(d)) n++;
     return Math.max(1, n);
+}
+// The finish date of an activity that starts on start and runs days
+// working days (part of a day counts as a day). 7am, like start.
+function brSsFinishFrom(start, days) {
+    const want = Math.max(1, Math.ceil((Number(days) || 1) - 1e-9));
+    const d = new Date(start); d.setHours(7, 0, 0, 0);
+    let n = 0, last = new Date(d);
+    for (let g = 0; g < 3660; g++, d.setDate(d.getDate() + 1)) {
+        if (!brSsIncluded(d)) continue;
+        last = new Date(d);
+        if (++n >= want) break;
+    }
+    return last;
 }
 // The whole paste: one entry per sheet line, in sheet order.
 //  - row: the number Predecessors refer to. When every ID is a plain number
@@ -140,7 +155,7 @@ function brSsParsePaste(text, firstInput) {
             predsRaw: c('preds'), preds, predRows: preds.map(t => t.row),
             durationRaw: c('duration'), days,
             startRaw: c('start'), startDate: start || new Date(new Date().setHours(7, 0, 0, 0)), startOk: !!start,
-            finishRaw: c('finish'), finishOk: !!finish,
+            finishRaw: c('finish'), finishOk: !!finish, finishDate: finish,
             assigned: c('assigned'), notes: c('notes')
         };
     });
