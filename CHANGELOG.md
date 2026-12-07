@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.28.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.27.0...v1.28.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-617:** Bridge Gantt Days view shows whole months, changed with arrows ([18a7492](https://github.com/CriticalArccx/LaunchPad/commit/18a749287652114a85fc72c33df0c24816c250c5))
+* **ARC-617:** Bridge Gantt Days view shows whole months, changed with arrows ([2f99750](https://github.com/CriticalArccx/LaunchPad/commit/2f9975014482216518c829ca3d8b99051bf5fd1a))
+
 ## [1.27.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.26.1...v1.27.0) (2026-12-07)
 
 
