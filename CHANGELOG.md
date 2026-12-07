@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.27.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.26.1...v1.27.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-617:** Bridge Gantt keeps its place; from today, Days view with month slider ([cb578ce](https://github.com/CriticalArccx/LaunchPad/commit/cb578cee3be9edc128d60a5901b4f9e122a51470))
+* **ARC-617:** Bridge Gantt keeps its place; from today, Days view with month slider ([55fe66d](https://github.com/CriticalArccx/LaunchPad/commit/55fe66d8a4bb8cf07a7681ee85229f66e19be6b1))
+
+
+### Bug Fixes
+
+* **ARC-619:** no Status-only lines on the Schedule after a line moves ([60952a0](https://github.com/CriticalArccx/LaunchPad/commit/60952a0e0885c127a687a43a55ed6cbc273ffbd6))
+* **ARC-619:** no Status-only lines on the Schedule after a line moves ([aa9eb4f](https://github.com/CriticalArccx/LaunchPad/commit/aa9eb4f8a6dcde99ed8166033b408dc3a6a4c730))
+
 ## [1.26.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.26.0...v1.26.1) (2026-12-07)
 
 
