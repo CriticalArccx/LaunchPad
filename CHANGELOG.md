@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.28.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.28.0...v1.28.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ARC-622:** invite adds people everywhere sign-in and the picker read ([93848b4](https://github.com/CriticalArccx/LaunchPad/commit/93848b49280a4af2068eae22b40473978f880ad7))
+* **ARC-622:** invite adds people everywhere sign-in and the picker read ([77bafa0](https://github.com/CriticalArccx/LaunchPad/commit/77bafa01e1e3808b6ce0ad98b54b83478758998f))
+
 ## [1.28.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.27.0...v1.28.0) (2026-12-07)
 
 
