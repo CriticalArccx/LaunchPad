@@ -42,6 +42,26 @@ Files:
 The engine runs as this account and can only open Sheets it can edit. It
 needs no CxAlloy keys or other secrets.
 
+**Status lists from LaunchPad (ARC-632):** which checklist statuses are
+Open / Ready to walk / Closed, which issue statuses are Open / Closed and
+which issue priorities are Gating / Non-gating are set in LaunchPad
+(**Settings > Schedule > Phase rules**). The engine reads them from Supabase
+for each site. In the Engine's Apps Script, open **Project Settings >
+Script Properties** and add:
+
+| Property | Value |
+|---|---|
+| `SUPABASE_URL` | LaunchPad's Supabase URL (`SUPABASE_URL` in `index.html`) |
+| `SUPABASE_ANON_KEY` | LaunchPad's public anon key (`SUPABASE_KEY` in `index.html`) |
+
+Use only the public anon key, never the service key. The engine only reads.
+Without these properties, or if a site has no lists saved in LaunchPad, the
+site Sheet's Settings tab lists are used, as before. The Run Log's
+**Data read** column ends with which lists were used. If it says
+"LaunchPad read failed: HTTP 401" or the lists come back empty, the table's
+row-level security doesn't let the anon key read it; ask an admin to add a
+read policy for `launchpad_equipment_tracker_config`.
+
 ## 1. Create the Engine Sheet (once)
 
 1. Signed in as the owner account, create a Google Sheet named **LaunchPad Engine**.
@@ -153,6 +173,8 @@ fetching CxAlloy; only its computations stop.
 ## Changing anything
 
 1. Change `Engine.gs` (or `SiteReader.gs`) in a PR and raise `ENGINE_VERSION`.
+   In shadow mode, a site whose LaunchPad status lists differ from its Sheet's
+   Settings tab shows rows different from the site tabs: that is expected.
 2. After it merges, paste `Engine.gs` into the Engine Sheet's script. That's
    the only copy of the computations.
 

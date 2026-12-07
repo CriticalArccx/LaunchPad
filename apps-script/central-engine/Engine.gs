@@ -29,9 +29,19 @@
  * The CxAlloy project ID and instance (google.cxalloy.com or tq.cxalloy.com)
  * on the Sites tab are only used to build CxAlloy links and to pick the
  * project for the Dashboard. No secrets and no API keys are needed.
+ *
+ * Status lists (ARC-632): which checklist statuses are open, complete and
+ * Cx complete, which issue statuses are open or closed, and which issue
+ * priorities are gating, are set in LaunchPad (Settings > Schedule > Phase
+ * rules) and saved in Supabase (launchpad_equipment_tracker_config.config).
+ * The engine reads them there for each site, with LaunchPad's public
+ * (anon) key in the Script Properties SUPABASE_URL and SUPABASE_ANON_KEY.
+ * If those aren't set, can't be read, or the site has no lists saved, the
+ * site Sheet's Settings tab lists are used, as before. The Run Log's
+ * "Data read" says which was used.
  */
 
-const ENGINE_VERSION = '3.0.0';
+const ENGINE_VERSION = '3.1.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -191,8 +201,13 @@ function runSite_(site) {
     readNote = cxHost_(site.instance) + ' project ' + (site.projectId || '(not set)') + '. ' +
       ['Equipment', 'Checklists', 'Tests', 'Issues', 'Attributes', 'Projects'].map(n => n + ' ' + count(n)).join(', ');
 
+    // Status lists from LaunchPad (Settings > Schedule > Phase rules), else
+    // the site Sheet's Settings tab.
+    const lists = readStatusLists_(site.key);
+    readNote += '. Status lists: ' + lists.note;
+
     // 1. Equipment Status Tracker results.
-    const out = computeEquipment_(Object.assign(readSiteInputs_(ss), { cxHost: cxHost_(site.instance) }));
+    const out = computeEquipment_(Object.assign(readSiteInputs_(ss), { cxHost: cxHost_(site.instance), statusLists: lists.config }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
@@ -201,7 +216,7 @@ function runSite_(site) {
 
     // 2. The data LaunchPad reads, from what the tabs now show.
     const read = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : []; };
-    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance));
+    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance), lists.config);
     const dash = computeDashboard_(read, site.projectId);
     writeJsonTab_(ss, tabs.eqJson, eqPayload);
     writeJsonTab_(ss, tabs.dashJson, dash);
@@ -225,6 +240,41 @@ function runSite_(site) {
   engine.getSheetByName(RUN_LOG_TAB).appendRow([new Date(), site.key, site.mode, ENGINE_VERSION, assets, diffs, secs, result, readNote]);
   engine.getSheetByName(SITES_TAB).getRange(site.row, 5, 1, 2).setValues([[new Date(), result + (diffs !== '' ? ' (' + diffs + ' rows differ)' : '')]]);
   return result + (diffs !== '' ? ', ' + diffs + ' rows differ from the site tabs' : '') + (readNote ? '. Read: ' + readNote : '');
+}
+
+// ---------------------------------------------------------------------------
+// Status lists from LaunchPad (ARC-632). Read only: the engine never writes
+// to Supabase. Returns { config, note }; config is null when the site
+// Sheet's own lists should be used.
+// ---------------------------------------------------------------------------
+const STATUS_LIST_KEYS = ['openStatuses', 'closedStatuses', 'cxCompleteStatuses', 'issueOpenStatuses', 'issueClosedStatuses', 'gatingIssues', 'nonGatingIssues'];
+
+function readStatusLists_(siteKey) {
+  const props = PropertiesService.getScriptProperties();
+  const url = String(props.getProperty('SUPABASE_URL') || '').replace(/\/+$/, '');
+  const key = props.getProperty('SUPABASE_ANON_KEY');
+  if (!url || !key) return { config: null, note: 'site Sheet (LaunchPad not set up in Script Properties)' };
+  try {
+    const res = UrlFetchApp.fetch(url + '/rest/v1/launchpad_equipment_tracker_config?select=config&project_key=eq.' + encodeURIComponent(siteKey), {
+      headers: { apikey: key, Authorization: 'Bearer ' + key, Accept: 'application/json' },
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) return { config: null, note: 'site Sheet (LaunchPad read failed: HTTP ' + res.getResponseCode() + ')' };
+    const rows = JSON.parse(res.getContentText() || '[]');
+    const cfg = rows && rows[0] && rows[0].config;
+    if (!cfg || !STATUS_LIST_KEYS.some(k => Array.isArray(cfg[k]) && cfg[k].length)) return { config: null, note: 'site Sheet (none saved in LaunchPad)' };
+    return { config: cfg, note: 'LaunchPad' };
+  } catch (err) {
+    return { config: null, note: 'site Sheet (LaunchPad read failed: ' + (err && err.message ? err.message : err) + ')' };
+  }
+}
+
+// A LaunchPad list as the engine uses it. Entries are { name, color } or
+// plain names. A list LaunchPad left empty stays empty.
+function statusListNames_(cfg, k) {
+  return (Array.isArray(cfg[k]) ? cfg[k] : [])
+    .map(x => String(x && typeof x === 'object' ? (x.name == null ? '' : x.name) : (x == null ? '' : x)).trim())
+    .filter(n => n !== '');
 }
 
 function writeTab_(ss, name, rows, opts) {
@@ -387,14 +437,17 @@ function computeEquipment_(inp) {
     }
     return list;
   }
-  const checklistOpenStatuses = getSettingsList('Checklist Open Statuses');
-  const checklistClosedStatuses = getSettingsList('Checklist Complete Statuses').length ? getSettingsList('Checklist Complete Statuses') : getSettingsList('Checklist Closed Statuses');
-  const checklistCxCompleteStatuses = getSettingsList('Checklist Cx Complete Statuses').length ? getSettingsList('Checklist Cx Complete Statuses') : getSettingsList('Cx Complete Status');
+  // LaunchPad's lists when it has them (ARC-632), else the Settings tab's.
+  const lp = inp.statusLists || null;
+  const listOf = (lpKey, sheetList) => lp ? statusListNames_(lp, lpKey).map(n => n.toLowerCase()) : sheetList();
+  const checklistOpenStatuses = listOf('openStatuses', () => getSettingsList('Checklist Open Statuses'));
+  const checklistClosedStatuses = listOf('closedStatuses', () => getSettingsList('Checklist Complete Statuses').length ? getSettingsList('Checklist Complete Statuses') : getSettingsList('Checklist Closed Statuses'));
+  const checklistCxCompleteStatuses = listOf('cxCompleteStatuses', () => getSettingsList('Checklist Cx Complete Statuses').length ? getSettingsList('Checklist Cx Complete Statuses') : getSettingsList('Cx Complete Status'));
   const testOpenStatuses = getSettingsList('Test Open Statuses');
-  const issueOpenStatuses = getSettingsList('Issue Open Statuses');
-  const issueClosedStatuses = getSettingsList('Issue Closed Statuses');
-  const gatingIssueTerms = getSettingsList('Gating Issues');
-  const nonGatingIssueTerms = getSettingsList('Non-Gating Issues');
+  const issueOpenStatuses = listOf('issueOpenStatuses', () => getSettingsList('Issue Open Statuses'));
+  const issueClosedStatuses = listOf('issueClosedStatuses', () => getSettingsList('Issue Closed Statuses'));
+  const gatingIssueTerms = listOf('gatingIssues', () => getSettingsList('Gating Issues'));
+  const nonGatingIssueTerms = listOf('nonGatingIssues', () => getSettingsList('Non-Gating Issues'));
 
   let areaPrefix = '';
   const areaPrefixIdx = settingsHeaders.indexOf('Area Prefix');
@@ -816,7 +869,7 @@ function cxHost_(instance) {
 // tab's displayed values ([] if the tab is missing).
 // ---------------------------------------------------------------------------
 
-function computeEquipmentPayload_(read, matrixTab, projectID, cxHost) {
+function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists) {
   const host = 'https://' + (cxHost || 'google.cxalloy.com');
   const assetData = read(matrixTab);
   if (!assetData.length) return { error: "The '" + matrixTab + "' tab is missing." };
@@ -950,6 +1003,15 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost) {
         config[shows[cellVal]] = (below !== 'false' && below !== 'no' && below !== '');
       }
     }
+  }
+  // LaunchPad's lists when it has them (ARC-632), colours included.
+  if (statusLists) {
+    const defaults = { openStatuses: '#fff9c4', closedStatuses: '#c8e6c9', cxCompleteStatuses: '#81c784', issueOpenStatuses: '#fff9c4', issueClosedStatuses: '#c8e6c9', gatingIssues: '#ffcdd2', nonGatingIssues: '#ffe0b2' };
+    STATUS_LIST_KEYS.forEach(k => {
+      config[k] = (Array.isArray(statusLists[k]) ? statusLists[k] : [])
+        .map(x => x && typeof x === 'object' ? { name: String(x.name == null ? '' : x.name).trim(), color: String(x.color || '').trim() || defaults[k] } : { name: String(x == null ? '' : x).trim(), color: defaults[k] })
+        .filter(x => x.name !== '');
+    });
   }
   if (config.openStatuses.length === 0) config.openStatuses = [{ name: 'Open', color: '#fff9c4' }];
   if (config.closedStatuses.length === 0) config.closedStatuses = [{ name: 'Closed', color: '#c8e6c9' }];
