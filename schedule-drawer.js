@@ -61,7 +61,9 @@ function schedFmtLineDate(iso) {
 
 function schedEnsureDrawer() {
     let el = document.getElementById('sched-drawer');
-    if (el) return el;
+    // Every panel starts as the side panel; a panel that wants to be
+    // centred (The Bridge's Import) adds lp-drawer-center after this.
+    if (el) { el.classList.remove('lp-drawer-center'); return el; }
     el = document.createElement('aside');
     el.id = 'sched-drawer';
     el.className = 'drawer lp-ds';
@@ -76,7 +78,7 @@ function schedEnsureDrawer() {
 
 function schedCloseDrawer() {
     const el = document.getElementById('sched-drawer');
-    if (el) el.hidden = true;
+    if (el) { el.hidden = true; el.classList.remove('lp-drawer-center'); }
     schedDrawerRowId = null;
     document.querySelectorAll('#main-content-area .cell-row.lp-sel').forEach(r => r.classList.remove('lp-sel'));
 }

@@ -437,7 +437,28 @@ html body #schedule-view .add-rows-btn { display: none !important; }
 #sched-drawer .lp-drawer-open[hidden] { display: none; }
 #sched-drawer .lbl { font: 600 11px/1.5 'Roboto', sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #6a675f; }
 @media (max-width: 1100px) { #sched-drawer.drawer { width: 400px; } }
+/* The Bridge's Import and Bulk add (ARC-610): centred and wide, with the
+   page dimmed behind, so the preview table has room. */
+#sched-drawer.drawer.lp-drawer-center {
+  top: 50%; left: 50%; right: auto; bottom: auto;
+  transform: translate(-50%, -50%);
+  width: min(1180px, calc(100% - 64px)); max-width: none;
+  max-height: calc(100vh - 64px);
+  box-shadow: 0 0 0 100vmax rgba(20, 23, 24, .38), 0 14px 36px rgba(20, 23, 24, .24);
+  animation: lp-drawer-center-in .16s ease;
+}
+@keyframes lp-drawer-center-in { from { opacity: 0; } to { opacity: 1; } }
+#sched-drawer.lp-drawer-center .lp-drawer-card { min-height: 0; }
+#sched-drawer .br-bulk-preview { max-height: 280px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview { max-height: calc(100vh - 360px); min-height: 160px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview thead th { position: sticky; top: 0; z-index: 1; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="start"] { width: 160px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="duration"] { width: 84px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview .br-bf[data-brbf="notes"] { width: 100%; min-width: 240px; }
+#sched-drawer.lp-drawer-center .br-bulk-preview td { white-space: nowrap; }
+#sched-drawer.lp-drawer-center .br-bulk-preview td:nth-last-child(2) { white-space: normal; min-width: 180px; }
 @media (max-width: 768px) {
+  #sched-drawer.drawer.lp-drawer-center { top: 0; left: 0; right: 0; bottom: 0; transform: none; width: auto; max-height: none; box-shadow: none; }
   #sched-drawer.drawer { top: 0; right: 0; bottom: 0; left: 0; width: auto; max-width: none; border-radius: 0; z-index: 2000; }
   #sched-drawer .lp-drawer-card { border-radius: 0; border: 0; }
 }
