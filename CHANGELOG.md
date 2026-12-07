@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.29.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.28.1...v1.29.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-623:** show "No Rule Matched / N/A" from the site Sheet as Ready ([5f72f9f](https://github.com/CriticalArccx/LaunchPad/commit/5f72f9ff01b6dc57cb6b09b9f80927534de973fc))
+* **ARC-623:** show "No Rule Matched / N/A" from the site Sheet as Ready ([c5a79dd](https://github.com/CriticalArccx/LaunchPad/commit/c5a79dda51e3d2fce7e1c31bf2f5d59713ee550f))
+
 ## [1.28.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.28.0...v1.28.1) (2026-12-07)
 
 
