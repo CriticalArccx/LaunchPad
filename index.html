@@ -10147,7 +10147,7 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
             // typed after that moves on its own.
             const r = __slotRedirects.get(rowNum);
             if (slot && r && !(colIndex in r.moved)) lpMoveCellToSlot(colIndex, dateId, slot, typedNow, cell);
-            return;
+            return slot || null; // where the line went instead (ARC-615)
         }
 
         // --- UPDATED: Save the full innerHTML so the hyperlink is sent to the database ---
@@ -10173,6 +10173,7 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
             console.error(`Save failed for ${dbCols[colIndex]} on row ${rowNum}`, error);
             const indicator = document.getElementById('saveIndicator');
             if (indicator) indicator.innerText = 'Save failed — see console';
+            return null;
         }
 
         if (!error && data && data[0]) {
@@ -10221,8 +10222,10 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
     };
 
     if (window[timeoutKey]) clearTimeout(window[timeoutKey]);
-    if (isImmediate) performSave();
-    else window[timeoutKey] = setTimeout(performSave, 400);
+    // An immediate save returns its promise (the slot the line was saved
+    // to), so a caller can wait for it (ARC-615: reschedule).
+    if (isImmediate) return performSave().then(s => s === undefined ? rowNum : s);
+    window[timeoutKey] = setTimeout(performSave, 400);
 }
 
 // ---- Empty-slot claims (ARC-550) ----
@@ -10602,7 +10605,14 @@ async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel,
             // disconnected one (ItemsDB.insert() in unified mode only ever
             // stages a local-only draft anyway, which isn't what's needed
             // here — the row already exists for real).
+            // The new line's own saves have finished (confirmReschedule()),
+            // but give the read a few short retries in case it lags.
             newItem = bridgeEl.DATA.items.find(it => String(it.launchpad_id) === String(newRowId));
+            for (let tries = 0; !newItem && tries < 5; tries++) {
+                await new Promise(r => setTimeout(r, 600));
+                await bridgeEl.reloadAllData();
+                newItem = bridgeEl.DATA.items.find(it => String(it.launchpad_id) === String(newRowId));
+            }
             if (!newItem) throw new Error('New Schedule row not found in Bridge after reload');
             // Schedule's own setAndSave() calls only ever touch
             // activity/asset/trade partners — zone/area/type/duration/notes
@@ -10741,7 +10751,12 @@ async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel,
     } catch (e) {
         // Non-fatal — the Schedule-side reschedule already succeeded above;
         // worst case the Bridge dependency graph needs a manual fix-up.
+        // Said on screen too, not just in the console (ARC-615).
         console.error('Failed to update Bridge predecessor/successor links for rescheduled activity', e);
+        const msg = 'Rescheduled on the Schedule, but The Bridge could not be updated: link the new activity and move what follows it in The Bridge.';
+        if (typeof brToast === 'function') brToast(msg, 9000);
+        const ind = document.getElementById('saveIndicator');
+        if (ind) ind.innerText = msg;
     }
 }
 
@@ -10775,6 +10790,9 @@ async function confirmReschedule() {
 
     const rowNum = parseInt(targetRow.id.replace('row-wrapper-', ''), 10);
 
+    // The new line's saves, waited for before The Bridge looks for it
+    // (ARC-615: it used to look straight away, before the line existed).
+    const saves = [];
     const setAndSave = (col, value) => {
         const el = targetRow.querySelector(`[data-col-index="${col}"]`);
         if (!el || !value) return;
@@ -10784,7 +10802,7 @@ async function confirmReschedule() {
         }
         el.value = value;
         applyCellColor(el, value);
-        saveCell(el, value, col, true);
+        saves.push(saveCell(el, value, col, true));
     };
 
     setAndSave(3, activity);
@@ -10795,12 +10813,17 @@ async function confirmReschedule() {
             tradeEl.setAttribute('data-selected', tradePartners);
             if (tradeEl.options && tradeEl.options[0]) tradeEl.options[0].text = `Selected: ${tradePartners}`;
             applyCellColor(tradeEl, tradePartners);
-            saveCell(tradeEl, tradePartners, 6, true);
+            saves.push(saveCell(tradeEl, tradePartners, 6, true));
         }
     }
     if (activity || asset) lookupColumn5Value(rowNum, newDate, false);
 
-    await linkRescheduledItemInBridge(originalRowId, rowNum, newDate, activity, asset, tradePartners);
+    // If someone else had just taken that slot, the line went to the next
+    // free one: link that one.
+    const savedTo = (await Promise.all(saves.map(p => Promise.resolve(p).catch(() => null)))).find(s => s && String(s) !== String(rowNum));
+    const newRowId = savedTo ? parseInt(savedTo, 10) : rowNum;
+
+    await linkRescheduledItemInBridge(originalRowId, newRowId, newDate, activity, asset, tradePartners);
 
     closeRescheduleModal();
 }
