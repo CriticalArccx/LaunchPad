@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.26.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.26.0...v1.26.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **ARC-615:** reschedule copies the whole line; Bridge shows Failed / Rescheduled ([e2ee5c6](https://github.com/CriticalArccx/LaunchPad/commit/e2ee5c600466803c95698cb6185476484536e246))
+* **ARC-615:** reschedule copies the whole line; Bridge shows Failed / Rescheduled ([0ee3685](https://github.com/CriticalArccx/LaunchPad/commit/0ee3685b6c74ae08ce5d60f430b53b91612946b8))
+
 ## [1.26.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.25.0...v1.26.0) (2026-12-07)
 
 
