@@ -400,7 +400,7 @@ function schedPaintReadiness() {
     document.querySelectorAll('#main-content-area .cell-row').forEach(row => {
         const cell = row.querySelector('.status-cell[data-col-index="5"]');
         if (!cell) return;
-        if (isRowReallyBlank(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); return; }
+        if (!lpRowIsLine(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); return; }
         const sheet = schedSheetStatus(schedCellValue(row, 3), schedCellValue(row, 4));
         if (sheet) {
             cell.setAttribute('data-lp-ready', 'sheet');
