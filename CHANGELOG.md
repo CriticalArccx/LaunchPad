@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.25.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.24.0...v1.25.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-610:** The Bridge's Import opens centred and wide, so the preview fits ([d83b0ab](https://github.com/CriticalArccx/LaunchPad/commit/d83b0aba90e2953073cb23fa3841af7c56897c8c))
+* **ARC-610:** The Bridge's Import opens centred and wide, so the preview fits ([c127d9f](https://github.com/CriticalArccx/LaunchPad/commit/c127d9fb0beec1bcc38be178003e39f5619583c7))
+
 ## [1.24.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.23.1...v1.24.0) (2026-12-07)
 
 
