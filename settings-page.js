@@ -7,6 +7,13 @@
 //                             launchpad_schedule_config.readiness_rules as
 //                             { version: 2, tree, types, status } (see
 //                             schedule-readiness.js), with an explicit Save.
+//   Schedule > Phase rules    Which checklist statuses are Open / Ready to
+//                             walk / Closed, which issue statuses are Open /
+//                             Closed, which issue priorities are Gating /
+//                             Non-gating (ARC-632). Saved to the status lists
+//                             in launchpad_equipment_tracker_config.config,
+//                             which the Schedule, the Equipment Status
+//                             Tracker and the central Sheet engine read.
 //   Equipment Status Tracker  Phase rules, read-only: they belong to each
 //                             project's Google Sheet and sync into
 //                             launchpad_equipment_tracker_data.phase_rules.
@@ -41,12 +48,19 @@ const ST_MODULES = [
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule settings', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+const ST_TITLES = { sched: 'Schedule settings', phase: 'Schedule phase rules', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+// The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
+const ST_GROUP_CARDS = [
+    ['checklist', 'Checklist statuses', 'Checklist status', 'A checklist whose status is in no group counts as Open. A verified checklist counts as Closed.', 'Not assigned (counts as Open)'],
+    ['issueStatus', 'Issue statuses', 'Issue status', 'Only issues whose status is in Open count as open items.', 'Not assigned (not open)'],
+    ['issuePriority', 'Issue priority', 'Priority', 'A priority is Gating when it is, or contains, a Gating entry (so “High” also covers “1 - High”), unless it is listed as Non-gating itself. Any other priority counts as Non-gating on the Schedule.', 'Not assigned (Non-gating on the Schedule)']
+];
 
 const stUI = {
     sec: 'sched',
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
+    phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
     appStatus: ''
 };
 
@@ -121,6 +135,7 @@ if (typeof updatePageBand === 'function') {
 // ---------- Loading ----------
 function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
+    if (stUI.sec === 'phase') stLoadPhase();
     if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
 }
 
@@ -190,6 +205,159 @@ async function stLoadEq(force) {
         E.loading = false;
         stRender();
     }
+}
+
+// ---------- Phase rules (ARC-632) ----------
+// The project's status lists, from launchpad_equipment_tracker_config. A
+// project that never saved them there starts from its Google Sheet's
+// Settings tab (read only), else from the built-in lists.
+async function stLoadPhase(force) {
+    const P = stUI.phase;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || P.loading || (P.key === key && P.loaded && !force)) return;
+    P.loading = true; P.key = key; P.err = ''; P.status = '';
+    stRender();
+    try {
+        const [res] = await Promise.all([
+            _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle(),
+            typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null
+        ]);
+        if (res.error) throw res.error;
+        let g = res.data && res.data.config ? schedGroupsFromConfig(res.data.config) : null;
+        P.source = 'saved';
+        if (!g || !Object.values(g.checklist).some(l => l.length)) {
+            const sheet = await stSheetLists();
+            if (sheet) { g = schedGroupsFromConfig(sheet); P.source = 'sheet'; }
+        }
+        if (!g || !Object.values(g.checklist).some(l => l.length)) P.source = 'default';
+        const draft = schedGroupsOrDefault(g);
+        P.draft = draft;
+        // A start from the Sheet or the built-in lists is unsaved until an
+        // admin saves it.
+        P.base = P.source === 'saved' ? JSON.stringify(draft) : '';
+        P.added = { checklist: [], issueStatus: [], issuePriority: [] };
+        P.loaded = true;
+    } catch (e) {
+        console.warn('Schedule phase rules could not be loaded', e);
+        P.err = 'The phase rules could not be loaded. Check your connection and try again.';
+    } finally {
+        P.loading = false;
+        stRender();
+    }
+}
+
+// The status lists on the project's Google Sheet (its script's default
+// read, which returns them with the tracker data). Read only.
+async function stSheetLists() {
+    if (!window.GOOGLE_SCRIPT_URL) return null;
+    try {
+        const r = await fetch(window.GOOGLE_SCRIPT_URL);
+        const j = await r.json();
+        return j && j.config && (j.config.openStatuses || j.config.closedStatuses) ? j.config : null;
+    } catch (e) {
+        console.warn('The Sheet\'s status lists could not be read', e);
+        return null;
+    }
+}
+
+const stPhaseDirty = () => !!stUI.phase.draft && JSON.stringify(stUI.phase.draft) !== stUI.phase.base;
+
+// Which group a value is in ('' = none).
+function stGroupOf(g, part, v) {
+    const l = schedLow(v);
+    const hit = SCHED_GROUPS[part].find(([k]) => (g[part][k] || []).some(x => schedLow(x) === l));
+    return hit ? hit[0] : '';
+}
+
+function stMovePhase(part, v, to) {
+    const P = stUI.phase;
+    if (!stIsAdmin() || !P.draft) return;
+    const l = schedLow(v);
+    SCHED_GROUPS[part].forEach(([k]) => { P.draft[part][k] = (P.draft[part][k] || []).filter(x => schedLow(x) !== l); });
+    if (to && P.draft[part][to]) P.draft[part][to].push(v);
+    P.status = '';
+    stRender();
+}
+
+async function stSavePhase() {
+    const P = stUI.phase;
+    if (!stIsAdmin() || !P.draft || P.saving) return;
+    const key = LP_CONFIG.projectKey;
+    P.saving = true; P.status = 'Saving…';
+    stRender();
+    try {
+        // Read the row again just before writing, so settings saved from
+        // the tracker's System config meanwhile are kept.
+        const cur = await _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle();
+        if (cur.error) throw cur.error;
+        const config = schedGroupsToConfig(P.draft, (cur.data && cur.data.config) || {});
+        const { error } = await _supabase.from('launchpad_equipment_tracker_config')
+            .upsert({ project_key: key, config, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) throw error;
+        P.base = JSON.stringify(P.draft);
+        P.source = 'saved';
+        P.status = 'Saved';
+        if (typeof schedSetGroups === 'function' && schedReady.key === key) schedSetGroups(config);
+        if (typeof eqUI === 'object' && eqUI && eqUI.key === key) eqUI.key = null; // the tracker reloads its lists
+        if (typeof autoCleanUI === 'function') autoCleanUI();
+    } catch (e) {
+        P.status = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        P.saving = false;
+        stRender();
+    }
+}
+
+function stDiscardPhase() {
+    const P = stUI.phase;
+    if (!P.base) { stLoadPhase(true); return; }
+    P.draft = JSON.parse(P.base);
+    P.status = 'Changes discarded';
+    stRender();
+}
+
+function stPhaseHtml(admin) {
+    const P = stUI.phase;
+    if (P.err) return `<div class="lp-empty">${stEsc(P.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
+    if (!P.draft) return `<div class="lp-empty">${P.loading ? 'Loading the phase rules…' : 'Open a project to see its phase rules.'}</div>`;
+    const dis = admin ? '' : ' disabled';
+    const vals = schedReady.values || {};
+    const notes = stBanner('Phase rules decide which CxAlloy statuses count as open on the Schedule. The Equipment Status Tracker and the central Google Sheet engine use the same lists for their output.')
+        + (P.source === 'sheet' ? stBanner('These lists were read from this project\'s Google Sheet (Settings tab) and aren\'t saved in LaunchPad yet. Check them and save.', 'warn') : '')
+        + (P.source === 'default' ? stBanner('This project has no status lists saved yet, so LaunchPad\'s built-in lists are shown. Check them and save.', 'warn') : '')
+        + (!admin ? stBanner('Only project admins can change the phase rules.') : '')
+        + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so only the statuses already in the lists are shown.', 'warn') : '');
+    const cards = ST_GROUP_CARDS.map(([part, title, colName, hint, none]) => {
+        const g = P.draft[part];
+        const seen = vals[part] || {};
+        const names = [];
+        const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
+        Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
+        SCHED_GROUPS[part].forEach(([k]) => (g[k] || []).forEach(add));
+        (P.added[part] || []).forEach(add);
+        const id = 'st-ph-' + part;
+        const summary = `<div class="stbuckets">${SCHED_GROUPS[part].map(([k, label]) => `<div class="bk"><span class="bk-h">${stEsc(label)}</span><span class="cap">${stEsc((g[k] || []).join(', ') || 'None')}</span></div>`).join('')}</div>`;
+        const rows = names.map((v, i) => {
+            const n = Object.keys(seen).find(x => schedLow(x) === schedLow(v));
+            const cur = stGroupOf(P.draft, part, v);
+            // A priority not listed itself may still be Gating by containing
+            // a Gating entry ("1 - High" contains "High").
+            const via = !cur && part === 'issuePriority' ? (g.gating || []).find(x => schedLow(x) && schedLow(v).includes(schedLow(x))) : null;
+            const noneLabel = via ? `Not assigned (Gating: contains “${via}”)` : none;
+            return `<tr><th scope="row">${stEsc(v)}</th><td class="cap">${n ? seen[n] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
+              <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="phase" data-p="${part}" data-v="${stEsc(v)}" data-fk="ph-${part}-${i}"${dis}>
+                ${SCHED_GROUPS[part].map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
+                <option value=""${cur ? '' : ' selected'}>${stEsc(noneLabel)}</option></select></td></tr>`;
+        }).join('');
+        const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a ${stEsc(colName.toLowerCase())}" placeholder="Add a ${stEsc(colName.toLowerCase())} not in the data yet" value="${stEsc(P.newVal[part] || '')}" data-sti="phaseNew" data-p="${part}" data-fk="phnew-${part}"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="${part}" data-fk="phadd-${part}">Add</button></div>` : '';
+        return `<section class="card" aria-labelledby="${id}-h">
+            <div class="st-col" style="gap: 4px;"><h2 id="${id}-h" class="h2">${stEsc(title)}</h2><p class="cap">${stEsc(hint)}</p></div>
+            ${summary}
+            <div class="st-phtable"><table><thead><tr><th scope="col">${stEsc(colName)}</th><th scope="col">In CxAlloy</th><th scope="col">Group</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="cap">Nothing here yet.</td></tr>`}</tbody></table></div>
+            ${addRow}
+          </section>`;
+    }).join('');
+    return notes + cards;
 }
 
 // ---------- Saving (open item rules) ----------
@@ -312,9 +480,19 @@ function stOnClick(e) {
     switch (act) {
         case 'go': stGo(t.dataset.sec); break;
         case 'nav': stAction(t.dataset.v); break;
-        case 'save': stSave(); break;
-        case 'discard': stDiscard(); break;
-        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stLoadSched(true); break;
+        case 'save': stUI.sec === 'phase' ? stSavePhase() : stSave(); break;
+        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stDiscard(); break;
+        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stUI.sec === 'phase' ? stLoadPhase(true) : stLoadSched(true); break;
+        case 'phaseAdd': {
+            const P = stUI.phase, part = t.dataset.p;
+            const v = String(P.newVal[part] || '').trim();
+            if (!v || !P.draft) return;
+            P.newVal[part] = '';
+            if (!P.added[part].some(x => schedLow(x) === schedLow(v))) P.added[part].push(v);
+            // A new entry starts in the first group (Open / Gating).
+            if (!stGroupOf(P.draft, part, v)) stMovePhase(part, v, SCHED_GROUPS[part][0][0]); else stRender();
+            break;
+        }
         case 'resync': stRunResync(); break;
         case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
@@ -380,6 +558,7 @@ function stOnChange(e) {
             else { stAction(v); t.value = 'sec:' + stUI.sec; }
             break;
         case 'newAct': S.newAct = v; stRender(); break;
+        case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
         case 'bfield': stMut(d => { const x = d.tree[a].branches[b]; x.field = v; x.value = ((schedReady.fieldValues || {})[v] || [''])[0] || ''; }); break;
         case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
         case 'kind': stMut(d => {
@@ -397,10 +576,12 @@ function stOnChange(e) {
 
 function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
+    if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
 }
 
 function stOnKey(e) {
     if (e.key === 'Enter' && e.target.dataset.sti === 'newType') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="addType"]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.dataset.sti === 'phaseNew') { e.preventDefault(); const b = document.querySelector(`#st-ds [data-st="phaseAdd"][data-p="${e.target.dataset.p}"]`); if (b) b.click(); return; }
     // Theme radios: arrow keys move the choice.
     const r = e.target.closest('.theme-opt');
     if (r && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
@@ -474,8 +655,12 @@ function stRender() {
     let status = '';
     if (sec === 'sched' && admin && S.draft) status = S.saving ? 'Saving…' : (/^Not saved/.test(S.status) ? S.status : (stDirty() ? 'Unsaved changes' : S.status));
     if (sec === 'app') status = stUI.appStatus;
+    const P = stUI.phase;
+    if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? 'Unsaved changes' : P.status));
     const actions = sec === 'sched' && admin && S.draft && !S.colMissing
         ? `${stDirty() && !S.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`
+        : sec === 'phase' && admin && P.draft
+        ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save phase rules</button>`
         : '';
     box.innerHTML = `<div class="st-wrap">
         ${stNavHtml(admin)}
@@ -485,7 +670,7 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
         </div>
       </div>`;
     if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
@@ -497,7 +682,7 @@ function stNavHtml(admin) {
     const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
-        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}
+        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}${b('phase', 'Phase rules')}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
@@ -505,7 +690,7 @@ function stNavHtml(admin) {
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
-        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}</optgroup>
+        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}${opt('sec:phase', 'Phase rules')}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
@@ -576,8 +761,7 @@ function stSchedHtml(admin) {
           <p class="cap">The checklist types used on this project. Checks in the rules below pick from this list; “${SCHED_GATE_TYPE}” is the checklist that gates each level (CxAlloy checklist types with “Tag” or “Gate” in the name).</p>
           <div class="chips">${D.types.map((n, i) => `<span class="tchip">${stEsc(n)}${admin && n !== SCHED_GATE_TYPE ? `<button type="button" class="tdel" aria-label="Remove ${stEsc(n)}" data-st="delType" data-i="${i}">×</button>` : ''}</span>`).join('')}</div>
           ${admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="New checklist type" placeholder="Add a checklist type, e.g. Commissioning" value="${stEsc(S.newType)}" data-sti="newType" data-fk="newType"><button type="button" class="btn btn-outline" data-st="addType" data-fk="addType">Add type</button></div>` : ''}
-          <div class="stbuckets">${Object.keys(D.status).map(k => `<div class="bk"><span class="bk-h">Counts as ${stEsc(k)}</span><span class="cap">${stEsc((D.status[k] || []).join(', '))}</span></div>`).join('')}</div>
-          <p class="cap">A checklist status in none of these lists counts as Open; a verified checklist counts as Cx complete.</p>
+          <p class="cap">Which checklist statuses count as Open, Ready to walk or Closed is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button>.</p>
         </div>` : ''}
       </section>`;
 
