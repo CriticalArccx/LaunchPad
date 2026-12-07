@@ -526,6 +526,23 @@ body.dark-mode #sched-drawer.lp-drawer-center .br-bulk-preview thead th { backgr
 .lp-ds .g-head { display: grid; grid-template-columns: 280px minmax(0, 1fr); border-bottom: 1px solid #d6d3cb; background: #f3f2ee; }
 .lp-ds .g-ticks { position: relative; display: block; height: 34px; }
 .lp-ds .g-tick { position: absolute; top: 8px; padding-left: 6px; border-left: 1px solid #d6d3cb; white-space: nowrap; }
+/* The Bridge Gantt: month slider and the Days axis (ARC-616). */
+.lp-ds .br-gnav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid #d6d3cb; background: #ffffff; position: sticky; left: 0; top: 0; z-index: 3; }
+.lp-ds .br-gmonth { flex: 1 1 160px; max-width: 320px; accent-color: var(--lp-ds-action, #4ebd4f); }
+.lp-ds .br-gmonth-name { min-width: 130px; font-size: 14px; line-height: 1.5; }
+.lp-ds .br-grange { margin-left: auto; font-size: 13px; line-height: 1.5; }
+.lp-ds .br-grange .lbl { margin: 0 2px 0 6px; }
+.lp-ds .g-ticks.g-ticks-days { height: 42px; }
+.lp-ds .g-dtick { position: absolute; top: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border-left: 1px solid #e7e5df; font: 600 12px/1.2 'Roboto', sans-serif; color: #141718; overflow: hidden; }
+.lp-ds .g-dtick .g-dwk { font-weight: 430; font-size: 11px; color: #6a675f; }
+.lp-ds .g-dtick.we { background: #ecebe6; }
+.lp-ds .g-dtick.today { background: #eaf6ea; box-shadow: inset 0 -3px 0 #4ebd4f; }
+.lp-ds .br-gantt.days .g-track { background-image: linear-gradient(to right, #eeece6 1px, transparent 1px); background-size: calc(100% / var(--br-days)) 100%; }
+body.dark-mode .lp-ds .br-gnav { background: var(--dk-surface); border-bottom-color: var(--dk-border); }
+body.dark-mode .lp-ds .g-dtick { color: inherit; border-left-color: rgba(255, 255, 255, 0.08); }
+body.dark-mode .lp-ds .g-dtick.we { background: rgba(255, 255, 255, 0.05); }
+body.dark-mode .lp-ds .g-dtick.today { background: rgba(78, 189, 79, 0.18); }
+body.dark-mode .lp-ds .br-gantt.days .g-track { background-image: linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px); }
 .lp-ds .g-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 48px; border-bottom: 1px solid #e7e5df; cursor: pointer; width: 100%; font-family: 'Roboto', sans-serif; color: #141718; }
 .lp-ds .g-row:hover { background: #f8f7f4; }
 .lp-ds .g-row.sel { background: #eaf6ea; }
