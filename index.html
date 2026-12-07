@@ -6596,17 +6596,8 @@ async function grantProjectAccess(email, company, role, ctx) {
         // the project picker knows about this project for them right away
         // — without this, they'd be authorized inside this project but
         // invisible to the picker's routing logic until someone manually
-        // ran an INSERT for them. Upsert here too, for the same reason as
-        // above — an upgrade request means this row likely already exists.
-        const { error: membershipError } = await _supabase
-            .from('launchpad_memberships')
-            .upsert([{
-                email: emailLower,
-                project_key: ctx.projectKey,
-                is_admin: role === 'admin',
-                company: company
-            }], { onConflict: 'email,project_key' })
-            .select();
+        // ran an INSERT for them.
+        const { error: membershipError } = await ensureMembership(emailLower, ctx.projectKey, role === 'admin', company);
 
         // Don't hard-fail the whole admit flow over this — the user is
         // already authorized in the project itself either way. Just warn
@@ -6617,6 +6608,26 @@ async function grantProjectAccess(email, company, role, ctx) {
         }
 
     return membershipError || null;
+}
+
+// A person's launchpad_memberships row for one project (the project picker
+// reads it): updated if it's there, added if not (ARC-622). Looked up first,
+// the way sync/new_project.sql adds its admins, rather than an upsert that
+// depends on a unique (email, project_key) constraint the repo doesn't
+// define. Returns { added, error }.
+async function ensureMembership(emailLower, projectKey, isAdmin, company) {
+    const pattern = lpEmailPattern(emailLower);
+    const { data: rows, error: findErr } = await _supabase
+        .from('launchpad_memberships').select('email').eq('project_key', projectKey).ilike('email', pattern);
+    if (findErr) return { added: false, error: findErr };
+    if (rows && rows.length) {
+        const { error } = await _supabase
+            .from('launchpad_memberships').update({ is_admin: isAdmin, company }).eq('project_key', projectKey).ilike('email', pattern);
+        return { added: false, error: error || null };
+    }
+    const { error } = await _supabase
+        .from('launchpad_memberships').insert([{ email: emailLower, project_key: projectKey, is_admin: isAdmin, company }]);
+    return { added: !error, error: error || null };
 }
 
 // ===== INVITE (ARC-195) =====
@@ -6666,7 +6677,20 @@ async function inviteUser() {
             .from(T('authorized_editors')).select('email, role').ilike('email', lpEmailPattern(email)).maybeSingle();
         if (currentErr) throw currentErr;
         if (current) {
-            showInviteResult(`${email} already has access to this project (${current.role || 'editor'}). Change their role on the Members tab.`, false);
+            // Already on this project's list. Make sure the project picker
+            // knows too: an earlier admit or invite may have added one and
+            // not the other (ARC-622).
+            const { data: row } = await _supabase
+                .from(T('authorized_editors')).select('company, is_admin, role').ilike('email', lpEmailPattern(email)).maybeSingle();
+            const fix = await ensureMembership(email, window.LP_CONFIG.projectKey, editorRole(row || current) === 'admin', (row && row.company) || company);
+            if (fix.error) {
+                console.error('Invite: could not check their launchpad_memberships row', fix.error);
+                showInviteResult(`${email} already has access to this project, but their project list entry couldn't be checked: ${fix.error.message || fix.error}. They may not see this project when they sign in.`, false);
+            } else if (fix.added) {
+                showInviteResult(`${email} already had access to this project but was missing from their project list, so they couldn't pick it when signing in. That's fixed now. Change their role on the Members tab.`, true);
+            } else {
+                showInviteResult(`${email} already has access to this project (${current.role || 'editor'}). Change their role on the Members tab.`, false);
+            }
             return;
         }
 
@@ -6683,7 +6707,15 @@ async function inviteUser() {
         }
 
         const membershipError = await grantProjectAccess(email, company, role, requestProjectContext());
-        const warning = membershipError ? ' (Warning: their launchpad_memberships row could not be added; see the console.)' : '';
+        // Without the project list entry they can't pick the project when
+        // they sign in, so say so plainly (ARC-622).
+        const warning = membershipError ? ` But they couldn't be added to the project list (${membershipError.message || membershipError}), so they won't see this project when they sign in. Try the invite again, or add their launchpad_memberships row.` : '';
+
+        // An access request of theirs for this project is answered by the
+        // invite: clear it, as admitting does (admitUserCore()).
+        const { error: reqErr } = await _supabase.from(T('access_requests')).delete().ilike('email', lpEmailPattern(email));
+        if (reqErr) console.warn('Invite: their pending access request could not be cleared', reqErr);
+        if (typeof refreshRequestList === 'function') refreshRequestList();
 
         if (hasAccount) {
             try {
@@ -6691,7 +6723,7 @@ async function inviteUser() {
             } catch (e) {
                 console.warn('Invite: access granted but the notification email failed', e);
             }
-            showInviteResult(`${email} already uses LaunchPad, so they now have access and have been emailed. They'll see this project next time they sign in.${warning}`, true);
+            showInviteResult(membershipError ? `${email} now has access to this project and has been emailed.${warning}` : `${email} already uses LaunchPad, so they now have access and have been emailed. They'll see this project next time they sign in.`, !membershipError);
         } else {
             const { error: otpErr } = await _supabase.auth.signInWithOtp({
                 email,
@@ -6705,7 +6737,7 @@ async function inviteUser() {
             if (otpErr) {
                 showInviteResult(`${email} now has access, but the invite email couldn't be sent: ${otpErr.message}. They can still use "First time? Create your PIN" on the sign-in page.${warning}`, false);
             } else {
-                showInviteResult(`${email} is new to LaunchPad. They now have access and have been emailed a link to create their PIN.${warning}`, true);
+                showInviteResult(`${email} is new to LaunchPad. They now have access and have been emailed a link to create their PIN.${warning}`, !membershipError);
             }
         }
         document.getElementById('invite-email').value = '';
