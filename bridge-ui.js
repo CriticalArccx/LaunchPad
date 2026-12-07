@@ -358,48 +358,54 @@ function brCheckTrack() {
     }
 }
 
-// The Gantt's window (ARC-616): always from today forward.
-// Days (the default): one month at a time, every day on the axis, picked
-// with the month slider; the current month starts today. Weeks: today to
-// the end of the plan (or to the end of the Timeline filter), labelled by
-// week as before.
+// The Gantt's window.
+// Days (the default): one whole month at a time, the 1st to the last day,
+// every day on the axis, changed with the arrows either side of it. Opens on
+// the current month; the arrows go from the plan's first month to its last
+// (product owner, 2026-12-07). Weeks: today to the end of the plan (or to
+// the end of the Timeline filter), labelled by week (ARC-617).
+// brUI.gMonth is the month shown, counted from the current month (0).
 function brGanttMonths() {
     const t = new Date();
-    const first = new Date(t.getFullYear(), t.getMonth(), 1);
-    const last = new Date(Math.max(Date.now(), ...brUI.items.map(x => x.end)));
-    const n = Math.max(1, (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth() + 1);
-    return { first, n };
+    const cur = new Date(t.getFullYear(), t.getMonth(), 1);
+    const off = ms => { const d = new Date(ms); return (d.getFullYear() - cur.getFullYear()) * 12 + d.getMonth() - cur.getMonth(); };
+    const starts = brUI.items.map(x => x.start), ends = brUI.items.map(x => x.end);
+    return { cur, min: Math.min(0, ...starts.map(off)), max: Math.max(0, ...ends.map(off)) };
 }
 function brGanttWindow(ms) {
     const today = brDayStart(Date.now());
     if ((brUI.gScale || 'day') === 'day') {
-        const { first, n } = brGanttMonths();
-        brUI.gMonth = Math.max(0, Math.min(n - 1, brUI.gMonth || 0));
-        const m = new Date(first.getFullYear(), first.getMonth() + brUI.gMonth, 1);
-        return { day: true, lo: Math.max(today, m.getTime()), hi: new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), month: m, n };
+        const M = brGanttMonths();
+        brUI.gMonth = Math.max(M.min, Math.min(M.max, brUI.gMonth || 0));
+        const m = new Date(M.cur.getFullYear(), M.cur.getMonth() + brUI.gMonth, 1);
+        return { day: true, lo: m.getTime(), hi: new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), month: m, first: brUI.gMonth <= M.min, last: brUI.gMonth >= M.max };
     }
     const rg = brRange();
     const lo = Math.max(today, rg ? rg.lo : today);
-    let hi = rg ? rg.hi + BR_DAY : Math.max(lo + 28 * BR_DAY, ...brUI.items.map(x => x.end + BR_DAY), ...ms.map(m => m.t + BR_DAY));
-    if (!rg && ms.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
+    const later = ms.filter(m => m.t >= today);
+    let hi = rg ? rg.hi + BR_DAY : Math.max(lo + 28 * BR_DAY, ...brUI.items.map(x => x.end + BR_DAY), ...later.map(m => m.t + BR_DAY));
+    if (!rg && later.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
     return { day: false, lo, hi: Math.max(hi, lo + BR_DAY) };
 }
 function brGanttNavHtml(W, shown) {
     const scale = `<div class="seg" role="group" aria-label="Timeline scale">${[['day', 'Days'], ['week', 'Weeks']].map(s => `<button type="button" class="seg-btn${(W.day ? 'day' : 'week') === s[0] ? ' on' : ''}" aria-pressed="${(W.day ? 'day' : 'week') === s[0]}" data-brscale="${s[0]}">${s[1]}</button>`).join('')}</div>`;
-    const monthName = W.day ? W.month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
-    const slider = !W.day ? '' : `
-        <button type="button" class="icon-btn" aria-label="Previous month" data-brgm="-1"${brUI.gMonth <= 0 ? ' disabled' : ''}>‹</button>
-        <input type="range" id="br-gmonth" class="br-gmonth" min="0" max="${W.n - 1}" step="1" value="${brUI.gMonth}" aria-label="Month" aria-valuetext="${brEsc(monthName)}"${W.n < 2 ? ' disabled' : ''}>
-        <button type="button" class="icon-btn" aria-label="Next month" data-brgm="1"${brUI.gMonth >= W.n - 1 ? ' disabled' : ''}>›</button>
-        <strong class="br-gmonth-name">${brEsc(monthName)}</strong>`;
-    return `<div class="br-gnav">${scale}${slider}<span class="lp-muted br-grange"><span class="lbl">Start</span> ${brEsc(brFmt(W.lo))} <span class="lbl">End</span> ${brEsc(brFmt(W.hi - BR_DAY))} · ${shown} ${shown === 1 ? 'activity' : 'activities'}</span></div>`;
+    const md = ms => { const d = new Date(ms); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const count = `<span class="lp-muted br-grange">${shown} ${shown === 1 ? 'activity' : 'activities'}</span>`;
+    if (!W.day) return `<div class="br-gnav">${scale}<span class="br-gmonth-box"><span class="br-gmonth-name">${brEsc(brFmt(W.lo))} – ${brEsc(brFmt(W.hi - BR_DAY))}</span></span>${count}</div>`;
+    const monthName = W.month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    return `<div class="br-gnav">${scale}
+        <span class="br-gmonth-box" role="group" aria-label="Month">
+          <button type="button" class="icon-btn" aria-label="Previous month" data-brgm="-1"${W.first ? ' disabled' : ''}>‹</button>
+          <span class="br-gmonth-name" aria-live="polite"><strong>${brEsc(monthName)}</strong><span class="lp-muted">${md(W.lo)} – ${md(W.hi - BR_DAY)}</span></span>
+          <button type="button" class="icon-btn" aria-label="Next month" data-brgm="1"${W.last ? ' disabled' : ''}>›</button>
+        </span>${count}</div>`;
 }
 
 // A new month or scale starts at the top-left of the Gantt.
 function brGanttToStart() { const g = document.querySelector('#br-ds .br-gantt'); if (g) { g.scrollTop = 0; g.scrollLeft = 0; } }
 
 function brGanttHtml(list) {
-    const allMs = (brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : []).filter(m => m.t >= brDayStart(Date.now()));
+    const allMs = brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : [];
     const W = brGanttWindow(allMs);
     const lo = W.lo, hi = W.hi;
     const ms = allMs.filter(m => m.t >= lo && m.t < hi);
@@ -563,8 +569,6 @@ function brWire(box) {
     const q = box.querySelector('#br-search');
     if (q) q.oninput = () => { brUI.q = q.value; clearTimeout(brUI._t); brUI._t = setTimeout(() => { brRender(); const n = document.getElementById('br-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const st = box.querySelector('#br-status'); if (st) st.onchange = () => { brUI.status = st.value; brRender(); };
-    const gms = box.querySelector('#br-gmonth');
-    if (gms) gms.oninput = () => { brUI.gMonth = Number(gms.value) || 0; brRender(); brGanttToStart(); };
     const rg = box.querySelector('#br-range'); if (rg) rg.onchange = () => { brUI.range = rg.value; brRender(); const n = document.getElementById('br-range'); if (n) n.focus(); };
     const rf = box.querySelector('#br-rfrom'); if (rf) rf.onchange = () => { brUI.rFrom = rf.value; brRender(); };
     const rt = box.querySelector('#br-rto'); if (rt) rt.onchange = () => { brUI.rTo = rt.value; brRender(); };

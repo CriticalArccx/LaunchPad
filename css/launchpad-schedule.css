@@ -528,8 +528,10 @@ body.dark-mode #sched-drawer.lp-drawer-center .br-bulk-preview thead th { backgr
 .lp-ds .g-tick { position: absolute; top: 8px; padding-left: 6px; border-left: 1px solid #d6d3cb; white-space: nowrap; }
 /* The Bridge Gantt: month slider and the Days axis (ARC-616). */
 .lp-ds .br-gnav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border-bottom: 1px solid #d6d3cb; background: #ffffff; position: sticky; left: 0; top: 0; z-index: 3; }
-.lp-ds .br-gmonth { flex: 1 1 160px; max-width: 320px; accent-color: var(--lp-ds-action, #4ebd4f); }
-.lp-ds .br-gmonth-name { min-width: 130px; font-size: 14px; line-height: 1.5; }
+.lp-ds .br-gmonth-box { display: inline-flex; align-items: center; gap: 4px; }
+.lp-ds .br-gmonth-box .icon-btn { width: 36px; height: 36px; font-size: 20px; line-height: 1; }
+.lp-ds .br-gmonth-name { display: inline-flex; flex-direction: column; align-items: center; min-width: 150px; font-size: 14px; line-height: 1.3; text-align: center; }
+.lp-ds .br-gmonth-name .lp-muted { font-size: 12px; }
 .lp-ds .br-grange { margin-left: auto; font-size: 13px; line-height: 1.5; }
 .lp-ds .br-grange .lbl { margin: 0 2px 0 6px; }
 .lp-ds .g-ticks.g-ticks-days { height: 42px; }
