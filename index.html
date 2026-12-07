@@ -10381,11 +10381,18 @@ function openRescheduleModal(rowNumericId, dayLabel) {
     const assetEl = document.getElementById(`${dayLabel}-r${rowNumericId}-c4`);
     const tradeEl = document.getElementById(`${dayLabel}-r${rowNumericId}-c6`);
 
+    // Every column the new line copies (ARC-615): Time, Place, Notes,
+    // Duration, LOTO, People, as well as Activity, Asset and Trade partners.
+    // Status (looked up again) and Result (the new line hasn't happened) are
+    // not copied.
+    const cells = {};
+    [1, 2, 8, 9, 10, 11].forEach(c => { cells[c] = lpCellValue(document.getElementById(`${dayLabel}-r${rowNumericId}-c${c}`), c); });
     __pendingRescheduleSource = {
         originalRowId: rowNumericId,
         activity: activityEl?.value || "",
         asset: assetEl?.value || "",
-        tradePartners: tradeEl?.getAttribute('data-selected') || ""
+        tradePartners: tradeEl?.getAttribute('data-selected') || "",
+        cells
     };
 
     document.getElementById('reschedule-modal-activity').innerText = __pendingRescheduleSource.activity || "(none)";
@@ -10571,7 +10578,7 @@ function escapeHtmlForReschedule(s) {
 // — same "redirect downstream links to the replacement" pattern Bridge's
 // own duplicate-merge logic uses for an equivalent case, just run from the
 // Schedule side instead of from inside Bridge.
-async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel, activity, asset, tradePartners) {
+async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel, activity, asset, tradePartners, cells = {}) {
     // Matches the guard in onRescheduleDateChanged() — a project without
     // The Bridge enabled as a module has no predecessor/successor graph to
     // link into or cascade through, so there's nothing for this to do.
@@ -10594,6 +10601,13 @@ async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel,
             console.warn(`Reschedule: no Bridge item is linked to the cancelled activity (launchpad_id ${originalRowId}) — nothing to connect in Bridge.`);
             return;
         }
+
+        // The new activity keeps the old one's note, with where it came
+        // from added (ARC-615). Area falls back to the line's Place: on a
+        // shared-table project publishing writes Area into Place, so an
+        // empty Area would blank the Place just copied.
+        const rescheduledNote = [String(origItem.notes || '').trim(), `Rescheduled from ${origItem.launchpad_day_label || 'a previous date'}.`].filter(Boolean).join('\n');
+        const areaOrPlace = origItem.area || cells[2] || '';
 
         let newItem;
         if (bridgeEl.UNIFIED_SCHEDULE) {
@@ -10637,9 +10651,9 @@ async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel,
             newItem.predecessor_ids = [origItem.id];
             await bridgeEl.ItemsDB.update(newItem.id, { predecessor_ids: [origItem.id] });
             const carryOver = {
-                type: origItem.type || '', zone: origItem.zone || '', area: origItem.area || '',
+                type: origItem.type || '', zone: origItem.zone || '', area: areaOrPlace,
                 asset_type: origItem.asset_type || '', duration_hours: origItem.duration_hours || 24,
-                notes: `Rescheduled from ${origItem.launchpad_day_label || 'a previous date'}.`
+                notes: rescheduledNote
             };
             Object.assign(newItem, carryOver);
             await bridgeEl.ItemsDB.update(newItem.id, carryOver);
@@ -10656,11 +10670,11 @@ async function linkRescheduledItemInBridge(originalRowId, newRowId, newDayLabel,
                 contractor_name: tradePartners || '',
                 type: origItem.type || '',
                 zone: origItem.zone || '',
-                area: origItem.area || '',
+                area: areaOrPlace,
                 asset_type: origItem.asset_type || '',
                 start_ts: new Date(newDayLabel + 'T07:00').toISOString(),
                 duration_hours: origItem.duration_hours || 24,
-                notes: `Rescheduled from ${origItem.launchpad_day_label || 'a previous date'}.`,
+                notes: rescheduledNote,
                 predecessor_ids: [origItem.id],
                 launchpad_id: newRowId,
                 launchpad_day_label: newDayLabel
@@ -10768,6 +10782,7 @@ async function confirmReschedule() {
     if (!isDateIncluded(newDate)) { alert("That day is not an active schedule day for this project — pick a different date."); return; }
     if (!__pendingRescheduleSource) return;
     const { originalRowId, activity, asset, tradePartners } = __pendingRescheduleSource;
+    const cells = __pendingRescheduleSource.cells || {};
 
     if (!ensureWeekRenderedForDayLabel(newDate)) {
         alert("That date is outside this project's scheduled date range.");
@@ -10805,17 +10820,22 @@ async function confirmReschedule() {
         saves.push(saveCell(el, value, col, true));
     };
 
+    // Multi-selects (Trade partners, People) keep their value in data-selected.
+    const setMultiAndSave = (col, value) => {
+        const el = targetRow.querySelector(`[data-col-index="${col}"]`);
+        if (!el || !value) return;
+        el.setAttribute('data-selected', value);
+        if (el.options && el.options[0]) el.options[0].text = `Selected: ${value}`;
+        applyCellColor(el, value);
+        saves.push(saveCell(el, value, col, true));
+    };
+
+    // A duplicate of the line: every column but Status and Result (ARC-615).
     setAndSave(3, activity);
     setAndSave(4, asset);
-    if (tradePartners) {
-        const tradeEl = targetRow.querySelector('[data-col-index="6"]');
-        if (tradeEl) {
-            tradeEl.setAttribute('data-selected', tradePartners);
-            if (tradeEl.options && tradeEl.options[0]) tradeEl.options[0].text = `Selected: ${tradePartners}`;
-            applyCellColor(tradeEl, tradePartners);
-            saves.push(saveCell(tradeEl, tradePartners, 6, true));
-        }
-    }
+    [1, 2, 8, 9, 10].forEach(c => setAndSave(c, cells[c]));
+    setMultiAndSave(6, tradePartners);
+    setMultiAndSave(11, cells[11]);
     if (activity || asset) lookupColumn5Value(rowNum, newDate, false);
 
     // If someone else had just taken that slot, the line went to the next
@@ -10823,7 +10843,7 @@ async function confirmReschedule() {
     const savedTo = (await Promise.all(saves.map(p => Promise.resolve(p).catch(() => null)))).find(s => s && String(s) !== String(rowNum));
     const newRowId = savedTo ? parseInt(savedTo, 10) : rowNum;
 
-    await linkRescheduledItemInBridge(originalRowId, newRowId, newDate, activity, asset, tradePartners);
+    await linkRescheduledItemInBridge(originalRowId, newRowId, newDate, activity, asset, tradePartners, cells);
 
     closeRescheduleModal();
 }
