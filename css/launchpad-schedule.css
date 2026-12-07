@@ -236,7 +236,7 @@ html body #schedule-view .rows-container { padding: 0 !important; background: #f
 
 /* Lines. */
 html body #schedule-view .cell-row {
-  --lp-row-bg: #ffffff;
+  --lp-row-bg: var(--lp-zebra, #ffffff);
   border-bottom: 1px solid #e7e5df !important;
   padding: 0 !important;
   align-items: stretch;
@@ -244,6 +244,32 @@ html body #schedule-view .cell-row {
 }
 html body #schedule-view .cell-row:hover { --lp-row-bg: #f6faf6; }
 html body #schedule-view .cell-row.lp-sel { --lp-row-bg: #eaf6ea; box-shadow: inset 4px 0 0 #4ebd4f; }
+/* Lines stand out from what's behind them (ARC-620): each day's lines sit on
+   a tinted panel, each line is its own raised strip, and the lines shown
+   alternate in shade. Hidden (blank) slots are skipped when alternating, so
+   the stripes stay even whatever is hidden. Hover and the picked line still
+   win, as they set --lp-row-bg directly. */
+html body #schedule-view .rows-container { background: #e3e0d8 !important; padding: 6px 8px !important; }
+html body #schedule-view .rows-container.hidden { padding: 0 !important; }
+html body #schedule-view .rows-container .cell-row {
+  border: 1px solid #dcd9d1 !important;
+  border-radius: 8px;
+  margin: 0 0 4px !important;
+  box-shadow: 0 1px 2px rgba(20, 23, 24, 0.07);
+}
+html body #schedule-view .rows-container .cell-row:nth-child(even of .cell-row:not([style*="display: none"])) {
+  --lp-zebra: #eeebe3;
+  --lp-zebra-dark: #2b2f33;
+}
+html body #schedule-view .rows-container .cell-row.lp-sel { border-color: #9fd3a0 !important; }
+html body.dark-mode #schedule-view .rows-container { background: #121416 !important; }
+html body.dark-mode #schedule-view .rows-container .cell-row {
+  --lp-row-bg: var(--lp-zebra-dark, var(--lp-dark-surface, #1c1f21));
+  border-color: #33363a !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+html body.dark-mode #schedule-view .rows-container .cell-row:hover { --lp-row-bg: #2c3033; }
+html body.dark-mode #schedule-view .rows-container .cell-row.lp-sel { --lp-row-bg: #1d2e1f; border-color: #3c6b3e !important; }
 /* No drag handles or tick boxes in the redesign: a line is picked by
    clicking it, and "Order" sorts by time. */
 html body #schedule-view .drag-handle,
