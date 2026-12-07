@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.24.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.23.1...v1.24.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-610:** For Smartsheet becomes a report in The Bridge's Export panel ([51801ce](https://github.com/CriticalArccx/LaunchPad/commit/51801ce86959e66dce0ea51690746532a2df8dfb))
+* **ARC-610:** Import takes Finish Date instead of Duration, in the schedule sheet's layout ([7517d59](https://github.com/CriticalArccx/LaunchPad/commit/7517d593ff52f699669d32d254f140068c383df8))
+* **ARC-610:** The Bridge imports from Smartsheet keeping its IDs, and exports back for pasting into the same sheet ([a9961e9](https://github.com/CriticalArccx/LaunchPad/commit/a9961e914adfc66337d2ac2b56a57f1e7ae2bcd2))
+* **ARC-610:** The Bridge imports from Smartsheet keeping its IDs, and exports back for pasting into the same sheet ([f0ce089](https://github.com/CriticalArccx/LaunchPad/commit/f0ce089b28cd308e12d2ede2aef7470e04d61c67))
+
 ## [1.23.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.23.0...v1.23.1) (2026-12-03)
 
 
