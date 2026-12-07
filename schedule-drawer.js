@@ -101,6 +101,7 @@ function schedOpenLine(row) {
     const statusCell = row.querySelector('.status-cell[data-col-index="5"]');
     const synced = typeof schedSheetStatus === 'function' ? schedSheetStatus(v(3), asset) : null;
     const stored = synced ? { text: synced.status, link: synced.link } : schedStoredStatus(statusCell ? statusCell.innerHTML : '');
+    if (typeof schedShownStatus === 'function') stored.text = schedShownStatus(stored.text); // "No Rule Matched" shows as Ready
     const lineRef = `${schedFmtDate(new Date(date + 'T00:00:00'))} · line ${row.getAttribute('data-row-index') || ''}`.trim();
     const notes = v(8).trim();
     const done = state === 'success';
