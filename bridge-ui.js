@@ -180,9 +180,34 @@ function brChain(sel) {
     return keep;
 }
 
+// Redrawing The Bridge replaces its HTML, which used to send the page and
+// the Gantt back to the top-left each time an activity was picked (ARC-616).
+// Note where everything was scrolled, and what had focus, and put it back.
+function brKeepScroll(box) {
+    const outer = [];
+    for (let e = box.parentElement; e; e = e.parentElement) if (e.scrollTop || e.scrollLeft) outer.push([e, e.scrollTop, e.scrollLeft]);
+    const se = document.scrollingElement;
+    if (se && !outer.some(o => o[0] === se)) outer.push([se, se.scrollTop, se.scrollLeft]);
+    const SEL = '.br-view > div, .br-view .kanban';
+    const inner = [...box.querySelectorAll(SEL)].map(e => [e.scrollTop, e.scrollLeft]);
+    const a = document.activeElement;
+    const focus = a && box.contains(a) ? (a.dataset && a.dataset.br ? `[data-br="${CSS.escape(a.dataset.br)}"]` : a.id ? '#' + CSS.escape(a.id) : null) : null;
+    return () => {
+        [...box.querySelectorAll(SEL)].forEach((e, i) => { if (inner[i]) { e.scrollTop = inner[i][0]; e.scrollLeft = inner[i][1]; } });
+        outer.forEach(([e, t, l]) => { e.scrollTop = t; e.scrollLeft = l; });
+        const f = focus && box.querySelector(focus);
+        if (f && f.focus) { try { f.focus({ preventScroll: true }); } catch (err) { /* focus is a nicety */ } }
+    };
+}
+
 function brRender() {
     const box = document.getElementById('br-ds');
     if (!box) return;
+    const restore = brKeepScroll(box);
+    try { brRenderBox(box); } finally { restore(); }
+}
+
+function brRenderBox(box) {
     if (brUI.loading && !brUI.items.length) { box.innerHTML = '<div class="lp-empty">Loading the pull plan…</div>'; return; }
     if (brUI.error) { box.innerHTML = `<div class="lp-empty">${brEsc(brUI.error)}</div>`; return; }
     const all = brUI.items;
@@ -333,21 +358,67 @@ function brCheckTrack() {
     }
 }
 
-function brGanttHtml(list) {
+// The Gantt's window (ARC-616): always from today forward.
+// Days (the default): one month at a time, every day on the axis, picked
+// with the month slider; the current month starts today. Weeks: today to
+// the end of the plan (or to the end of the Timeline filter), labelled by
+// week as before.
+function brGanttMonths() {
+    const t = new Date();
+    const first = new Date(t.getFullYear(), t.getMonth(), 1);
+    const last = new Date(Math.max(Date.now(), ...brUI.items.map(x => x.end)));
+    const n = Math.max(1, (last.getFullYear() - first.getFullYear()) * 12 + last.getMonth() - first.getMonth() + 1);
+    return { first, n };
+}
+function brGanttWindow(ms) {
+    const today = brDayStart(Date.now());
+    if ((brUI.gScale || 'day') === 'day') {
+        const { first, n } = brGanttMonths();
+        brUI.gMonth = Math.max(0, Math.min(n - 1, brUI.gMonth || 0));
+        const m = new Date(first.getFullYear(), first.getMonth() + brUI.gMonth, 1);
+        return { day: true, lo: Math.max(today, m.getTime()), hi: new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime(), month: m, n };
+    }
     const rg = brRange();
-    const ms = (brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : []).filter(m => !rg || (m.t >= rg.lo && m.t <= rg.hi));
-    let lo = rg ? rg.lo : Math.min(...brUI.items.map(x => x.start));
-    let hi = rg ? rg.hi + BR_DAY : Math.max(...brUI.items.map(x => x.end).concat(ms.map(m => m.t)));
-    lo = lo - ((new Date(lo).getDay() + 6) % 7) * BR_DAY;
-    hi = hi + (7 - ((new Date(hi).getDay() + 6) % 7)) * BR_DAY;
-    if (ms.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
+    const lo = Math.max(today, rg ? rg.lo : today);
+    let hi = rg ? rg.hi + BR_DAY : Math.max(lo + 28 * BR_DAY, ...brUI.items.map(x => x.end + BR_DAY), ...ms.map(m => m.t + BR_DAY));
+    if (!rg && ms.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
+    return { day: false, lo, hi: Math.max(hi, lo + BR_DAY) };
+}
+function brGanttNavHtml(W, shown) {
+    const scale = `<div class="seg" role="group" aria-label="Timeline scale">${[['day', 'Days'], ['week', 'Weeks']].map(s => `<button type="button" class="seg-btn${(W.day ? 'day' : 'week') === s[0] ? ' on' : ''}" aria-pressed="${(W.day ? 'day' : 'week') === s[0]}" data-brscale="${s[0]}">${s[1]}</button>`).join('')}</div>`;
+    const monthName = W.day ? W.month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : '';
+    const slider = !W.day ? '' : `
+        <button type="button" class="icon-btn" aria-label="Previous month" data-brgm="-1"${brUI.gMonth <= 0 ? ' disabled' : ''}>‹</button>
+        <input type="range" id="br-gmonth" class="br-gmonth" min="0" max="${W.n - 1}" step="1" value="${brUI.gMonth}" aria-label="Month" aria-valuetext="${brEsc(monthName)}"${W.n < 2 ? ' disabled' : ''}>
+        <button type="button" class="icon-btn" aria-label="Next month" data-brgm="1"${brUI.gMonth >= W.n - 1 ? ' disabled' : ''}>›</button>
+        <strong class="br-gmonth-name">${brEsc(monthName)}</strong>`;
+    return `<div class="br-gnav">${scale}${slider}<span class="lp-muted br-grange"><span class="lbl">Start</span> ${brEsc(brFmt(W.lo))} <span class="lbl">End</span> ${brEsc(brFmt(W.hi - BR_DAY))} · ${shown} ${shown === 1 ? 'activity' : 'activities'}</span></div>`;
+}
+
+// A new month or scale starts at the top-left of the Gantt.
+function brGanttToStart() { const g = document.querySelector('#br-ds .br-gantt'); if (g) { g.scrollTop = 0; g.scrollLeft = 0; } }
+
+function brGanttHtml(list) {
+    const allMs = (brUI.ms && !brUI.msErr ? brUI.ms.milestones || [] : []).filter(m => m.t >= brDayStart(Date.now()));
+    const W = brGanttWindow(allMs);
+    const lo = W.lo, hi = W.hi;
+    const ms = allMs.filter(m => m.t >= lo && m.t < hi);
+    list = list.filter(x => x.end + BR_DAY > lo && x.start < hi);
+    const nav = brGanttNavHtml(W, list.length);
+    if (!list.length) return `<div class="view-box lp-gantt br-gantt">${nav}<div class="lp-empty">Nothing planned ${W.day ? 'in this month' : 'from today on'}${brUI.items.length ? '' : ' yet'}.</div></div>`;
     const span = Math.max(BR_DAY, hi - lo);
     brUI._g = { lo, span };
     const pctN = v => Math.max(0, Math.min(1, (v - lo) / span)) * 100;
     const pct = v => pctN(v).toFixed(2) + '%';
     const tickRoomPct = (BR_TICK_PX - 12) / Math.max(1, brUI._trackW || 1000) * 100;
-    const ticks = brTicks(lo, hi).filter(t => pctN(t.v) <= 100 - tickRoomPct).map(t => `<span class="lbl g-tick" style="left: ${pct(t.v)};">${brEsc(t.label)}</span>`);
     const todayMs = brDayStart(Date.now());
+    // Days: every day of the window on the axis (date, and the weekday).
+    const dayTicks = [];
+    if (W.day) for (const d = new Date(lo); d.getTime() < hi; d.setDate(d.getDate() + 1)) {
+        const v = d.getTime(), wd = d.getDay();
+        dayTicks.push(`<span class="g-dtick${wd === 0 || wd === 6 ? ' we' : ''}${v === todayMs ? ' today' : ''}" style="left: ${pct(v)}; width: ${(BR_DAY / span * 100).toFixed(3)}%;" title="${brEsc(brFmt(v))}"><span class="g-dnum">${d.getDate()}</span><span class="g-dwk">${'SMTWTFS'[wd]}</span></span>`);
+    }
+    const ticks = W.day ? dayTicks : brTicks(lo, hi).filter(t => pctN(t.v) <= 100 - tickRoomPct).map(t => `<span class="lbl g-tick" style="left: ${pct(t.v)};">${brEsc(t.label)}</span>`);
     const showToday = todayMs >= lo && todayMs <= hi;
     const msMarks = ms.map(m => ({ name: m.name, date: brFmt(m.t), left: pct(m.t + BR_DAY / 2), at: pctN(m.t + BR_DAY / 2) }));
     // Labels that would run into each other go on separate lines.
@@ -365,7 +436,7 @@ function brGanttHtml(list) {
     const sel = brUI.sel ? brUI.items.find(x => x.id === brUI.sel) : null;
     const chain = sel ? brChain(sel) : null;
     const RH = 48;
-    const rows = list.map(x => ({ x, left: pctN(x.start), width: Math.max((x.end + BR_DAY - x.start) / span * 100, 0.8) }));
+    const rows = list.map(x => { const left = pctN(Math.max(x.start, lo)); return { x, left, width: Math.max(pctN(Math.min(x.end + BR_DAY, hi)) - left, 0.8) }; });
     const idx = new Map(rows.map((r, i) => [r.x.id, i]));
     const links = []; const arrows = [];
     const f2 = v => Number(v.toFixed(2));
@@ -391,8 +462,9 @@ function brGanttHtml(list) {
           <span class="g-track">${msMarks.map(m => `<span class="g-ms" style="left: ${m.left};"></span>`).join('')}${showToday ? `<span class="g-today" style="left: ${pct(todayMs + BR_DAY / 2)};"></span>` : ''}<span class="g-bar tone-${x.status}${x.critical ? ' crit' : ''}${brUI.edit ? ' editable' : ''}" style="left: ${left.toFixed(2)}%; width: ${width.toFixed(2)}%;">${brUI.edit ? '<span class="g-h l" data-brh="l" title="Drag to change the start"></span><span class="g-h r" data-brh="r" title="Drag to change the length"></span><span class="g-dot" data-brh="link" title="Drag to another activity to make this its predecessor"></span>' : ''}</span></span>
         </button>`;
     }).join('');
-    return `<div class="view-box lp-gantt br-gantt"><div style="min-width: 860px;">
-        <div class="g-head"><span class="lbl" style="padding: 8px 12px;">Activity</span><span class="g-ticks">${ticks.join('')}</span></div>
+    const nDays = Math.round(span / BR_DAY);
+    return `<div class="view-box lp-gantt br-gantt${W.day ? ' days' : ''}" style="--br-days: ${nDays};">${nav}<div style="min-width: ${W.day ? Math.max(860, 280 + nDays * 26) : 860}px;">
+        <div class="g-head"><span class="lbl" style="padding: 8px 12px;">Activity</span><span class="g-ticks${W.day ? ' g-ticks-days' : ''}">${ticks.join('')}</span></div>
         ${msMarks.length ? `<div class="br-ms-row" style="min-height: ${msRowH}px;"><span class="br-ms-lab">Milestones</span><span class="br-ms-track">${msMarks.map(m => `<span class="br-ms${m.flip ? ' flip' : ''}" style="left: ${m.left}; top: ${9 + m.lane * 24}px;"><span class="br-ms-dia"></span><strong>${brEsc(m.name)}</strong><span class="lp-muted">${brEsc(m.date)}</span></span>`).join('')}</span></div>` : ''}
         <div style="position: relative;">
           ${links.length ? `<div class="g-links${brUI.edit ? ' editing' : ''}" style="height: ${gH}px;" aria-hidden="true"><svg width="100%" height="100%" viewBox="0 0 100 ${gH}" preserveAspectRatio="none" style="display: block; overflow: visible;">${links.join('')}</svg>${arrows.join('')}</div>` : ''}
@@ -480,6 +552,8 @@ function brWire(box) {
             if (brUI.multi.has(id)) brUI.multi.delete(id); else brUI.multi.add(id);
             brRender(); return;
         }
+        const sc = t.closest('[data-brscale]'); if (sc) { brUI.gScale = sc.dataset.brscale; brRender(); brGanttToStart(); return; }
+        const gm = t.closest('[data-brgm]'); if (gm) { brUI.gMonth = (brUI.gMonth || 0) + Number(gm.dataset.brgm); brRender(); brGanttToStart(); return; }
         const c = t.closest('[data-brcal]'); if (c) { const k = Number(c.dataset.brcal); const d = new Date(); brUI.cal = k === 0 ? new Date(d.getFullYear(), d.getMonth(), 1) : new Date(brUI.cal.getFullYear(), brUI.cal.getMonth() + k, 1); brRender(); return; }
         const en = t.closest('[data-brend]'); if (en) { brUI.endMs = en.dataset.brend; brRender(); return; }
         const w = t.closest('[data-brwpc]'); if (w) { brUI.wpc = Number(w.dataset.brwpc) || 1; brRender(); return; }
@@ -489,6 +563,8 @@ function brWire(box) {
     const q = box.querySelector('#br-search');
     if (q) q.oninput = () => { brUI.q = q.value; clearTimeout(brUI._t); brUI._t = setTimeout(() => { brRender(); const n = document.getElementById('br-search'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 250); };
     const st = box.querySelector('#br-status'); if (st) st.onchange = () => { brUI.status = st.value; brRender(); };
+    const gms = box.querySelector('#br-gmonth');
+    if (gms) gms.oninput = () => { brUI.gMonth = Number(gms.value) || 0; brRender(); brGanttToStart(); };
     const rg = box.querySelector('#br-range'); if (rg) rg.onchange = () => { brUI.range = rg.value; brRender(); const n = document.getElementById('br-range'); if (n) n.focus(); };
     const rf = box.querySelector('#br-rfrom'); if (rf) rf.onchange = () => { brUI.rFrom = rf.value; brRender(); };
     const rt = box.querySelector('#br-rto'); if (rt) rt.onchange = () => { brUI.rTo = rt.value; brRender(); };
