@@ -32,7 +32,7 @@ Files:
 | CxAlloy fetch (`fetchAndUpdate...`) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
 | CxAlloy API keys | Equipment Tracker data (`doGet` with no action) |
 | Area handling (`ifareaserved` and so on); areas stay as the Sheet has them | Dashboard data (`getDashboardData`) |
-| Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | |
+| Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | Status lists and Schedule phase rules: kept in LaunchPad, read by the engine (Phase Rules LP is only a fallback) |
 | `buildChecklistTypeMapping` | |
 | Other LaunchPad actions: readiness, Power Flow status, attributes, people, photos, emails | |
 
@@ -41,6 +41,21 @@ Files:
 **Owner account:** use a shared company Google account, not a personal one.
 The engine runs as this account and can only open Sheets it can edit. It
 needs no CxAlloy keys or other secrets.
+
+**How the pieces fit:** each site's Google Sheet only takes in the
+CxAlloy API data (its own fetch script). The settings are kept in LaunchPad
+(Supabase). The engine reads the settings from LaunchPad and the API data
+from the site Sheet, works out the results and writes them back to the
+site Sheet's result tabs. Settings read from LaunchPad so far:
+
+| Setting | Edited in LaunchPad | Used for | Site Sheet tab used when LaunchPad has none |
+|---|---|---|---|
+| Status lists (ARC-632) | Settings > Schedule > Phase rules | open / complete counts, gating issues | Settings |
+| Schedule phase rules (ARC-633) | Schedule config > Phase rules | LP_Data (the Schedule's Status column) | Phase Rules LP |
+
+The Equipment Tracker's own Phase Rules, the checklist types (Asset
+Matrix) and the other Settings tab values are still read from the site
+Sheet.
 
 **Status lists from LaunchPad (ARC-632):** which checklist statuses are
 Open / Ready to walk / Closed, which issue statuses are Open / Closed and
@@ -56,8 +71,10 @@ Script Properties** and add:
 
 Use only the public anon key, never the service key. The engine only reads.
 Without these properties, or if a site has no lists saved in LaunchPad, the
-site Sheet's Settings tab lists are used, as before. The Run Log's
-**Data read** column ends with which lists were used. If it says
+site Sheet's Settings tab lists are used, as before. The same applies to
+the Schedule phase rules (`launchpad_schedule_config.phase_rules`, added by
+`sync/schedule_phase_rules.sql`). The Run Log's **Data read** column ends
+with which lists and which phase rules were used. If it says
 "LaunchPad read failed: HTTP 401" or the lists come back empty, the table's
 row-level security doesn't let the anon key read it; ask an admin to add a
 read policy for `launchpad_equipment_tracker_config`.
@@ -95,10 +112,40 @@ read policy for `launchpad_equipment_tracker_config`.
 
 The engine needs these tabs in the site Sheet:
 
-- **Required:** Settings (or Setup Page), Checklists, Phase Rules,
-  Phase Rules LP and Asset Matrix.
+- **Required:** Settings (or Setup Page), Checklists, Phase Rules and
+  Asset Matrix, plus Phase Rules LP unless the site's Schedule phase rules
+  are saved in LaunchPad.
 - **Read when present:** Equipment, Tests, Issues, Attributes, Projects,
   Duration and Checklist Type Mapping.
+
+## 2b. Example: STY4 (the STY4A API Database Sheet)
+
+STY4's Sheet already has every tab the engine needs (Settings, Checklists,
+Issues, Equipment, Phase Rules, Phase Rules LP, Asset Matrix, Checklist
+Type Mapping). Its Tests tab is empty, which is fine.
+
+1. **Once for all sites:** run `sync/schedule_phase_rules.sql` in Supabase,
+   and set the Engine's two Script Properties (above).
+2. **Status lists:** in LaunchPad, open STY4, then **Settings > Schedule >
+   Phase rules**. With nothing saved yet, the lists are read from the
+   Sheet's Settings tab. Check them, then **Save phase rules**:
+   - STY4's Sheet has no "Checklist Cx Complete Statuses" list, so its
+     complete status shows under **Ready to walk**. Move it to **Closed** if
+     it means Cx complete.
+   - Gating and Non-gating should hold STY4's own priority names.
+3. **Schedule phase rules:** open the **Schedule**, then **Schedule config
+   > Phase rules**. With nothing saved yet they are read from the Sheet's
+   Phase Rules LP tab. Check them and **Save**. From then on they are kept
+   in LaunchPad. Each save also copies them to the Sheet's tab, so the
+   site's own script keeps working until the site goes live.
+4. **Add STY4 to the Sites tab:** Site key `STY4` (LaunchPad's project key),
+   the STY4A API Database link as Sheet ID, Mode `shadow`, and its CxAlloy
+   project ID and instance. Share the Sheet with the owner account as an
+   Editor.
+5. **Run selected site now.** The Run Log's **Data read** should end with
+   "Status lists: LaunchPad" and "Schedule phase rules: LaunchPad (N
+   active)".
+6. Compare in shadow mode (next section), then go live (section 5).
 
 ## 3. Shadow mode: check before switching
 
@@ -118,7 +165,9 @@ from each of the site's data tabs.
 
 What to look for:
 
-- **Rows different from site: 0.** The site's own matrix runs at the end of
+- **Rows different from site: 0** (once LaunchPad's settings match the
+  Sheet's tabs; a setting changed only in LaunchPad shows up as a difference
+  until the site is live). The site's own matrix runs at the end of
   its CxAlloy fetch, so its results can be a little older than the engine's.
   If rows differ, run the site's `generateChecklistMatrix` by hand, then run
   the engine for that site again. Differences that remain mean the site's

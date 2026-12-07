@@ -39,9 +39,17 @@
  * If those aren't set, can't be read, or the site has no lists saved, the
  * site Sheet's Settings tab lists are used, as before. The Run Log's
  * "Data read" says which was used.
+ *
+ * Schedule phase rules (ARC-633): the rules that give each asset its status
+ * for the Schedule (LP_Data) are kept in LaunchPad (Schedule config > Phase
+ * rules, launchpad_schedule_config.phase_rules) and read from there the
+ * same way. The site Sheet's "Phase Rules LP" tab is used only when
+ * LaunchPad has none saved for the site. So a site's Sheet takes in the
+ * CxAlloy API data, LaunchPad holds the settings, and the engine works out
+ * the results and writes them back to the site Sheet.
  */
 
-const ENGINE_VERSION = '3.1.0';
+const ENGINE_VERSION = '3.2.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -205,9 +213,13 @@ function runSite_(site) {
     // the site Sheet's Settings tab.
     const lists = readStatusLists_(site.key);
     readNote += '. Status lists: ' + lists.note;
+    // The Schedule's phase rules from LaunchPad, else the Phase Rules LP tab.
+    const lpRules = readPhaseRulesLP_(site.key);
+    readNote += '. Schedule phase rules: ' + lpRules.note;
 
     // 1. Equipment Status Tracker results.
-    const out = computeEquipment_(Object.assign(readSiteInputs_(ss), { cxHost: cxHost_(site.instance), statusLists: lists.config }));
+    const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table });
+    const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
@@ -249,24 +261,50 @@ function runSite_(site) {
 // ---------------------------------------------------------------------------
 const STATUS_LIST_KEYS = ['openStatuses', 'closedStatuses', 'cxCompleteStatuses', 'issueOpenStatuses', 'issueClosedStatuses', 'gatingIssues', 'nonGatingIssues'];
 
-function readStatusLists_(siteKey) {
+// One read of one column of a site's LaunchPad settings row.
+// Returns { value } or { why } (why the site Sheet's copy is used instead).
+function readLaunchPadSetting_(table, column, siteKey) {
   const props = PropertiesService.getScriptProperties();
   const url = String(props.getProperty('SUPABASE_URL') || '').replace(/\/+$/, '');
   const key = props.getProperty('SUPABASE_ANON_KEY');
-  if (!url || !key) return { config: null, note: 'site Sheet (LaunchPad not set up in Script Properties)' };
+  if (!url || !key) return { why: 'LaunchPad not set up in Script Properties' };
   try {
-    const res = UrlFetchApp.fetch(url + '/rest/v1/launchpad_equipment_tracker_config?select=config&project_key=eq.' + encodeURIComponent(siteKey), {
+    const res = UrlFetchApp.fetch(url + '/rest/v1/' + table + '?select=' + column + '&project_key=eq.' + encodeURIComponent(siteKey), {
       headers: { apikey: key, Authorization: 'Bearer ' + key, Accept: 'application/json' },
       muteHttpExceptions: true
     });
-    if (res.getResponseCode() !== 200) return { config: null, note: 'site Sheet (LaunchPad read failed: HTTP ' + res.getResponseCode() + ')' };
+    if (res.getResponseCode() !== 200) return { why: 'LaunchPad read failed: HTTP ' + res.getResponseCode() };
     const rows = JSON.parse(res.getContentText() || '[]');
-    const cfg = rows && rows[0] && rows[0].config;
-    if (!cfg || !STATUS_LIST_KEYS.some(k => Array.isArray(cfg[k]) && cfg[k].length)) return { config: null, note: 'site Sheet (none saved in LaunchPad)' };
-    return { config: cfg, note: 'LaunchPad' };
+    return { value: rows && rows[0] ? rows[0][column] : null };
   } catch (err) {
-    return { config: null, note: 'site Sheet (LaunchPad read failed: ' + (err && err.message ? err.message : err) + ')' };
+    return { why: 'LaunchPad read failed: ' + (err && err.message ? err.message : err) };
   }
+}
+
+function readStatusLists_(siteKey) {
+  const r = readLaunchPadSetting_('launchpad_equipment_tracker_config', 'config', siteKey);
+  if (r.why) return { config: null, note: 'site Sheet (' + r.why + ')' };
+  const cfg = r.value;
+  if (!cfg || !STATUS_LIST_KEYS.some(k => Array.isArray(cfg[k]) && cfg[k].length)) return { config: null, note: 'site Sheet (none saved in LaunchPad)' };
+  return { config: cfg, note: 'LaunchPad' };
+}
+
+// The Schedule's phase rules as the "Phase Rules LP" tab would give them:
+// [headers, ...rows], with the Active and Include columns as true/false.
+// table is null when the site Sheet's tab should be used.
+function readPhaseRulesLP_(siteKey) {
+  const r = readLaunchPadSetting_('launchpad_schedule_config', 'phase_rules', siteKey);
+  if (r.why) return { table: null, note: 'site Sheet (' + r.why + ')' };
+  const t = r.value;
+  if (!t || !Array.isArray(t.headers) || !t.headers.length) return { table: null, note: 'site Sheet (none saved in LaunchPad)' };
+  const headers = t.headers.map(h => String(h == null ? '' : h));
+  const isBool = headers.map(h => { const l = h.toLowerCase(); return l.includes('active') || l.includes('include'); });
+  const rows = (Array.isArray(t.rows) ? t.rows : []).map(row => headers.map((h, i) => {
+    const v = Array.isArray(row) ? row[i] : undefined;
+    if (isBool[i]) return v === true || String(v).trim().toUpperCase() === 'TRUE';
+    return v == null ? '' : v;
+  }));
+  return { table: [headers].concat(rows), note: 'LaunchPad (' + rows.filter(x => x[0] === true).length + ' active)' };
 }
 
 // A LaunchPad list as the engine uses it. Entries are { name, color } or
@@ -313,7 +351,10 @@ function compareTabs_(ss, liveName, engineName, keyCols) {
 // Reading a site's Sheet
 // ---------------------------------------------------------------------------
 
-function readSiteInputs_(ss) {
+// opts.phaseRulesLP: the Schedule's phase rules from LaunchPad, used in
+// place of the "Phase Rules LP" tab (which is then not needed).
+function readSiteInputs_(ss, opts) {
+  opts = opts || {};
   const values = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getValues() : null; };
   const display = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : null; };
   const inputs = {
@@ -323,7 +364,7 @@ function readSiteInputs_(ss) {
     issues: values('Issues') || [],
     equipment: values('Equipment') || [],
     phaseRules: values('Phase Rules'),
-    phaseRulesLP: values('Phase Rules LP'),
+    phaseRulesLP: opts.phaseRulesLP || values('Phase Rules LP'),
     duration: values('Duration') || [],
     assetMatrix: display('Asset Matrix'),
     typeMapping: display('Checklist Type Mapping')
