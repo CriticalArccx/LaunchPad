@@ -2342,12 +2342,21 @@ export class BridgeView extends HTMLElement {
                 // happening automatically instead of only on request.
                 this.runBackgroundSweep(() => this.repairLaunchPadLinks()).catch(err => console.error('Background LaunchPad link repair failed', err));
             }
-            // Ordering-violation sweep applies either way — it's about the
-            // predecessor_ids graph itself, not how it syncs to Schedule.
-            this.runBackgroundSweep(() => this.repairPredecessorOrdering())
-                .catch(err => { console.error('Background predecessor ordering repair failed', err); return 0; })
-                .then(() => this.runBackgroundSweep(() => this.repairStaleScheduleLinks()))
-                .catch(err => console.error('Background stale-schedule-link repair failed', err));
+            // Ordering-violation sweep: two-table projects only (ARC-615).
+            // On a shared-table project every fix it makes is staged as a
+            // draft nobody made, so "N changes not on the Schedule yet"
+            // came back on every load and every live update, even right
+            // after publishing. And a Smartsheet import keeps the sheet's
+            // own dates on purpose (same-day work after a 0-day delivery or
+            // a half-day task), which this sweep would push a day later.
+            // Dependencies are still enforced whenever an activity is moved
+            // in The Bridge, and when a Schedule reschedule cascades.
+            if (!this.UNIFIED_SCHEDULE) {
+                this.runBackgroundSweep(() => this.repairPredecessorOrdering())
+                    .catch(err => { console.error('Background predecessor ordering repair failed', err); return 0; })
+                    .then(() => this.runBackgroundSweep(() => this.repairStaleScheduleLinks()))
+                    .catch(err => console.error('Background stale-schedule-link repair failed', err));
+            }
         }
     }
 
