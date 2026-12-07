@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.26.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.25.0...v1.26.0) (2026-12-07)
+
+
+### Features
+
+* **ARC-610:** Import preview shows every schedule-sheet column, buttons kept below it ([09bb924](https://github.com/CriticalArccx/LaunchPad/commit/09bb924e2c83b13d254898ec278a875b73655618))
+* **ARC-610:** Import preview shows every schedule-sheet column, with the buttons below it ([df64f03](https://github.com/CriticalArccx/LaunchPad/commit/df64f0384cb087d2ab11cfc7ebb970c4bc184f3d))
+
+
+### Bug Fixes
+
+* **ARC-615:** stop phantom Bridge drafts; link Schedule reschedules reliably ([1d97499](https://github.com/CriticalArccx/LaunchPad/commit/1d9749937300573f39a1122315d6db932778c255))
+* **ARC-615:** stop phantom Bridge drafts; link Schedule reschedules reliably ([c64aeb9](https://github.com/CriticalArccx/LaunchPad/commit/c64aeb9000a5df46050a380bc1fd27229dd2d761))
+
 ## [1.25.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.24.0...v1.25.0) (2026-12-07)
 
 
