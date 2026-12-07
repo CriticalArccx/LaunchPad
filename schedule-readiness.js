@@ -375,8 +375,12 @@ async function schedSheetLoad(key) {
     schedReady.sheetKey = key;
 }
 // The Sheet's own wording is shown as is, as the live version shows it
-// (including "No Rule Matched / N/A"; product owner, 2026-12-03).
-const schedShownStatus = t => t;
+// (product owner, 2026-12-03), except "No Rule Matched / N/A", which shows
+// as Ready (product owner, 2026-12-07): no rule holding anything back means
+// the line is ready.
+const SCHED_NO_RULE = /^\s*no rule matched/i;
+const schedIsNoRule = t => SCHED_NO_RULE.test(String(t == null ? '' : t).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' '));
+const schedShownStatus = t => schedIsNoRule(t) ? 'Ready' : t;
 // The Sheet's status for an Activity and Asset, or null if none is synced.
 function schedSheetStatus(activity, asset) {
     if (!schedReady.sheet || !schedReady.sheet.size || !asset) return null;
@@ -406,6 +410,12 @@ function schedPaintReadiness() {
             cell.setAttribute('data-lp-ready', 'sheet');
             cell.setAttribute('data-lp-text', sheet.status);
             const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(sheet.status) : '';
+            if (tone) cell.setAttribute('data-lp-tone', tone); else cell.removeAttribute('data-lp-tone');
+        } else if (schedIsNoRule(cell.textContent)) {
+            // The Status saved on the line says no rule matched: show Ready.
+            cell.setAttribute('data-lp-ready', 'sheet');
+            cell.setAttribute('data-lp-text', 'Ready');
+            const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge('Ready') : '';
             if (tone) cell.setAttribute('data-lp-tone', tone); else cell.removeAttribute('data-lp-tone');
         } else {
             ['data-lp-ready', 'data-lp-text', 'data-lp-tone'].forEach(a => cell.removeAttribute(a));
