@@ -250,13 +250,14 @@ html body #schedule-view .cell-row.lp-sel { --lp-row-bg: #eaf6ea; box-shadow: in
    the stripes stay even whatever is hidden. Hover and the picked line still
    win, as they set --lp-row-bg directly.
    Lines sit flush, white then off-white, with a dividing line between each
-   (product owner, 2026-12-08): the divider is the palette's Border strong
-   (css/arclab-tokens.css), so it reads clearly on both shades. */
+   (product owner, 2026-12-08). The divider is a little darker than the
+   palette's Border strong: halfway to its next darker grey, Text disabled
+   (css/arclab-tokens.css), about #9e9a90. */
 html body #schedule-view .rows-container { background: #e3e0d8 !important; padding: 6px 8px !important; }
 html body #schedule-view .rows-container.hidden { padding: 0 !important; }
 html body #schedule-view .rows-container .cell-row {
   border: 0 !important;
-  border-bottom: 1px solid var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4) 50%, var(--neutrals-lightmode-light-mode-Textdisabled, #8a867c)) !important;
   border-radius: 0;
   margin: 0 !important;
   box-shadow: none;
@@ -271,7 +272,7 @@ html body.dark-mode #schedule-view .rows-container .cell-row {
   --lp-row-bg: var(--lp-zebra-dark, var(--lp-dark-surface, #1c1f21));
   /* The dark palette's Border is too faint to divide lines, so it is
      lightened a little. */
-  border-bottom-color: color-mix(in srgb, var(--neutrals-darkmode-Border, #35342f) 75%, #ffffff) !important;
+  border-bottom-color: color-mix(in srgb, var(--neutrals-darkmode-Border, #35342f) 68%, #ffffff) !important;
   box-shadow: none;
 }
 html body.dark-mode #schedule-view .rows-container .cell-row:hover { --lp-row-bg: #2c3033; }
