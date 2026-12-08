@@ -249,23 +249,29 @@ html body #schedule-view .cell-row.lp-sel { --lp-row-bg: #eaf6ea; box-shadow: in
    alternate in shade. Hidden (blank) slots are skipped when alternating, so
    the stripes stay even whatever is hidden. Hover and the picked line still
    win, as they set --lp-row-bg directly.
-   Each line is its own rounded box, white then off-white, outlined in
-   black (the palette's Text primary, #141718), with a small gap between
-   lines (product owner, 2026-12-08). The picked line's outline is Arc
-   Green ink. */
+   Each line is a box, white then off-white, outlined in black (the
+   palette's Text primary, #141718), and the boxes sit with no gap: the
+   bottom of one box is the top of the next (product owner, 2026-12-08).
+   Each box overlaps the one above by 1px so the shared edge is one line,
+   not two. The day's first and last lines shown have the rounded corners,
+   so the day's lines read as one rounded block. The picked line's outline
+   is Arc Green ink, drawn above its neighbours. */
 html body #schedule-view .rows-container { background: #e3e0d8 !important; padding: 6px 8px !important; }
 html body #schedule-view .rows-container.hidden { padding: 0 !important; }
 html body #schedule-view .rows-container .cell-row {
   border: 1px solid var(--neutrals-lightmode-light-mode-Textprimary, #141718) !important;
-  border-radius: 8px;
-  margin: 0 0 4px !important;
+  border-radius: 0;
+  margin: 0 0 -1px !important;
+  position: relative;
   box-shadow: none;
 }
+html body #schedule-view .rows-container .cell-row:nth-child(1 of .cell-row:not([style*="display: none"])) { border-top-left-radius: 8px; border-top-right-radius: 8px; }
+html body #schedule-view .rows-container .cell-row:nth-last-child(1 of .cell-row:not([style*="display: none"])) { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; margin-bottom: 0 !important; }
 html body #schedule-view .rows-container .cell-row:nth-child(even of .cell-row:not([style*="display: none"])) {
   --lp-zebra: #eeebe3;
   --lp-zebra-dark: #2b2f33;
 }
-html body #schedule-view .rows-container .cell-row.lp-sel { border-color: var(--Arc-Green-ink, #358537) !important; }
+html body #schedule-view .rows-container .cell-row.lp-sel { border-color: var(--Arc-Green-ink, #358537) !important; z-index: 1; }
 html body.dark-mode #schedule-view .rows-container { background: #121416 !important; }
 html body.dark-mode #schedule-view .rows-container .cell-row {
   --lp-row-bg: var(--lp-zebra-dark, var(--lp-dark-surface, #1c1f21));
