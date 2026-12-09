@@ -9465,8 +9465,10 @@ function applyCellColor(element, value) {
     // Dropdowns and notes are measured (lpFitCell); the old estimate stays
     // for anything else, and for a box that isn't drawn yet.
     if (lpFitQueue(element)) { /* sized to its text on the next frame */ }
-    else if (isWrappingCol && charCount > 25) {
-        const estimatedLines = Math.ceil(charCount / 22); 
+    else if (isWrappingCol && (charCount > 25 || cleanVal.includes('\n'))) {
+        // Each line of a status on several lines (the engine's bullet
+        // lines, ARC-681) wraps on its own.
+        const estimatedLines = cleanVal.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.trim().length / 22)), 0);
         element.style.height = (estimatedLines * 18) + 12 + "px";
     } else {
         element.style.height = "40px";
