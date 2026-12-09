@@ -375,6 +375,10 @@ function schedClBucket(c, status) {
 }
 
 // Issues, by the phase rules: open by status, gating by priority.
+function schedIssueClosed(i) {
+    const s = schedLow(i.status);
+    return schedGroups().issueStatus.closed.some(x => schedLow(x) === s);
+}
 function schedIssueOpen(i) {
     const s = schedLow(i.status);
     return schedGroups().issueStatus.open.some(x => schedLow(x) === s);
@@ -467,7 +471,9 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
         return ts.filter(t => (schedLevelOf(t) || '3') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
     }
     if (lf.item === 'issue') {
-        return is.filter(i => schedIssueOpen(i) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
+        // Open or Closed by the Phase rules issue status lists (ARC-675).
+        const inState = state === 'Closed' ? schedIssueClosed : schedIssueOpen;
+        return is.filter(i => inState(i) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
     }
     if (lf.item === 'seal') {
         const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
@@ -484,7 +490,7 @@ function schedLeafLabel(lf, n) {
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
     if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ')}`;
-    if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} open`;
+    if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     return `${lf.item}: ${n}`;
 }
