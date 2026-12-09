@@ -1089,6 +1089,7 @@ function stPreview() {
     out.branch = res.branch;
     res.hits.forEach(h => h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info })));
     out.ready = res.ready;
+    out.complete = res.complete;
     out.text = res.items.concat(res.warnings, res.info).join('; ');
     return out;
 }
@@ -1307,10 +1308,10 @@ function stSchedHtml(admin) {
             // The branch's result (ARC-677): one for the whole branch.
             const o = SCHED_OUTS.includes(b.out) ? b.out : 'open';
             const nHit = isHit ? pv.hits.length : 0;
-            const result = `<div class="t-leaf st-result${isHit ? (o === 'ready' ? ' hitok' : o === 'warn' ? ' hitwarn' : o === 'info' ? ' hitinfo' : ' hit') : ''}">
+            const result = `<div class="t-leaf st-result${isHit ? (o === 'ready' || o === 'complete' ? ' hitok' : o === 'warn' ? ' hitwarn' : o === 'info' ? ' hitinfo' : ' hit') : ''}">
                     <span class="then">THEN</span>
-                    <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-                    ${o !== 'ready' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="Optional text ({n} = count found)" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
+                    <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Complete: the line's work is done. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['complete', 'Complete'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+                    ${o !== 'ready' && o !== 'complete' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="Optional text ({n} = count found)" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
                     ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
@@ -1345,7 +1346,7 @@ function stSchedHtml(admin) {
         <div class="st-row st-between">
           <div class="st-col" style="gap: 4px; flex: 1 1 280px;">
             <h2 id="st-tree-h" class="h2">Open item rules</h2>
-            <p class="cap">When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Open item (the line isn't ready), Warning or Info (listed, the line stays Ready).</p>
+            <p class="cap">When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Complete (the work is done), Open item (the line isn't ready), Warning or Info (listed, the line stays Ready).</p>
           </div>
           ${D.tree.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>
@@ -1369,7 +1370,7 @@ function stSchedHtml(admin) {
           <span class="cap">${path}</span>
           ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
             : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
-            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+            : (pv.ready ? `<span class="ready">${pv.complete ? 'Complete' : 'Ready'}</span>` : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">

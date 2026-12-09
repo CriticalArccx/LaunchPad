@@ -113,7 +113,8 @@ function brItem(it, el) {
         else {
             ready = typeof schedReadinessForLine === 'function' ? schedReadinessForLine({ activity: it.activity_name, asset: it.asset_name }) : null;
             // No rule, or the asset isn't in CxAlloy: Ready (as the Schedule).
-            status = typeof schedLineIsReady === 'function' && schedReady.loaded ? (schedLineIsReady(ready) ? 'partial' : 'failure') : 'notStarted';
+            // Marked Complete by the rules (ARC-678): Done.
+            status = typeof schedLineIsReady === 'function' && schedReady.loaded ? (typeof schedLineIsComplete === 'function' && schedLineIsComplete(ready) ? 'success' : schedLineIsReady(ready) ? 'partial' : 'failure') : 'notStarted';
         }
     }
     return {
