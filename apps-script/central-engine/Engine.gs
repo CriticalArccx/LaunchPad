@@ -47,9 +47,14 @@
  * LaunchPad has none saved for the site. So a site's Sheet takes in the
  * CxAlloy API data, LaunchPad holds the settings, and the engine works out
  * the results and writes them back to the site Sheet.
+ *
+ * Durations (ARC-658): the hours each asset type takes per phase, which go
+ * on each asset's LP_Data rows, are kept in LaunchPad too (Settings >
+ * Schedule > Durations, launchpad_schedule_config.durations). The site
+ * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.2.0';
+const ENGINE_VERSION = '3.3.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -216,9 +221,12 @@ function runSite_(site) {
     // The Schedule's phase rules from LaunchPad, else the Phase Rules LP tab.
     const lpRules = readPhaseRulesLP_(site.key);
     readNote += '. Schedule phase rules: ' + lpRules.note;
+    // Hours per asset type from LaunchPad, else the Duration tab.
+    const durations = readDurations_(site.key);
+    readNote += '. Durations: ' + durations.note;
 
     // 1. Equipment Status Tracker results.
-    const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table });
+    const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table, duration: durations.table });
     const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
@@ -351,8 +359,22 @@ function compareTabs_(ss, liveName, engineName, keyCols) {
 // Reading a site's Sheet
 // ---------------------------------------------------------------------------
 
+// The hours per asset type as the "Duration" tab would give them:
+// [headers, ...rows]. table is null when the site Sheet's tab should be used.
+function readDurations_(siteKey) {
+  const r = readLaunchPadSetting_('launchpad_schedule_config', 'durations', siteKey);
+  if (r.why) return { table: null, note: 'site Sheet (' + r.why + ')' };
+  const t = r.value;
+  if (!t || !Array.isArray(t.headers) || !t.headers.length || !Array.isArray(t.rows) || !t.rows.length) return { table: null, note: 'site Sheet (none saved in LaunchPad)' };
+  const headers = t.headers.map(h => String(h == null ? '' : h));
+  const rows = t.rows.map(row => headers.map((h, i) => { const v = Array.isArray(row) ? row[i] : undefined; return v == null ? '' : v; }));
+  return { table: [headers].concat(rows), note: 'LaunchPad (' + rows.length + ' asset types)' };
+}
+
 // opts.phaseRulesLP: the Schedule's phase rules from LaunchPad, used in
 // place of the "Phase Rules LP" tab (which is then not needed).
+// opts.duration: the hours per asset type from LaunchPad, used in place of
+// the "Duration" tab.
 function readSiteInputs_(ss, opts) {
   opts = opts || {};
   const values = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getValues() : null; };
@@ -365,7 +387,7 @@ function readSiteInputs_(ss, opts) {
     equipment: values('Equipment') || [],
     phaseRules: values('Phase Rules'),
     phaseRulesLP: opts.phaseRulesLP || values('Phase Rules LP'),
-    duration: values('Duration') || [],
+    duration: opts.duration || values('Duration') || [],
     assetMatrix: display('Asset Matrix'),
     typeMapping: display('Checklist Type Mapping')
   };

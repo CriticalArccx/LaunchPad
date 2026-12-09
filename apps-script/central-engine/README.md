@@ -32,7 +32,7 @@ Files:
 | CxAlloy fetch (`fetchAndUpdate...`) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
 | CxAlloy API keys | Equipment Tracker data (`doGet` with no action) |
 | Area handling (`ifareaserved` and so on); areas stay as the Sheet has them | Dashboard data (`getDashboardData`) |
-| Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | Status lists and Schedule phase rules: kept in LaunchPad, read by the engine (Phase Rules LP is only a fallback) |
+| Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | Status lists, Schedule phase rules and durations: kept in LaunchPad, read by the engine (Phase Rules LP and Duration are only fallbacks) |
 | `buildChecklistTypeMapping` | |
 | Other LaunchPad actions: readiness, Power Flow status, attributes, people, photos, emails | |
 
@@ -52,10 +52,11 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 |---|---|---|---|
 | Status lists (ARC-632) | Settings > Schedule > Phase rules | open / complete counts, gating issues | Settings |
 | Schedule phase rules (ARC-633) | Schedule config > Phase rules | LP_Data (the Schedule's Status column) | Phase Rules LP |
+| Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
 
 The Equipment Tracker's own Phase Rules, the checklist types (Asset
 Matrix) and the other Settings tab values are still read from the site
-Sheet.
+Sheet. Durations need `sync/schedule_durations.sql` run once.
 
 **Status lists from LaunchPad (ARC-632):** which checklist statuses are
 Open / Ready to walk / Closed, which issue statuses are Open / Closed and
@@ -142,10 +143,14 @@ Type Mapping). Its Tests tab is empty, which is fine.
    the STY4A API Database link as Sheet ID, Mode `shadow`, and its CxAlloy
    project ID and instance. Share the Sheet with the owner account as an
    Editor.
-5. **Run selected site now.** The Run Log's **Data read** should end with
-   "Status lists: LaunchPad" and "Schedule phase rules: LaunchPad (N
-   active)".
-6. Compare in shadow mode (next section), then go live (section 5).
+5. **Durations (optional):** STY4's Duration tab is empty, so its
+   Schedule lines get no duration today. To add some, open **Settings >
+   Schedule > Durations**, enter hours per asset type and **Save
+   durations**. With none saved, the engine keeps using the (empty) tab.
+6. **Run selected site now.** The Run Log's **Data read** should end with
+   "Status lists: LaunchPad", "Schedule phase rules: LaunchPad (N
+   active)" and "Durations: …" (LaunchPad, or site Sheet if none saved).
+7. Compare in shadow mode (next section), then go live (section 5).
 
 ## 3. Shadow mode: check before switching
 
