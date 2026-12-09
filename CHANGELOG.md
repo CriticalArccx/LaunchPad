@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.32.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.31.0...v1.32.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-666:** Schedule status rules diagram in Settings, with lists by status group ([8ed1a52](https://github.com/CriticalArccx/LaunchPad/commit/8ed1a52c16fec2a60c6767ee0053338d70e67d4e))
+* **ARC-666:** Schedule status rules diagram in Settings, with lists by status group ([09c61a2](https://github.com/CriticalArccx/LaunchPad/commit/09c61a25909b7c541d5be9a30e214b5c5336e688))
+
 ## [1.31.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.30.0...v1.31.0) (2026-12-09)
 
 
