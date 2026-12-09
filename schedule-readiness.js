@@ -196,7 +196,7 @@ function schedRulesToV2(raw) {
                 branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
                     id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                     field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
-                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }))
+                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, l.item === 'checklist' && l.state === 'Not closed' ? { state: 'Open' } : {}))
                 }))
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
@@ -413,6 +413,9 @@ function schedGatingIssue(i) {
     return g.gating.some(x => schedLow(x) && p.includes(schedLow(x)));
 }
 
+// Checklist check state -> status bucket (schedClBucket).
+const SCHED_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
+
 // What one check finds on an asset.
 function schedLeafHits(lf, rec, assetText, status) {
     const cl = (rec && rec.checklists) || [];
@@ -420,9 +423,12 @@ function schedLeafHits(lf, rec, assetText, status) {
     const is = (rec && rec.issues) || [];
     const lv = String(lf.level || '').replace(/\D/g, '');
     if (lf.item === 'checklist') {
+        // Open / Ready to walk / Closed are the Phase rules checklist groups
+        // (ARC-669). "Not Cx complete" is only on rules saved before then.
+        const want = SCHED_CL_STATE[lf.state] || 'Open';
         return cl.filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c) && (() => {
             const b = schedClBucket(c, status);
-            return lf.state === 'Not Cx complete' ? b !== 'Cx complete' : b === 'Open';
+            return lf.state === 'Not Cx complete' ? b !== 'Cx complete' : b === want;
         })());
     }
     if (lf.item === 'test') {
@@ -442,7 +448,7 @@ function schedLeafHits(lf, rec, assetText, status) {
 function schedLeafLabel(lf, n) {
     if (lf.item === 'checklist') {
         const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
-        const w = lf.state === 'Not Cx complete' ? 'not Cx complete' : (lf.state === 'Not closed' ? 'not closed' : 'open');
+        const w = lf.state === 'Not Cx complete' ? 'not Cx complete' : lf.state === 'Ready to walk' ? 'ready to walk' : lf.state === 'Closed' ? 'closed' : 'open';
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
     if (lf.item === 'test') return `${lf.level} tests: ${n} ${lf.state === 'Failed' ? 'failed' : 'not passed'}`;
