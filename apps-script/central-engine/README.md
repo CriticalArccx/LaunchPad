@@ -72,6 +72,7 @@ writes LP_Data's Status from the result:
 | Open item | `L2 Open:` (+ the branch's text, if any), then one bullet line per kind of item its listed conditions found (ARC-681), for example:<br>`L2 Open:`<br>`• Checklists: 8728, 8729`<br>`• Issues: ISS-1`<br>`• Tamper seals: TS-9`<br>Checklists by CxAlloy number, tests and issues by name, seals by seal number. With nothing listed (every condition set not to list), the branch's text or the conditions' wording, as before. |
 | Warning | `L2 Ready - Warning: ` + the branch's text, else what its listed conditions found (`L2 Support checklists: 3 open \| Gating Issues: 1 open`) |
 | Info | `L2 Ready: ` + the same |
+| Text (ARC-684) | Exactly the branch's text, nothing added (`{n}`, `{1}` ... filled in), for example `Waiting on vendor (2 items)`. Empty text: `No Rule Matched / N/A`. LaunchPad counts the line as open only when the text shows as a red Status badge |
 | Ready | `L2 Ready` |
 | Complete | `L2 Completed` |
 | No branch holds, or the asset isn't in the CxAlloy data | `No Rule Matched / N/A` (LaunchPad shows Ready) |

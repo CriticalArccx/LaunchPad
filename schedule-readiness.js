@@ -19,7 +19,7 @@
 //                 { id, kind: "if"|"else"|"always",
 //                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal"|"phase", ctype, level, sev, phase,
 //                              states: [...], op: "any"|"none", join: "and"|"xor"|"or" } ],
-//                   out: "ready"|"complete"|"open"|"warn"|"info", text } ] } ],
+//                   out: "ready"|"complete"|"open"|"warn"|"info"|"text", text } ] } ],
 //                 (ARC-677; saves before then ended each branch in checks
 //                 with their own outcome, "leaves", and are converted on load)
 //       types: ["Gate (Tag)", ...],                  checklist types for the editor
@@ -191,7 +191,10 @@ const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
 // A branch's result (ARC-677).
 // Complete (ARC-678): the line's work is done. It isn't open, and isn't
 // counted as Ready (to do) either.
-const SCHED_OUTS = ['ready', 'complete', 'open', 'warn', 'info'];
+// Text (ARC-684): the line shows the branch's text and nothing else. Whether
+// it counts as open is up to the words: open when the text shows as a red
+// (failure) Status badge, the way engine mode reads a status.
+const SCHED_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
 // Branches saved before ARC-677 ended in checks, each with its own outcome.
 // Each becomes branches that hold when the IF's conditions AND one of
 // those checks find something, most serious outcome first, then one with
@@ -487,7 +490,7 @@ function schedGatingIssue(i) {
 // Phase status (ARC-682): a condition on another phase's result for the
 // same asset, worked out from that phase's own open item rules. "phase" is
 // the activity's name (Level 2 ...); its states are these results.
-const SCHED_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'No rule matched': 'none' };
+const SCHED_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'Text': 'text', 'No rule matched': 'none' };
 // The rules a phase condition reads: the Settings draft while previewing,
 // else the saved ones. The activities being worked out, so a phase that
 // (through others) reads itself finds "No rule matched" instead of looping.
@@ -597,7 +600,7 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     // (ARC-677). A condition set not to list (list: false) only decides.
     const listed = c => c.op !== 'none' && c.list !== false;
     const seen = new Set();
-    const hits = !branch || branch.out === 'ready' || branch.out === 'complete' ? [] : conds.map((c, i) => {
+    const hits = !branch || branch.out === 'ready' || branch.out === 'complete' || branch.out === 'text' ? [] : conds.map((c, i) => {
         if (!listed(c)) return null;
         const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
         return { leaf: c, list, warn: branch.out === 'warn', info: branch.out === 'info', label: schedLeafLabel(c, list.length) };
@@ -612,6 +615,11 @@ function schedLineResult(act, rec, assetText) {
     const out = ev.branch ? ev.branch.out || 'open' : 'ready';
     const text = schedBranchOwnText(ev.branch, ev);
     const labels = ev.hits.filter(h => h.list.length).map(h => h.label);
+    if (out === 'text') {
+        // Only the typed text (ARC-684); open when it badges red.
+        const open = !!text && typeof scheduleValueBadge === 'function' && scheduleValueBadge(text) === 'failure';
+        return { ready: !open, complete: false, out, text, items: open ? [text] : [], warnings: [], info: !open && text ? [text] : [], branch: ev.branch, hits: ev.hits };
+    }
     const shown = text ? [text] : (labels.length ? labels : (ev.branch ? [schedBranchText(ev.branch).replace(/^IF /, '')] : []));
     return {
         ready: out !== 'open', complete: out === 'complete', out, text,

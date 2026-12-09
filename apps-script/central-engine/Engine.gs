@@ -64,7 +64,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.9.0';
+const ENGINE_VERSION = '3.10.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1066,7 +1066,7 @@ function computeEquipment_(inp) {
 // (ARC-681): checklist numbers, test and issue names, seal numbers.
 // ---------------------------------------------------------------------------
 const RD_GATE_TYPE = 'Gate (Tag)', RD_SUPPORT_TYPE = 'Support';
-const RD_OUTS = ['ready', 'complete', 'open', 'warn', 'info'];
+const RD_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
 const RD_JOINS = { and: 'AND', xor: 'OR', or: 'AND/OR' };
 const RD_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
 const RD_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
@@ -1210,7 +1210,7 @@ function rdSealState_(status) {
 const RD_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
 // Phase status (ARC-682): another phase's result for the same asset, from
 // that phase's own Open item rules (SCHED_PHASE_STATES in LaunchPad).
-const RD_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'No rule matched': 'none' };
+const RD_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'Text': 'text', 'No rule matched': 'none' };
 // Bullet lines for an Open line, in this order.
 const RD_LIST_KINDS = [['checklist', 'Checklists'], ['test', 'Tests'], ['issue', 'Issues'], ['seal', 'Tamper seals']];
 const rdRef_ = (item, x) => String((item === 'checklist' ? x.number || x.name : item === 'seal' ? x.seal_number : x.name || x.number) || '').trim();
@@ -1345,7 +1345,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
     const lists = conds.map(c => hits(c, rec, asset));
     const listed = c => c.op !== 'none' && c.list !== false;
     const seen = new Set();
-    const hs = !branch || branch.out === 'ready' || branch.out === 'complete' ? [] : conds.map((c, i) => {
+    const hs = !branch || branch.out === 'ready' || branch.out === 'complete' || branch.out === 'text' ? [] : conds.map((c, i) => {
       if (!listed(c)) return null;
       const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
       return { item: c.item, list: list, label: rdLeafLabel_(c, list.length) };
@@ -1389,6 +1389,12 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
       if (!r.branch) return { text: 'No Rule Matched / N/A', result: 'No Rule Matched / N/A', out: 'ready' };
       const items = r.shown.join(' | ');
       if (r.out === 'complete') return { text: p + 'Completed', result: p + 'Completed', out: r.out };
+      // Text (ARC-684): exactly the branch's text, nothing added; LaunchPad
+      // shows an empty one as Ready.
+      if (r.out === 'text') {
+        if (!r.text) return { text: 'No Rule Matched / N/A', result: 'No Rule Matched / N/A', out: r.out };
+        return { text: r.text, result: p + 'Text: ' + String(r.branch.text).trim(), out: r.out };
+      }
       // Open (ARC-681): the branch's own text, if any, then a bullet line per
       // kind of item found. With nothing listed, the wording as before.
       if (r.out === 'open') {
