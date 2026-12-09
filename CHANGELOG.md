@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.39.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.38.0...v1.39.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-678:** Complete as a branch result ([1604e8e](https://github.com/CriticalArccx/LaunchPad/commit/1604e8eb58a05188358aee1541067f83030aa940))
+* **ARC-678:** Complete as a branch result ([3586633](https://github.com/CriticalArccx/LaunchPad/commit/3586633187d51af4fcae28c9cc3f94701884b114))
+
 ## [1.38.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.37.0...v1.38.0) (2026-12-09)
 
 
