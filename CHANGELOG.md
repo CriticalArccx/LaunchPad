@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.30.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.29.0...v1.30.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-632:** Schedule phase rules for checklist, issue status and priority groups ([e168704](https://github.com/CriticalArccx/LaunchPad/commit/e1687045f813d92417d850b78ffc7866a1f050b6))
+* **ARC-633:** Schedule phase rules saved in Supabase ([f5074e4](https://github.com/CriticalArccx/LaunchPad/commit/f5074e4ccf87defb63d0fc0311a72c75975f970c))
+
+
+### Bug Fixes
+
+* **ARC-548:** remove site Apps Script copy with hard-coded keys ([863e523](https://github.com/CriticalArccx/LaunchPad/commit/863e523b08f6eb1b0b29fb24f40e230352779933))
+
 ## [1.29.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.28.1...v1.29.0) (2026-12-07)
 
 
