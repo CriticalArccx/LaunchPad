@@ -84,6 +84,14 @@ from LaunchPad (`<table prefix>Assets`, read only) and the Run Log says how
 many seals it read (ARC-681). The Run Log's **Data read** ends with "Schedule status: Open item
 rules for Level 2; Phase Rules LP for Level 3, Level 4" or similar.
 
+**Phase status conditions (ARC-682).** An Open item rules condition can test
+another phase's result for the same asset, for example "IF Level 2 status is
+Complete" on Level 3. That phase's result comes from its own Open item rules
+(Ready, Complete, Open item, Warning, Info), the same in LaunchPad and the
+engine. "No rule matched" covers a phase with no Open item rules (its Phase
+Rules LP status isn't read for this), an asset none of its branches match,
+and phases that read each other in a loop.
+
 The Status column's colour comes from **Status badges** (Schedule
 settings): the first badge rule with a keyword in the text wins. Check the
 new wording against those keywords; for example a keyword "2" matches every
