@@ -72,6 +72,9 @@ const stUI = {
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
     phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
+    // The Schedule's status rules (ARC-666): launchpad_schedule_config.phase_rules,
+    // kept and saved apart from the Equipment Status Tracker's rules.
+    lp: { key: null, loading: false, loaded: false, err: '', colMissing: false, source: '', headers: [], rows: [], base: '', saving: false, status: '', closed: {} },
     // Schedule status source (ARC-659): 'live' or 'engine', and the setup
     // checks shown before switching.
     src: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', hasRules: null, hasDur: null },
@@ -150,7 +153,7 @@ if (typeof updatePageBand === 'function') {
 // ---------- Loading ----------
 function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
-    if (stUI.sec === 'phase') stLoadPhase();
+    if (stUI.sec === 'phase') { stLoadPhase(); stLoadLp(); }
     if (stUI.sec === 'dur') stLoadDur();
     if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
 }
@@ -271,6 +274,235 @@ async function stLoadPhase(force) {
         P.loading = false;
         stRender();
     }
+}
+
+// ---------- Schedule status rules (ARC-666) ----------
+// The rules that give each asset its status on the Schedule (the Sheet's
+// "Phase Rules LP" tab; the central engine runs them). Stored as the tab is
+// laid out, { headers, rows }, so the columns are found by name the way the
+// engine finds them. Cell text is kept exactly as typed ("L2 Open: ").
+const ST_LP_DEFAULT_HEADERS = ['Rule Active?', 'Phase', 'Required Prev Status', 'Max Gate CL Open', 'Max Support CL Open', 'Max Gating Issues Open', 'Max Non-Gating Issues Open', 'Include Open CHKs Per Phase', 'Include Open Gating Issues', 'Resulting Status'];
+// [key, label, how the engine finds the column, header added if missing]
+const ST_LP_CONDS = [
+    ['gate', 'Gate CL open', h => h.includes('gate cl')],
+    ['supp', 'Support CL open', h => h.includes('support cl') && !h.includes('pend')],
+    ['suppPend', 'Support CL closed, not Cx complete', h => h.includes('pend. cx') || h.includes('pending cx') || (h.includes('supp') && h.includes('pend'))],
+    ['gating', 'Gating Issues open', h => h.includes('max gating') || (h.includes('gating issue') && !h.includes('non') && !h.includes('include'))],
+    ['nonGating', 'Non-Gating Issues open', h => (h.includes('non-gating') || h.includes('non gating')) && !h.includes('include')]
+];
+// What a branch lists with its status, by the Phase rules groups:
+// [key, group, status, how the column is found, header added if missing].
+// Open checklists and Gating issues are the engine's own two columns; the
+// others are listed by LaunchPad on the Schedule.
+const ST_LP_INCS = [
+    ['incChk', 'Checklists', 'Open', h => h.includes('include open chk'), 'Include Open CHKs Per Phase'],
+    ['incReady', 'Checklists', 'Ready to walk', h => h.includes('include ready'), 'Include Ready to Walk CHKs'],
+    ['incClosed', 'Checklists', 'Closed', h => h.includes('include closed'), 'Include Closed CHKs'],
+    ['incIss', 'Issues', 'Gating', h => h.includes('include open gating'), 'Include Open Gating Issues'],
+    ['incNon', 'Issues', 'Non-gating', h => h.includes('include non'), 'Include Non-Gating Issues'],
+    ['incIntact', 'Tamper seals', 'Intact', h => h.includes('include intact'), 'Include Intact Seals'],
+    ['incBroken', 'Tamper seals', 'Broken', h => h.includes('include broken'), 'Include Broken Seals']
+];
+function stLpCols(headers) {
+    const h = headers.map(x => String(x == null ? '' : x).toLowerCase().trim());
+    const f = fn => h.findIndex(fn);
+    const c = { active: 0, phase: f(x => x.includes('phase') && !x.includes('chk')), prev: f(x => x.includes('prev')), result: f(x => x.includes('result')), color: f(x => x.includes('color') || x.includes('colour')) };
+    ST_LP_CONDS.forEach(([k, , fn]) => { c[k] = f(fn); });
+    ST_LP_INCS.forEach(([k, , , fn]) => { c[k] = f(fn); });
+    return c;
+}
+const stLpYes = v => v === true || String(v).trim().toUpperCase() === 'TRUE';
+const stLpBoolCol = h => { const l = String(h).toLowerCase(); return l.includes('active') || l.includes('include'); };
+function stLpNormalize(headers, rows) {
+    const hs = (headers || []).map(x => String(x == null ? '' : x));
+    const rs = (rows || []).map(r => hs.map((h, i) => { const v = Array.isArray(r) ? r[i] : ''; return stLpBoolCol(h) ? stLpYes(v) : (v == null ? '' : v); }));
+    return { headers: hs, rows: rs };
+}
+const stLpSerial = L => JSON.stringify({ headers: L.headers, rows: L.rows });
+const stLpDirty = () => stUI.lp.loaded && stLpSerial(stUI.lp) !== stUI.lp.base;
+
+async function stLoadLp(force) {
+    const L = stUI.lp;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || L.loading || (L.key === key && L.loaded && !force)) return;
+    L.loading = true; L.key = key; L.err = ''; L.status = ''; L.colMissing = false; L.loaded = false;
+    stRender();
+    try {
+        const res = await _supabase.from('launchpad_schedule_config').select('phase_rules').eq('project_key', key).maybeSingle();
+        if (res.error && res.error.code === '42703') L.colMissing = true;
+        else if (res.error) throw res.error;
+        const saved = res.data && res.data.phase_rules;
+        let t = null;
+        if (saved && Array.isArray(saved.headers) && saved.headers.length) { t = saved; L.source = 'launchpad'; }
+        else if (window.GOOGLE_SCRIPT_URL) {
+            try {
+                const r = await fetch(`${window.GOOGLE_SCRIPT_URL}?action=getPhaseRules&t=${Date.now()}`);
+                const j = await r.json();
+                if (j && j.status === 'success' && Array.isArray(j.data) && j.data.length) { t = { headers: j.data[0], rows: j.data.slice(1) }; L.source = 'sheet'; }
+            } catch (e) { console.warn('The Sheet\'s Phase Rules LP tab could not be read', e); }
+        }
+        if (!t) { t = { headers: ST_LP_DEFAULT_HEADERS, rows: [] }; L.source = 'none'; }
+        const n = stLpNormalize(t.headers, t.rows);
+        L.headers = n.headers; L.rows = n.rows;
+        L.base = L.source === 'launchpad' ? stLpSerial(L) : '';
+        L.loaded = true;
+    } catch (e) {
+        console.warn('Schedule status rules could not be loaded', e);
+        L.err = 'The Schedule\'s status rules could not be loaded. Check your connection and try again.';
+    } finally {
+        L.loading = false;
+        stRender();
+    }
+}
+
+// The column for key, adding it (at the end, so the Sheet's other columns
+// keep their places) if the table hasn't got it.
+function stLpEnsureCol(key) {
+    const L = stUI.lp;
+    let c = stLpCols(L.headers)[key];
+    if (c !== -1) return c;
+    const def = ST_LP_INCS.find(x => x[0] === key);
+    if (!def) return -1;
+    L.headers.push(def[4]);
+    L.rows.forEach(r => r.push(false));
+    return L.headers.length - 1;
+}
+function stLpMut(fn) {
+    if (!stIsAdmin() || !stUI.lp.loaded || stUI.lp.colMissing) return;
+    fn(stUI.lp);
+    stUI.lp.status = '';
+    stRender();
+}
+function stLpAdd(ph) {
+    stLpMut(L => {
+        const c = stLpCols(L.headers);
+        const row = L.headers.map(h => stLpBoolCol(h) ? false : '');
+        row[0] = true;
+        if (c.phase !== -1) row[c.phase] = ph;
+        let at = -1;
+        L.rows.forEach((r, i) => { if (c.phase !== -1 && String(r[c.phase]).trim().toUpperCase() === ph) at = i; });
+        L.rows.splice(at === -1 ? L.rows.length : at + 1, 0, row);
+    });
+}
+// Move a rule up or down among its phase's rules.
+function stLpMove(i, dir) {
+    stLpMut(L => {
+        const c = stLpCols(L.headers);
+        const ph = r => c.phase === -1 ? '' : String(r[c.phase]).trim().toUpperCase();
+        let j = i + dir;
+        while (j >= 0 && j < L.rows.length && ph(L.rows[j]) !== ph(L.rows[i])) j += dir;
+        if (j < 0 || j >= L.rows.length) return;
+        const t = L.rows[i]; L.rows[i] = L.rows[j]; L.rows[j] = t;
+    });
+}
+function stLpBar() {
+    const L = stUI.lp;
+    const dirty = stLpDirty();
+    const st = L.saving ? 'Saving…' : (/^Not saved/.test(L.status) ? L.status : (dirty ? 'Unsaved changes' : L.status));
+    return `<span class="st-saved${/^Not saved/.test(st) ? ' err' : (st === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(st)}</span><span class="st-grow"></span>
+      ${dirty && !L.saving && L.base ? '<button type="button" class="btn btn-outline" data-st="lpDiscard" data-fk="lpDiscard">Discard changes</button>' : ''}
+      <button type="button" class="btn btn-primary" data-st="lpSave" data-fk="lpSave"${!dirty || L.saving ? ' disabled' : ''}>Save status rules</button>`;
+}
+function stLpRefreshBar() {
+    const bar = document.querySelector('#st-ds .st-lpbar');
+    if (bar) bar.innerHTML = stLpBar();
+}
+async function stSaveLp() {
+    const L = stUI.lp;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!stIsAdmin() || !L.loaded || L.saving || L.colMissing || !key) return;
+    const table = { headers: L.headers.slice(), rows: L.rows.map(r => r.slice()) };
+    L.saving = true; L.status = 'Saving…';
+    stRender();
+    try {
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .upsert({ project_key: key, phase_rules: table, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) throw error;
+        L.base = stLpSerial(L);
+        L.source = 'launchpad';
+        L.status = 'Saved';
+        if (schedReady.key === key) { schedReady.lpRules = table; if (typeof autoCleanUI === 'function') autoCleanUI(); }
+        // Copy to the Sheet's Phase Rules LP tab, as the Schedule config does,
+        // so a site still on its own script keeps working. LaunchPad's copy is
+        // the one kept; a failed copy only leaves the Sheet behind.
+        if (window.GOOGLE_SCRIPT_URL) {
+            const rows = [table.headers].concat(table.rows.map(r => r.map((v, i) => {
+                if (stLpBoolCol(table.headers[i])) return v === true ? 'TRUE' : 'FALSE';
+                const s = String(v == null ? '' : v);
+                return /^\s*[=+\-]/.test(s) ? "'" + s : s;
+            })));
+            try { await fetch(window.GOOGLE_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'setPhaseRules', data: rows }), mode: 'no-cors' }); }
+            catch (e) { console.warn('The status rules could not be copied to the Google Sheet', e); }
+        }
+    } catch (e) {
+        L.status = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        L.saving = false;
+        stRender();
+    }
+}
+
+function stLpHtml(admin) {
+    const L = stUI.lp;
+    const head = `<div class="st-col" style="gap: 4px;"><h2 id="st-lp-h" class="h2">Schedule status rules</h2>
+        <p class="cap">For each phase, branches are tried from the top. The first branch whose conditions all hold sets the asset's status on the Schedule (the central engine runs these rules). A blank condition always holds; a number on its own means “at most”; “= 0” and “>= 1” also work. These are the Schedule's own rules, saved apart from the <button type="button" class="st-inlink" data-st="go" data-sec="eq">Equipment Status Tracker's phase rules</button>.</p></div>`;
+    if (L.err) return `<section class="card" aria-labelledby="st-lp-h">${head}<div class="lp-empty">${stEsc(L.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="lpRetry">Try again</button></div></div></section>`;
+    if (!L.loaded) return `<section class="card" aria-labelledby="st-lp-h">${head}<div class="lp-empty">${L.loading ? 'Loading the status rules…' : 'Open a project to see its status rules.'}</div></section>`;
+    const edit = admin && !L.colMissing;
+    const dis = edit ? '' : ' disabled';
+    const c = stLpCols(L.headers);
+    const notes = (L.colMissing ? stBanner('Shown from the Google Sheet. They can\'t be saved in LaunchPad until an admin runs <code>sync/schedule_phase_rules.sql</code> in Supabase.', 'warn') : '')
+        + (!L.colMissing && L.source === 'sheet' ? stBanner('Read from the project\'s Google Sheet (Phase Rules LP tab) and not saved in LaunchPad yet. Save to keep them in LaunchPad.', 'warn') : '')
+        + (!L.colMissing && L.source === 'none' ? stBanner('No status rules were found in LaunchPad or the Google Sheet. Add a branch to start.', 'warn') : '')
+        + (c.result === -1 ? stBanner('The rules have no Resulting Status column, so the engine can\'t use them.', 'warn') : '');
+    const ph = r => c.phase === -1 ? '' : String(r[c.phase] == null ? '' : r[c.phase]).trim().toUpperCase();
+    const phases = ['L2', 'L3', 'L4'];
+    L.rows.forEach(r => { const p = ph(r); if (p && !phases.includes(p)) phases.push(p); });
+    const condBad = v => { const s = String(v == null ? '' : v).trim().replace(/^'/, ''); return s !== '' && !/^(>=|<=|>|<|=)?\s*\d+$/.test(s); };
+    const tree = phases.map(p => {
+        const idxs = L.rows.map((r, i) => ph(r) === p ? i : -1).filter(i => i !== -1);
+        const isOpen = !L.closed[p];
+        let nActive = 0;
+        const brs = idxs.map((ri, n) => {
+            const r = L.rows[ri];
+            const on = stLpYes(r[0]);
+            const fld = (k, label, ph2) => c[k] === -1 ? '' : `<div class="t-leaf"><span class="andtag">${'{AND}'}</span><span class="mlabel">${label}</span><input class="input st-lpin${k === 'prev' ? ' wide' : ''}${condBad(r[c[k]]) && k !== 'prev' ? ' bad' : ''}" type="text" aria-label="${stEsc(p + ' branch ' + (n + 1) + ' ' + label)}" placeholder="${ph2 || 'any'}" value="${stEsc(r[c[k]])}" data-sti="lpCell" data-r="${ri}" data-c="${c[k]}" data-fk="lp-${ri}-${c[k]}"${dis}>${k !== 'prev' && condBad(r[c[k]]) ? '<span class="cap">not a number rule, so this branch never holds</span>' : ''}</div>`;
+            let conds = [fld('prev', 'Previous phase status contains', 'any (start with ! for “does not contain”)')].concat(ST_LP_CONDS.map(([k, label]) => fld(k, label))).filter(Boolean);
+            const hasCond = (c.prev !== -1 && String(r[c.prev]).trim()) || ST_LP_CONDS.some(([k]) => c[k] !== -1 && String(r[c[k]]).trim());
+            conds = conds.map((h, i) => h.replace('{AND}', i === 0 ? 'IF' : 'AND'));
+            const pill = !on ? 'OFF' : (!hasCond ? (nActive ? 'ELSE' : 'ALWAYS') : (nActive ? 'ELSE IF' : 'IF'));
+            const pillCls = !on ? 'off' : (!hasCond ? (nActive ? 'else' : 'always') : 'if');
+            if (on) nActive++;
+            const color = c.color !== -1 ? stSafeColor(r[c.color]) : '';
+            const incs = ['Checklists', 'Issues', 'Tamper seals'].map(g => `<span class="st-incg"><span class="mlabel">${g}</span>${ST_LP_INCS.filter(x => x[1] === g).map(([k, , label]) => `<label class="st-inc"><input type="checkbox" data-stc="lpInc" data-r="${ri}" data-k="${k}" data-fk="lpi-${ri}-${k}"${c[k] !== -1 && stLpYes(r[c[k]]) ? ' checked' : ''}${dis}>${label}</label>`).join('')}</span>`).join('');
+            return `<div class="t-br${on ? '' : ' off'}" role="treeitem" aria-label="${pill} branch ${n + 1}">
+                <div class="t-brhead"><span class="pill ${pillCls}">${pill}</span>
+                  <label class="st-inc"><input type="checkbox" data-stc="lpOn" data-r="${ri}" data-fk="lpon-${ri}"${on ? ' checked' : ''}${dis}>On</label>
+                  ${edit ? `<span class="st-grow"></span><button type="button" class="btn btn-outline lp-mini" aria-label="Move up" data-st="lpUp" data-r="${ri}" data-fk="lpup-${ri}"${n === 0 ? ' disabled' : ''}>↑</button><button type="button" class="btn btn-outline lp-mini" aria-label="Move down" data-st="lpDown" data-r="${ri}" data-fk="lpdn-${ri}"${n === idxs.length - 1 ? ' disabled' : ''}>↓</button><button type="button" class="tdel" aria-label="Delete ${stEsc(p)} branch ${n + 1}" data-st="lpDel" data-r="${ri}" data-fk="lpdel-${ri}">×</button>` : ''}</div>
+                <div class="t-leaves" role="group">
+                  ${conds.join('')}
+                  <div class="t-leaf result"><span class="then">THEN status</span>
+                    ${c.result !== -1 ? `<input class="input st-lpres" type="text" aria-label="${stEsc(p + ' branch ' + (n + 1))} resulting status" placeholder="e.g. L2 Open: " value="${stEsc(r[c.result])}" data-sti="lpCell" data-r="${ri}" data-c="${c.result}" data-fk="lp-${ri}-${c.result}"${dis}>` : ''}
+                    ${c.color !== -1 ? `<input type="color" class="st-color" aria-label="Colour" value="${stEsc(/^#[0-9a-f]{6}$/i.test(color) ? color : '#e0e0e0')}" data-stc="lpColor" data-r="${ri}" data-c="${c.color}" data-fk="lpc-${ri}"${dis}>` : ''}
+                  </div>
+                  <div class="t-leaf st-incs"><span class="then">AND LIST</span>${incs}</div>
+                </div>
+              </div>`;
+        }).join('');
+        return `<div class="t-act" role="treeitem" aria-expanded="${isOpen}" aria-label="${stEsc(p)}">
+            <div class="t-acthead">
+              <button type="button" class="t-toggle" aria-label="${isOpen ? 'Close' : 'Open'} ${stEsc(p)}" aria-expanded="${isOpen}" data-st="lpToggle" data-ph="${stEsc(p)}" data-fk="lpt-${stEsc(p)}"><span class="caret${isOpen ? ' open' : ''}">${stCaret}</span></button>
+              <span class="pill when">PHASE</span><span class="t-name">${stEsc(p)}</span><span class="cap">${idxs.filter(i => stLpYes(L.rows[i][0])).length} of ${idxs.length} ${idxs.length === 1 ? 'branch' : 'branches'} on</span>
+            </div>
+            ${isOpen ? `<div class="t-kids" role="group">${brs || '<span class="t-leaf empty"><span class="cap">No branches for this phase.</span></span>'}
+              ${edit ? `<button type="button" class="btn btn-outline st-lpadd" data-st="lpAdd" data-ph="${stEsc(p)}" data-fk="lpadd-${stEsc(p)}">Add ${stEsc(p)} branch</button>` : ''}</div>` : ''}
+          </div>`;
+    }).join('');
+    return `<section class="card" aria-labelledby="st-lp-h">${head}${notes}
+        ${edit ? `<div class="st-row st-lpbar">${stLpBar()}</div>` : ''}
+        <p class="cap">“And list” picks what each branch lists with its status, by the groups set below (checklists: Open, Ready to walk, Closed; issues: Gating, Non-gating; tamper seals: Intact, Broken). Open checklists and Gating issues go into the status text by the engine, as before. The others are listed by LaunchPad on the Schedule (line hover and panel) when it uses the engine's status: open Non-gating issues and broken seals count as open items, the rest are listed for information.</p>
+        <div class="tree" role="tree" aria-label="Schedule status rules">${tree}</div>
+      </section>`;
 }
 
 // ---------- Colours and checklist types (ARC-665) ----------
@@ -560,7 +792,7 @@ function stPhaseHtml(admin) {
           </section>`;
     }).join('');
     const colorsRow = admin ? `<div class="st-row"><span class="cap">Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>` : '';
-    return notes + srcCard + colorsRow + cards + stTypesHtml(admin);
+    return notes + srcCard + stLpHtml(admin) + colorsRow + cards + stTypesHtml(admin);
 }
 
 // ---------- Durations (ARC-658) ----------
@@ -893,6 +1125,14 @@ function stOnClick(e) {
             break;
         }
         case 'sheetColors': stSheetColors(); break;
+        case 'lpSave': stSaveLp(); break;
+        case 'lpDiscard': { const L = stUI.lp; if (L.base) { const b = JSON.parse(L.base); L.headers = b.headers; L.rows = b.rows; L.status = 'Changes discarded'; stRender(); } break; }
+        case 'lpRetry': stLoadLp(true); break;
+        case 'lpAdd': stLpAdd(t.dataset.ph); break;
+        case 'lpUp': stLpMove(+t.dataset.r, -1); break;
+        case 'lpDown': stLpMove(+t.dataset.r, 1); break;
+        case 'lpDel': stLpMut(L => { L.rows.splice(+t.dataset.r, 1); }); break;
+        case 'lpToggle': { const k = t.dataset.ph; stUI.lp.closed = Object.assign({}, stUI.lp.closed, { [k]: !stUI.lp.closed[k] }); stRender(); break; }
         case 'resync': stRunResync(); break;
         case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
@@ -960,6 +1200,9 @@ function stOnChange(e) {
         case 'newAct': S.newAct = v; stRender(); break;
         case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
         case 'ctype': stMoveType(t.dataset.v, v); break;
+        case 'lpOn': stLpMut(L => { L.rows[+t.dataset.r][0] = t.checked; }); break;
+        case 'lpInc': stLpMut(L => { const col = stLpEnsureCol(t.dataset.k); if (col !== -1) L.rows[+t.dataset.r][col] = t.checked; }); break;
+        case 'lpColor': stLpMut(L => { L.rows[+t.dataset.r][+t.dataset.c] = v; }); break;
         case 'phshow': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.shows[t.dataset.k] = t.checked; stUI.phase.status = ''; stRender(); } break;
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
@@ -982,6 +1225,13 @@ function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
+    if (e.target.dataset.sti === 'lpCell') {
+        const L = stUI.lp, r = L.rows[+e.target.dataset.r];
+        if (!r || !stIsAdmin() || L.colMissing) return;
+        r[+e.target.dataset.c] = e.target.value; // exactly as typed
+        L.status = '';
+        stLpRefreshBar();
+    }
     if (e.target.dataset.sti === 'durPaste') stUI.dur.paste = e.target.value;
     if (e.target.dataset.sti === 'durHrs') {
         const D = stUI.dur, r = D.draft && D.draft[+e.target.dataset.i], p = e.target.dataset.p;

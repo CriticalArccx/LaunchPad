@@ -54,7 +54,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.4.0';
+const ENGINE_VERSION = '3.5.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -585,7 +585,7 @@ function computeEquipment_(inp) {
     const rIdxSupp = idx(h => h.includes('support cl'));
     const rIdxSuppPending = idx(h => h.includes('pend. cx') || h.includes('pending cx') || (h.includes('supp') && h.includes('pend')));
     const rIdxGating = idx(h => h.includes('max gating') || (h.includes('gating issue') && !h.includes('non') && !h.includes('include')));
-    const rIdxNonGating = idx(h => h.includes('non-gating') || h.includes('non gating'));
+    const rIdxNonGating = idx(h => (h.includes('non-gating') || h.includes('non gating')) && !h.includes('include')); // not 'Include Non-Gating Issues' (ARC-666)
     const rIdxIncCHKs = idx(h => h.includes('include open chk'));
     const rIdxIncIssues = idx(h => h.includes('include open gating'));
     const rIdxResult = idx(h => h.includes('result'));

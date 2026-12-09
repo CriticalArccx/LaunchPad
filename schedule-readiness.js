@@ -231,7 +231,7 @@ async function schedReadinessLoad() {
     schedReady.promise = (async () => {
         await schedSheetLoad(key);
         try {
-            const [rulesRes, dashRes, sealRes, groupsRes, sourceRes] = await Promise.all([
+            const [rulesRes, dashRes, sealRes, groupsRes, sourceRes, lpRulesRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
                 _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
                 // Tamper Seals off for this project: no seal checks anywhere.
@@ -242,8 +242,12 @@ async function schedReadinessLoad() {
                 // Schedule status source (ARC-659). Read on its own, so a
                 // missing column (SQL not run) or a failed read leaves the
                 // live behaviour on and nothing else is affected.
-                Promise.resolve(_supabase.from('launchpad_schedule_config').select('status_source').eq('project_key', key).maybeSingle()).catch(e => ({ error: e }))
+                Promise.resolve(_supabase.from('launchpad_schedule_config').select('status_source').eq('project_key', key).maybeSingle()).catch(e => ({ error: e })),
+                // The Schedule's status rules (ARC-666), for the tamper seals
+                // a rule asks to include. Read on its own, like the switch.
+                Promise.resolve(_supabase.from('launchpad_schedule_config').select('phase_rules').eq('project_key', key).maybeSingle()).catch(e => ({ error: e }))
             ]);
+            schedReady.lpRules = lpRulesRes && !lpRulesRes.error && lpRulesRes.data ? lpRulesRes.data.phase_rules || null : null;
             schedReady.engine = !!(sourceRes && !sourceRes.error && sourceRes.data && sourceRes.data.status_source === 'engine');
             if (groupsRes && groupsRes.error) console.warn('Phase rules could not be loaded; using the built-in status lists', groupsRes.error);
             schedSetGroups(groupsRes && !groupsRes.error && groupsRes.data ? groupsRes.data.config : null);
@@ -473,7 +477,47 @@ function schedEngineResult(r) {
     // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1"
     const i = text.indexOf(':');
     const parts = (i === -1 ? '' : text.slice(i + 1)).split('|').map(x => x.trim()).filter(Boolean);
-    return { engine: true, ready: !open, status: text, items: open ? (parts.length ? parts : [text]) : [], warnings: [] };
+    const items = open ? (parts.length ? parts : [text]) : [];
+    // What the rule that gave this status asks to list (ARC-666), beyond the
+    // engine's open checklists and Gating issues, which are in the text.
+    const x = schedEngineExtras(r, text);
+    return { engine: true, ready: !open && !x.open.length, status: text, items: items.concat(x.open), info: x.info, warnings: [] };
+}
+// The rule (Schedule status rules) whose Resulting Status starts this
+// line's status, for its phase, and what it asks to list; null if none.
+function schedEngineRule(r, text) {
+    const t = schedReady.lpRules;
+    if (!t || !Array.isArray(t.headers) || !Array.isArray(t.rows)) return null;
+    const h = t.headers.map(x => String(x == null ? '' : x).toLowerCase().trim());
+    const col = f => h.findIndex(f);
+    const iPhase = col(x => x.includes('phase') && !x.includes('chk'));
+    const iRes = col(x => x.includes('result'));
+    const lv = schedLevelOf({ name: r.activity });
+    if (iRes === -1 || !lv) return null;
+    const yes = v => v === true || String(v).trim().toUpperCase() === 'TRUE';
+    const low = String(text).toLowerCase();
+    const row = t.rows.find(x => Array.isArray(x) && yes(x[0]) && (iPhase === -1 || String(x[iPhase] || '').trim().toUpperCase() === 'L' + lv)
+        && String(x[iRes] || '').trim() && low.startsWith(String(x[iRes]).trim().toLowerCase()));
+    if (!row) return null;
+    const on = f => { const i = col(f); return i !== -1 && yes(row[i]); };
+    return { lv, ready: on(x => x.includes('include ready')), closed: on(x => x.includes('include closed')), nonGating: on(x => x.includes('include non')), intact: on(x => x.includes('include intact')), broken: on(x => x.includes('include broken')) };
+}
+function schedEngineExtras(r, text) {
+    const out = { open: [], info: [] };
+    const rule = schedEngineRule(r, text);
+    if (!rule) return out;
+    const rec = schedReady.byNorm.get(schedNorm(r.asset));
+    const ref = x => x.name || x.number || x.id || '';
+    const list = (label, xs) => xs.length ? `${label}: ${xs.map(ref).filter(Boolean).join(', ') || xs.length}` : '';
+    const cl = ((rec && rec.checklists) || []).filter(c => schedLevelOf(c) === rule.lv);
+    if (rule.ready) { const t = list('Ready to walk CHK(s)', cl.filter(c => schedClBucket(c) === 'Closed')); if (t) out.info.push(t); }
+    if (rule.closed) { const t = list('Closed CHK(s)', cl.filter(c => schedClBucket(c) === 'Cx complete')); if (t) out.info.push(t); }
+    if (rule.nonGating) { const t = list('Open Non-Gating Issue(s)', ((rec && rec.issues) || []).filter(i => schedIssueOpen(i) && !schedGatingIssue(i))); if (t) out.open.push(t); }
+    const seals = schedReady.seals.get(schedNorm(r.asset)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
+    const st = s => typeof tsState === 'function' ? tsState(s && s.status) : '';
+    if (rule.broken) { const n = seals.filter(s => st(s) === 'failure').length; if (n) out.open.push(`Tamper seals broken: ${n}`); }
+    if (rule.intact) { const n = seals.filter(s => st(s) === 'success').length; if (n) out.info.push(`Tamper seals intact: ${n}`); }
+    return out;
 }
 
 function schedReadinessForLine(r) {
@@ -602,9 +646,11 @@ function schedPaintReadiness() {
         const open = res && !res.noMatch && !res.ready;
         cell.setAttribute('data-lp-rules', open ? 'open' : 'ready');
         const by = res && res.engine ? 'the engine\'s status (phase rules)' : 'LaunchPad\'s open item rules';
+        const info = (res && res.info) || [];
         cell.setAttribute('title', open
             ? 'Open items (' + by + '):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
             : 'Ready by ' + by + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
+        if (info.length) cell.setAttribute('title', cell.getAttribute('title') + '\nAlso listed:\n' + info.map(i => '• ' + i).join('\n'));
     });
     if (!schedReady.loaded) return;
     // Week headers: "n with open items" (LaunchPad's rules).
@@ -718,7 +764,8 @@ function schedRenderDrawerOpenItems(el, row) {
           <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Phase rules in Settings</button>' : ''}</span>
           ${res.noStatus ? `<span class="lp-oi-sub">This line has no status yet, so it shows Ready.</span>`
             : res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line (${schedEsc(res.status)}).</span>`
-            : res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('')}`;
+            : res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('')}
+          ${(res.info || []).length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600;">Also listed</span>` + res.info.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span class="lp-muted">${schedEsc(i)}</span></span></div>`).join('') : ''}`;
         const ed = box.querySelector('.lp-oi-edit');
         if (ed) ed.onclick = () => {
             if (typeof schedCloseDrawer === 'function') schedCloseDrawer();
