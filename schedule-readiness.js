@@ -196,7 +196,7 @@ function schedRulesToV2(raw) {
                 branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
                     id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                     field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
-                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, l.item === 'checklist' && l.state === 'Not closed' ? { state: 'Open' } : {}))
+                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)))
                 }))
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
@@ -416,8 +416,26 @@ function schedGatingIssue(i) {
 // Checklist check state -> status bucket (schedClBucket).
 const SCHED_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
 
-// What one check finds on an asset.
+// A check can look for several states at once (ARC-671): "states" lists
+// them; rules saved before then have one "state". "state" is kept as the
+// first, so older readers still work.
+function schedLeafStates(lf) {
+    const s = Array.isArray(lf && lf.states) && lf.states.length ? lf.states : [lf && lf.state != null ? lf.state : ''];
+    return s.map(String).filter((x, i, a) => a.indexOf(x) === i);
+}
+function schedLeafStatesNorm(l) {
+    // "Not closed" counted the same checklists as Open (ARC-669).
+    const s = schedLeafStates(l).map(x => l.item === 'checklist' && x === 'Not closed' ? 'Open' : x).filter((x, i, a) => a.indexOf(x) === i);
+    return { states: s, state: s[0] };
+}
+
+// What one check finds on an asset: everything in any of its states.
 function schedLeafHits(lf, rec, assetText, status) {
+    const out = [];
+    schedLeafStates(lf).forEach(st => schedLeafHitsFor(lf, st, rec, assetText, status).forEach(x => { if (!out.includes(x)) out.push(x); }));
+    return out;
+}
+function schedLeafHitsFor(lf, state, rec, assetText, status) {
     const cl = (rec && rec.checklists) || [];
     const ts = (rec && rec.tests) || [];
     const is = (rec && rec.issues) || [];
@@ -425,21 +443,21 @@ function schedLeafHits(lf, rec, assetText, status) {
     if (lf.item === 'checklist') {
         // Open / Ready to walk / Closed are the Phase rules checklist groups
         // (ARC-669). "Not Cx complete" is only on rules saved before then.
-        const want = SCHED_CL_STATE[lf.state] || 'Open';
+        const want = SCHED_CL_STATE[state] || 'Open';
         return cl.filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c) && (() => {
             const b = schedClBucket(c, status);
-            return lf.state === 'Not Cx complete' ? b !== 'Cx complete' : b === want;
+            return state === 'Not Cx complete' ? b !== 'Cx complete' : b === want;
         })());
     }
     if (lf.item === 'test') {
-        return ts.filter(t => (schedLevelOf(t) || '3') === lv && (lf.state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
+        return ts.filter(t => (schedLevelOf(t) || '3') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
     }
     if (lf.item === 'issue') {
         return is.filter(i => schedIssueOpen(i) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
     }
     if (lf.item === 'seal') {
         const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
-        return SCHED_SEAL_STATE[lf.state] ? seals.filter(s => schedSealIs(s, lf.state)) : [];
+        return SCHED_SEAL_STATE[state] ? seals.filter(s => schedSealIs(s, state)) : [];
     }
     return [];
 }
@@ -448,12 +466,12 @@ function schedLeafHits(lf, rec, assetText, status) {
 function schedLeafLabel(lf, n) {
     if (lf.item === 'checklist') {
         const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
-        const w = lf.state === 'Not Cx complete' ? 'not Cx complete' : lf.state === 'Ready to walk' ? 'ready to walk' : lf.state === 'Closed' ? 'closed' : 'open';
+        const w = schedLeafStates(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
-    if (lf.item === 'test') return `${lf.level} tests: ${n} ${lf.state === 'Failed' ? 'failed' : 'not passed'}`;
+    if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ')}`;
     if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} open`;
-    if (lf.item === 'seal') return `Tamper seals: ${n} ${String(lf.state || '').toLowerCase()}`;
+    if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     return `${lf.item}: ${n}`;
 }
 

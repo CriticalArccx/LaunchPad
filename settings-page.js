@@ -1171,7 +1171,7 @@ function stOnClick(e) {
             bs.splice(b, 1);
             if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
         }, 'Branch removed'); break;
-        case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', out: 'open' }); }, 'Check added'); break;
+        case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', states: ['Open'], out: 'open' }); }, 'Check added'); break;
         case 'delLeaf': stMut(d => { d.tree[a].branches[b].leaves.splice(l, 1); }, 'Check removed'); break;
         case 'pv': {
             S.pv = +t.dataset.i;
@@ -1210,13 +1210,23 @@ function stOnChange(e) {
         case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
         case 'kind': stMut(d => {
             const x = d.tree[a].branches[b].leaves[l];
-            x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0];
+            x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0]; x.states = [x.state];
             if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
         }); break;
-        case 'ctype': case 'level': case 'sev': case 'state': stMut(d => { d.tree[a].branches[b].leaves[l][t.dataset.stc] = v; }); break;
+        case 'stateTog': stMut(d => {
+            // At least one state stays ticked; kept in the list's order.
+            const x = d.tree[a].branches[b].leaves[l], ord = ST_STATES[x.item] || [];
+            const s = schedLeafStates(x).filter(z => z !== t.dataset.s);
+            if (t.checked) s.push(t.dataset.s);
+            if (!s.length) return;
+            const at = z => { const i = ord.indexOf(z); return i === -1 ? 99 : i; };
+            s.sort((p, q) => at(p) - at(q));
+            x.states = s; x.state = s[0];
+        }); break;
+        case 'ctype': case 'level': case 'sev': stMut(d => { d.tree[a].branches[b].leaves[l][t.dataset.stc] = v; }); break;
         case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' || v === 'info' ? v : 'open'; }); break;
     }
 }
@@ -1284,6 +1294,15 @@ function stHitText(item, x) {
     if (item === 'issue') return (x.name || 'Issue') + ' open' + (x.priority ? ' · ' + String(x.priority).toLowerCase() : '');
     if (item === 'seal') return 'Tamper seal ' + (x.seal_number || x.asset_name || '') + ' · ' + String(x.status || '').toLowerCase();
     return '';
+}
+
+// A check's states as tick boxes (ARC-671): any of them counts. A state
+// saved before the list changed is shown on its own check until unticked.
+function stStatesHtml(lf, da, dis) {
+    const list = ST_STATES[lf.item] || [], cur = schedLeafStates(lf);
+    const opts = list.concat(cur.filter(x => x && !list.includes(x)));
+    if (opts.length < 2) return `<span class="vbox">${stEsc(opts[0] || '')}</span>`;
+    return `<span class="st-states" role="group" aria-label="States (any of)">${opts.map((o, i) => `<label class="st-stchk"><input type="checkbox" data-stc="stateTog" data-s="${stEsc(o)}" ${da} data-fk="st-${lf.id}-${i}"${cur.includes(o) ? ' checked' : ''}${dis}>${stEsc(o)}</label>`).join('')}</span>`;
 }
 
 // The preview: which activity / branch / checks the picked line hits.
@@ -1501,7 +1520,7 @@ function stSchedHtml(admin) {
                     <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
-                    <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>
+                    <span class="cap">is</span>${stStatesHtml(lf, da, dis)}
                     <span class="arrow" aria-hidden="true">→</span>
                     <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
                     ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
