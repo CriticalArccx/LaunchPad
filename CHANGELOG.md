@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.33.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.32.1...v1.33.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-668:** Info outcome for open item rule checks ([d2bdb9c](https://github.com/CriticalArccx/LaunchPad/commit/d2bdb9cc5d97121513a42bedd3254fe200c722bc))
+* **ARC-668:** Info outcome for open item rule checks (listed, not an issue) ([65f3d65](https://github.com/CriticalArccx/LaunchPad/commit/65f3d65e56798ab73ec2f6b0dc46f0b62fcfaeb4))
+
 ## [1.32.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.32.0...v1.32.1) (2026-12-09)
 
 
