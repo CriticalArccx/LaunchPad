@@ -69,8 +69,8 @@ writes LP_Data's Status from the result:
 
 | Branch result | LP_Data Status |
 |---|---|
-| Open item | `L2 Open: ` + the branch's text, else what its listed conditions found (`L2 Support checklists: 3 open \| Gating Issues: 1 open`) |
-| Warning | `L2 Ready - Warning: ` + the same |
+| Open item | `L2 Open:` (+ the branch's text, if any), then one bullet line per kind of item its listed conditions found (ARC-681), for example:<br>`L2 Open:`<br>`• Checklists: 8728, 8729`<br>`• Issues: ISS-1`<br>`• Tamper seals: TS-9`<br>Checklists by CxAlloy number, tests and issues by name, seals by seal number. With nothing listed (every condition set not to list), the branch's text or the conditions' wording, as before. |
+| Warning | `L2 Ready - Warning: ` + the branch's text, else what its listed conditions found (`L2 Support checklists: 3 open \| Gating Issues: 1 open`) |
 | Info | `L2 Ready: ` + the same |
 | Ready | `L2 Ready` |
 | Complete | `L2 Completed` |
@@ -78,10 +78,10 @@ writes LP_Data's Status from the result:
 
 A level with no activity in the Open item rules keeps the Schedule phase
 rules status. The Phase Rules LP results are still worked out for every
-level, because a level's "previous status" condition reads them. Tamper
-seals are kept in LaunchPad and the engine doesn't read them, so a seal
-condition finds nothing in the engine (the Run Log says so when a rule has
-one). The Run Log's **Data read** ends with "Schedule status: Open item
+level, because a level's "previous status" condition reads them. When a
+rule has a tamper seal condition, the engine reads the project's seal log
+from LaunchPad (`<table prefix>Assets`, read only) and the Run Log says how
+many seals it read (ARC-681). The Run Log's **Data read** ends with "Schedule status: Open item
 rules for Level 2; Phase Rules LP for Level 3, Level 4" or similar.
 
 The Status column's colour comes from **Status badges** (Schedule

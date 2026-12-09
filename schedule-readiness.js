@@ -617,9 +617,11 @@ function schedEngineResult(r) {
     if (!text) return { engine: true, ready: true, noStatus: true, status: '', items: [], warnings: [] };
     const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(text) : '';
     const open = tone === 'failure';
-    // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1"
+    // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1", or
+    // the engine's bullet lines from the Open item rules (ARC-681):
+    // "L2 Open: • Checklists: 8728, 8729 • Issues: ISS-1"
     const i = text.indexOf(':');
-    const parts = (i === -1 ? '' : text.slice(i + 1)).split('|').map(x => x.trim()).filter(Boolean);
+    const parts = (i === -1 ? '' : text.slice(i + 1)).split(/[|\u2022]/).map(x => x.trim()).filter(Boolean);
     const items = open ? (parts.length ? parts : [text]) : [];
     // What the rule that gave this status asks to list (ARC-666), beyond the
     // engine's open checklists and Gating issues, which are in the text.

@@ -64,7 +64,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.7.0';
+const ENGINE_VERSION = '3.8.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -247,10 +247,13 @@ function runSite_(site, opts) {
     // The data LaunchPad reads (from the API data tabs only), built first:
     // the Open item rules are worked out on it, as LaunchPad does.
     const read = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : []; };
-    const dash = computeDashboard_(read, site.projectId);
+    // With checklist numbers for the Open item rules' lists (ARC-681); the
+    // copy LaunchPad reads leaves them out.
+    const dashIds = computeDashboard_(read, site.projectId, { ids: true });
+    const dash = Object.assign({}, dashIds, { checklists: dashIds.checklists.map(c => { const x = Object.assign({}, c); delete x.number; return x; }) });
     // The Schedule's status from LaunchPad's Open item rules (ARC-680), for
     // each level that has them.
-    const readiness = readOpenItemRules_(site.key, tracker, dash);
+    const readiness = readOpenItemRules_(site.key, tracker, dashIds);
     readNote += '. Schedule status: ' + readiness.note;
 
     // 1. Equipment Status Tracker results.
@@ -355,7 +358,9 @@ function readStatusLists_(tracker) {
 function readOpenItemRules_(siteKey, tracker, dash) {
   const r = readLaunchPadSetting_('launchpad_schedule_config', 'readiness_rules', siteKey);
   if (r.why) return { engine: null, note: 'Phase Rules LP (' + r.why + ')' };
-  const rd = buildReadiness_(r.value, tracker.why ? null : tracker.value, dash);
+  // Tamper seals, only when a rule asks about them (ARC-681).
+  const seals = rdRulesUseSeals_(r.value) ? readSeals_(siteKey) : { rows: [] };
+  const rd = buildReadiness_(r.value, tracker.why ? null : tracker.value, dash, seals.rows);
   const all = ['Level 2', 'Level 3', 'Level 4'];
   const levels = all.filter(rd.has), rest = all.filter(l => !rd.has(l));
   if (!levels.length) return { engine: null, note: 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad)' };
@@ -363,8 +368,33 @@ function readOpenItemRules_(siteKey, tracker, dash) {
     engine: rd,
     note: 'Open item rules for ' + levels.join(', ') + (rest.length ? '; Phase Rules LP for ' + rest.join(', ') : '') +
       (tracker.why ? ' (checklist types and status lists: LaunchPad built-in ones, ' + tracker.why + ')' : '') +
-      (rd.usesSeals ? ' (tamper seal conditions find nothing in the engine)' : '')
+      (seals.note ? ' (' + seals.note + ')' : '')
   };
+}
+
+// The project's tamper seals (asset_name, status, seal_number), from its
+// own seal table in LaunchPad (<table_prefix>Assets). Read only.
+// Returns { rows, note }.
+function readSeals_(siteKey) {
+  const p = readLaunchPadSetting_('launchpad_projects', 'table_prefix', siteKey);
+  if (p.why) return { rows: [], note: 'tamper seals not read: ' + p.why };
+  if (!p.value) return { rows: [], note: 'tamper seals not read: no LaunchPad project ' + siteKey };
+  const props = PropertiesService.getScriptProperties();
+  const url = String(props.getProperty('SUPABASE_URL') || '').replace(/\/+$/, '');
+  const key = props.getProperty('SUPABASE_ANON_KEY');
+  try {
+    const res = UrlFetchApp.fetch(url + '/rest/v1/' + encodeURIComponent(p.value + 'Assets') + '?select=asset_name,status,seal_number', {
+      headers: { apikey: key, Authorization: 'Bearer ' + key, Accept: 'application/json' },
+      muteHttpExceptions: true
+    });
+    // No seal table: the project doesn't use Tamper Seals.
+    if (res.getResponseCode() === 404) return { rows: [], note: 'no tamper seal table' };
+    if (res.getResponseCode() !== 200) return { rows: [], note: 'tamper seals not read: HTTP ' + res.getResponseCode() };
+    const rows = JSON.parse(res.getContentText() || '[]');
+    return { rows: Array.isArray(rows) ? rows : [], note: (Array.isArray(rows) ? rows.length : 0) + ' tamper seals' };
+  } catch (err) {
+    return { rows: [], note: 'tamper seals not read: ' + (err && err.message ? err.message : err) };
+  }
 }
 
 // The Schedule's phase rules as the "Phase Rules LP" tab would give them:
@@ -1030,9 +1060,10 @@ function computeEquipment_(inp) {
 // trackerCfg: the tracker config (status lists, checklistTypeGroups, the
 //   showL2Gate ... switches), or null (LaunchPad's built-in lists, as
 //   LaunchPad uses when a project has none saved).
-// dash: computeDashboard_'s result.
-// Tamper seals live in LaunchPad, which the engine doesn't read, so a seal
-// condition finds nothing here (noted in the Run Log when a rule has one).
+// dash: computeDashboard_'s result (with checklist numbers, opts.ids).
+// seals: the project's tamper seal rows (readSeals_), or none.
+// An Open line lists what its conditions found, one bullet line per kind
+// (ARC-681): checklist numbers, test and issue names, seal numbers.
 // ---------------------------------------------------------------------------
 const RD_GATE_TYPE = 'Gate (Tag)', RD_SUPPORT_TYPE = 'Support';
 const RD_OUTS = ['ready', 'complete', 'open', 'warn', 'info'];
@@ -1160,7 +1191,27 @@ function rdBranchText_(b) {
   return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
-function buildReadiness_(rulesRaw, trackerCfg, dash) {
+// Does any saved rule ask about tamper seals?
+function rdRulesUseSeals_(rulesRaw) {
+  return rdRulesTree_(rulesRaw).some(a => a.branches.some(b => (b.conds || []).some(c => c.item === 'seal')));
+}
+// A seal status as the Tamper Seal log reads it (tsState in tamperseals-ui.js).
+function rdSealState_(status) {
+  const s = String(status || '').toLowerCase();
+  if (/replaced|re-?sealed/.test(s)) return 'success';
+  if (/ready for reseal|broken|non-?approved|non-?authori[sz]ed|breach/.test(s)) return 'failure';
+  if (/re-?inspect/.test(s)) return 'inProgress';
+  if (/removed|void|retired/.test(s)) return 'closed';
+  if (/requested|pending|approved/.test(s)) return 'notStarted';
+  if (/intact|applied|sealed|inspected|ok/.test(s)) return 'success';
+  return 'notStarted';
+}
+const RD_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
+// Bullet lines for an Open line, in this order.
+const RD_LIST_KINDS = [['checklist', 'Checklists'], ['test', 'Tests'], ['issue', 'Issues'], ['seal', 'Tamper seals']];
+const rdRef_ = (item, x) => String((item === 'checklist' ? x.number || x.name : item === 'seal' ? x.seal_number : x.name || x.number) || '').trim();
+
+function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
   const tree = rdRulesTree_(rulesRaw);
   const groups = rdGroups_(trackerCfg);
   const buckets = { 'Open': groups.checklist.open, 'Closed': groups.checklist.ready, 'Cx complete': groups.checklist.closed };
@@ -1180,6 +1231,13 @@ function buildReadiness_(rulesRaw, trackerCfg, dash) {
   attach(dash.checklists, 'checklists', 'asset_name');
   attach(dash.tests, 'tests', 'asset_name');
   attach(dash.issues, 'issues', 'asset_name');
+  const seals = new Map();
+  (sealRows || []).forEach(s => {
+    const k = rdNorm(s.asset_name);
+    if (!k) return;
+    if (!seals.has(k)) seals.set(k, []);
+    seals.get(k).push(s);
+  });
 
   const fieldValue = (field, rec) => {
     const eq = (rec && rec.eq) || {};
@@ -1216,7 +1274,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash) {
     if (ctype === RD_SUPPORT_TYPE) return !isGate(c);
     return rdLow(c.type_name || c.checklist_type) === rdLow(ctype);
   };
-  const hitsFor = (lf, state, rec) => {
+  const hitsFor = (lf, state, rec, asset) => {
     const cl = (rec && rec.checklists) || [], ts = (rec && rec.tests) || [], is = (rec && rec.issues) || [];
     const lv = String(lf.level || '').replace(/\D/g, '');
     if (lf.item === 'checklist') {
@@ -1228,41 +1286,45 @@ function buildReadiness_(rulesRaw, trackerCfg, dash) {
       const inState = issueIn(state === 'Closed' ? 'closed' : 'open');
       return is.filter(i => inState(i) && (lf.sev === 'Gating' ? gatingIssue(i) : lf.sev === 'Non-gating' ? !gatingIssue(i) : true));
     }
-    return []; // seals: not read by the engine
+    if (lf.item === 'seal') {
+      const ss = seals.get(rdNorm(asset)) || (rec && rec.eq ? seals.get(rdNorm(rec.eq.name)) : null) || [];
+      return RD_SEAL_STATE[state] ? ss.filter(s => rdSealState_(s.status) === RD_SEAL_STATE[state]) : [];
+    }
+    return [];
   };
-  const hits = (lf, rec) => {
+  const hits = (lf, rec, asset) => {
     const out = [];
-    rdLeafStates_(lf).forEach(st => hitsFor(lf, st, rec).forEach(x => { if (!out.includes(x)) out.push(x); }));
+    rdLeafStates_(lf).forEach(st => hitsFor(lf, st, rec, asset).forEach(x => { if (!out.includes(x)) out.push(x); }));
     return out;
   };
-  const condsHold = (conds, rec) => {
+  const condsHold = (conds, rec, asset) => {
     const gs = [];
     conds.forEach((c, i) => { if (!i || c.join !== 'and') gs.push({ join: c.join, list: [] }); gs[gs.length - 1].list.push(c); });
-    const holds = c => { const n = hits(c, rec).length; return c.op === 'none' ? n === 0 : n > 0; };
+    const holds = c => { const n = hits(c, rec, asset).length; return c.op === 'none' ? n === 0 : n > 0; };
     return gs.reduce((acc, g, i) => { const v = g.list.every(holds); return !i ? v : g.join === 'xor' ? acc !== v : acc || v; }, false);
   };
-  const pickBranch = (act, rec) => {
+  const pickBranch = (act, rec, asset) => {
     for (const b of act.branches) {
       if (b.kind === 'always') return b;
       if (b.kind !== 'if') continue;
       const hasConds = !!(b.conds && b.conds.length);
       if (!hasConds && !b.field) continue;
       const fieldOk = !b.field || rdLow(fieldValue(b.field, rec)) === rdLow(b.value);
-      if (fieldOk && (!hasConds || condsHold(b.conds, rec))) return b;
+      if (fieldOk && (!hasConds || condsHold(b.conds, rec, asset))) return b;
     }
     return act.branches.find(b => b.kind === 'else') || null;
   };
   // schedEvalActivity + schedLineResult.
-  const lineResult = (act, rec) => {
-    const branch = pickBranch(act, rec);
+  const lineResult = (act, rec, asset) => {
+    const branch = pickBranch(act, rec, asset);
     const conds = (branch && branch.conds) || [];
-    const lists = conds.map(c => hits(c, rec));
+    const lists = conds.map(c => hits(c, rec, asset));
     const listed = c => c.op !== 'none' && c.list !== false;
     const seen = new Set();
     const hs = !branch || branch.out === 'ready' || branch.out === 'complete' ? [] : conds.map((c, i) => {
       if (!listed(c)) return null;
       const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
-      return { list: list, label: rdLeafLabel_(c, list.length) };
+      return { item: c.item, list: list, label: rdLeafLabel_(c, list.length) };
     }).filter(Boolean);
     const counts = lists.map(l => l.length);
     const total = new Set([].concat(...lists.filter((l, i) => listed(conds[i])))).size;
@@ -1271,14 +1333,21 @@ function buildReadiness_(rulesRaw, trackerCfg, dash) {
     const text = t ? t.replace(/\{n\}/gi, String(total)).replace(/\{(\d+)\}/g, (m, k) => String(counts[+k - 1] == null ? m : counts[+k - 1])) : '';
     const labels = hs.filter(h => h.list.length).map(h => h.label);
     const shown = text ? [text] : (labels.length ? labels : (branch ? [rdBranchText_(branch).replace(/^IF /, '')] : []));
-    return { branch: branch, out: out, shown: shown };
+    // What the listed conditions found, one bullet line per kind (ARC-681):
+    // "• Checklists: 8728, 8729". Items with no number are counted.
+    const bullets = RD_LIST_KINDS.map(([item, name]) => {
+      const xs = [].concat(...hs.filter(h => h.item === item).map(h => h.list));
+      if (!xs.length) return '';
+      const refs = xs.map(x => rdRef_(item, x)).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i);
+      const more = xs.length - xs.filter(x => rdRef_(item, x)).length;
+      return '• ' + name + ': ' + refs.concat(more ? [(refs.length ? '+' : '') + more + (refs.length ? ' more' : '')] : []).join(', ');
+    }).filter(Boolean);
+    return { branch: branch, out: out, shown: shown, text: text, bullets: bullets };
   };
 
   const actFor = phaseName => tree.find(a => rdLow(a.name) === rdLow(phaseName)) || null;
-  const usesSeals = tree.some(a => a.branches.some(b => (b.conds || []).some(c => c.item === 'seal')));
   return {
     activities: tree.map(a => a.name),
-    usesSeals: usesSeals,
     has: phaseName => !!actFor(phaseName),
     // { text, result, out } for an LP_Data line, or null when the activity
     // has no Open item rules (the Phase Rules LP status is kept).
@@ -1289,14 +1358,19 @@ function buildReadiness_(rulesRaw, trackerCfg, dash) {
       const lv = rdLevelOf({ name: phaseName });
       const p = lv ? 'L' + lv + ' ' : '';
       const rec = byNorm.get(rdNorm(asset));
-      // Not in the CxAlloy data, or no branch followed: nothing holds the
-      // line back, so LaunchPad shows it as Ready.
-      if (!rec) return { text: 'No Rule Matched / N/A', result: 'No Rule Matched / N/A', out: 'ready' };
-      const r = lineResult(act, rec);
+      // Not in the CxAlloy data (nor in the seal log), or no branch
+      // followed: nothing holds the line back, so LaunchPad shows it as Ready.
+      if (!rec && !seals.has(rdNorm(asset))) return { text: 'No Rule Matched / N/A', result: 'No Rule Matched / N/A', out: 'ready' };
+      const r = lineResult(act, rec, asset);
       if (!r.branch) return { text: 'No Rule Matched / N/A', result: 'No Rule Matched / N/A', out: 'ready' };
       const items = r.shown.join(' | ');
       if (r.out === 'complete') return { text: p + 'Completed', result: p + 'Completed', out: r.out };
-      if (r.out === 'open') return { text: p + 'Open' + (items ? ': ' + items : ''), result: p + 'Open', out: r.out };
+      // Open (ARC-681): the branch's own text, if any, then a bullet line per
+      // kind of item found. With nothing listed, the wording as before.
+      if (r.out === 'open') {
+        const head = p + 'Open' + (r.bullets.length ? ':' + (r.text ? ' ' + r.text : '') : (items ? ': ' + items : ''));
+        return { text: [head].concat(r.bullets).join('\n'), result: p + 'Open', out: r.out };
+      }
       if (r.out === 'warn') return { text: p + 'Ready - Warning' + (items ? ': ' + items : ''), result: p + 'Ready - Warning', out: r.out };
       if (r.out === 'info') return { text: p + 'Ready' + (items ? ': ' + items : ''), result: p + 'Ready - Info', out: r.out };
       return { text: p + 'Ready', result: p + 'Ready', out: r.out };
@@ -1550,7 +1624,9 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
 // Dashboard data for LaunchPad. Port of the site script's buildDashboardJson_.
 // ---------------------------------------------------------------------------
 
-function computeDashboard_(read, projectIdParam) {
+// opts.ids: also give each checklist its CxAlloy number (for the Open item
+// rules' lists, ARC-681). Not in the data LaunchPad reads.
+function computeDashboard_(read, projectIdParam, opts) {
   const projectId = projectIdParam ? String(projectIdParam).trim() : '';
   const readSheet = name => {
     const data = read(name);
@@ -1620,11 +1696,11 @@ function computeDashboard_(read, projectIdParam) {
   const cl = readSheet('Checklists');
   const checklists = cl.rows.filter(r => col(cl.headers, r, 'checklist_id')).map(r => {
     const t = col(cl.headers, r, 'type_name');
-    return {
+    return Object.assign({
       level: levelFromTypeName(t), status: col(cl.headers, r, 'status'), discipline: col(cl.headers, r, 'discipline'),
       assigned_company: col(cl.headers, r, 'assigned_name'), assigned_type: col(cl.headers, r, 'assigned_type'),
       asset_key: col(cl.headers, r, 'asset_key'), type_name: t
-    };
+    }, opts && opts.ids ? { number: col(cl.headers, r, 'number') } : {});
   });
 
   const ts = readSheet('Tests');

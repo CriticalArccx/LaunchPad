@@ -846,6 +846,12 @@ html body #schedule-view .cell-row .status-cell[data-badge]:not([data-lp-ready])
   overflow-wrap: anywhere;
   white-space: normal;
 }
+/* A status on several lines keeps them: the engine lists an Open line's
+   checklists, issues and tamper seals as one bullet line each (ARC-681). */
+html body #schedule-view .cell-row .status-cell,
+html body #schedule-view .cell-row .status-cell[data-badge]:not([data-lp-ready]) {
+  white-space: pre-line !important;
+}
 
 /* Frozen bars on every module (product owner, 2026-12-01): pinned flush to
    the top of the scrolling area at every width, with a solid background so
