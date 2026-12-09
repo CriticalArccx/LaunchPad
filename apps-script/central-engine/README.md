@@ -92,6 +92,11 @@ read policy for `launchpad_equipment_tracker_config`.
    - **Sites:** Site key, Sheet ID, Mode, Notes, Last run, Last result,
      CxAlloy project ID, CxAlloy instance.
    - **Run Log:** each run adds a row here. Never edit or delete its rows.
+   - **Shadow Diff:** each cell where a shadow run differs from the site's
+     own results (see section 3). Never edit or delete its rows either.
+
+   An Engine Sheet set up before engine 3.6.0: click **Set up tabs** again
+   to add the Shadow Diff tab (it is also added on the first shadow run).
 
 ## 2. Add a site (MSA3A first)
 
@@ -135,11 +140,9 @@ Type Mapping). Its Tests tab is empty, which is fine.
      complete status shows under **Ready to walk**. Move it to **Closed** if
      it means Cx complete.
    - Gating and Non-gating should hold STY4's own priority names.
-3. **Schedule phase rules:** open the **Schedule**, then **Schedule config
-   > Phase rules**. With nothing saved yet they are read from the Sheet's
-   Phase Rules LP tab. Check them and **Save**. From then on they are kept
-   in LaunchPad. Each save also copies them to the Sheet's tab, so the
-   site's own script keeps working until the site goes live.
+3. **Schedule phase rules:** LaunchPad no longer edits these (ARC-670).
+   The engine uses any saved earlier in LaunchPad, else the Sheet's
+   **Phase Rules LP** tab, so check that tab.
 4. **Add STY4 to the Sites tab:** Site key `STY4` (LaunchPad's project key),
    the STY4A API Database link as Sheet ID, Mode `shadow`, and its CxAlloy
    project ID and instance. Share the Sheet with the owner account as an
@@ -169,6 +172,25 @@ Then it reports how many rows of Output, Open Counts and LP_Data differ from
 the site's own. The Run Log's **Data read** column shows how many rows it read
 from each of the site's data tabs.
 
+**Shadow Diff tab (ARC-679).** Each difference is also listed, cell by cell,
+on the Engine Sheet's **Shadow Diff** tab, for review and comparison:
+
+| Column | What it holds |
+|---|---|
+| Run time, Site key, Engine version | which run |
+| Tab | Output, Open Counts or LP_Data |
+| Row key | the asset (Output, Open Counts) or phase and asset (LP_Data) |
+| Column | the column that differs; "(row only in the site)" or "(row only in the engine)" for a missing row; "(header row)" when the columns differ |
+| Site value / Engine value | what each shows |
+
+- **Run selected site now** always adds that run's rows.
+- The 15-minute timer adds rows only when the differences changed since the
+  site's last logged run, so the tab doesn't fill with repeats.
+- A run with no differences adds one "No differences" row.
+- At most 2,000 rows per site per run; a last row says how many more there were.
+- The tab only ever gains rows. To review one run, filter on Run time and Site
+  key, or use **File > Download** for a copy.
+
 What to look for:
 
 - **Rows different from site: 0** (once LaunchPad's settings match the
@@ -178,6 +200,11 @@ What to look for:
   If rows differ, run the site's `generateChecklistMatrix` by hand, then run
   the engine for that site again. Differences that remain mean the site's
   script has drifted from the shared code.
+
+**What shadow mode doesn't compare:** LaunchPad's **Open item rules**
+(Settings > Schedule > Open item rules) aren't used by the engine. They mark
+Schedule lines in LaunchPad only (Schedule status source **Live**). The
+engine's Schedule status comes from the Schedule phase rules (step 3 of 2b).
 
 ## 4. Turn on the schedule (once)
 

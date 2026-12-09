@@ -16,7 +16,8 @@
  * Mode per site (Sites tab):
  *   off     skipped; the site's own script does the computations
  *   shadow  writes its results to "Engine ..." tabs and logs how they differ
- *           from the site's own results; LaunchPad still reads the site's
+ *           from the site's own results, cell by cell, on the Engine Sheet's
+ *           Shadow Diff tab (ARC-679); LaunchPad still reads the site's
  *   live    writes the real result tabs; the site no longer runs
  *           generateChecklistMatrix, and serves the engine's data through
  *           SiteReader.gs
@@ -54,7 +55,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.5.0';
+const ENGINE_VERSION = '3.6.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -64,6 +65,13 @@ const SITES_HEADERS = ['Site key', 'Sheet ID', 'Mode', 'Notes', 'Last run', 'Las
 // instance set uses the first one.
 const CX_INSTANCES = ['google', 'tq'];
 const RUN_LOG_HEADERS = ['Time', 'Site key', 'Mode', 'Engine version', 'Assets', 'Rows different from site', 'Seconds', 'Result', 'Data read'];
+// Shadow Diff (ARC-679): each cell where a shadow run's results differ from
+// the site's own, for review. Only ever gains rows. A run adds rows only when
+// the differences changed since the site's last logged run, so the 15-minute
+// timer doesn't repeat the same rows; "Run selected site now" always adds.
+const SHADOW_DIFF_TAB = 'Shadow Diff';
+const SHADOW_DIFF_HEADERS = ['Run time', 'Site key', 'Engine version', 'Tab', 'Row key', 'Column', 'Site value', 'Engine value'];
+const SHADOW_DIFF_MAX_ROWS = 2000; // per site per run; a last row says how many more
 const OUTPUT_TABS = {
   live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
   shadow: { matrix: 'Engine Output', counts: 'Engine Open Counts', lp: 'Engine LP_Data', summary: 'Engine LP Summary', eqJson: 'Engine LP Equipment Data', dashJson: 'Engine LP Dashboard Data' }
@@ -93,6 +101,7 @@ function setupEngine() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureTab_(ss, SITES_TAB, SITES_HEADERS);
   ensureTab_(ss, RUN_LOG_TAB, RUN_LOG_HEADERS);
+  ensureTab_(ss, SHADOW_DIFF_TAB, SHADOW_DIFF_HEADERS).setFrozenRows(1);
   const sites = ss.getSheetByName(SITES_TAB);
   const rows = Math.max(1, sites.getMaxRows() - 1);
   sites.getRange(2, 3, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireValueInList(['off', 'shadow', 'live'], true).build());
@@ -196,11 +205,11 @@ function runSelectedSite() {
     SpreadsheetApp.getUi().alert("This site's Mode is 'off'. Set it to 'shadow' or 'live' first.");
     return;
   }
-  const res = runSite_(site);
-  SpreadsheetApp.getUi().alert(site.key + ': ' + res);
+  const res = runSite_(site, { always: true });
+  SpreadsheetApp.getUi().alert(site.key + ': ' + res + (site.mode === 'shadow' ? '. Differences are listed on the ' + SHADOW_DIFF_TAB + ' tab.' : ''));
 }
 
-function runSite_(site) {
+function runSite_(site, opts) {
   const t0 = Date.now();
   let assets = '', diffs = '', readNote = '', result;
   try {
@@ -246,9 +255,11 @@ function runSite_(site) {
 
     if (site.mode === 'shadow') {
       const live = OUTPUT_TABS.live, sh = OUTPUT_TABS.shadow;
-      diffs = compareTabs_(ss, live.matrix, sh.matrix, 1)
-        + compareTabs_(ss, live.counts, sh.counts, 1)
-        + compareTabs_(ss, live.lp, sh.lp, 2);
+      const detail = [];
+      diffs = compareTabs_(ss, live.matrix, sh.matrix, 1, detail)
+        + compareTabs_(ss, live.counts, sh.counts, 1, detail)
+        + compareTabs_(ss, live.lp, sh.lp, 2, detail);
+      logShadowDiff_(site, detail, !!(opts && opts.always));
     }
     result = 'OK';
   } catch (err) {
@@ -337,22 +348,57 @@ function writeTab_(ss, name, rows, opts) {
 }
 
 // Number of rows that differ between the site's own tab and the engine's tab,
-// matched on the first keyCols columns. Compares what the cells show.
-function compareTabs_(ss, liveName, engineName, keyCols) {
+// matched on the first keyCols columns. Compares what the cells show. When
+// detail is given, adds [tab, row key, column, site value, engine value] for
+// each differing cell (a row only one side has is one entry).
+function compareTabs_(ss, liveName, engineName, keyCols, detail) {
   const a = ss.getSheetByName(liveName), b = ss.getSheetByName(engineName);
   if (!a || !b) return 0;
   const rowsOf = sh => {
     const v = sh.getDataRange().getDisplayValues();
     const m = {};
-    v.slice(1).forEach(r => { m[r.slice(0, keyCols).join('\u0001')] = r.join('\u0001'); });
-    return { head: (v[0] || []).join('\u0001'), rows: m };
+    v.slice(1).forEach(r => { m[r.slice(0, keyCols).join(' | ')] = r; });
+    return { head: v[0] || [], rows: m };
   };
   const A = rowsOf(a), B = rowsOf(b);
-  if (A.head !== B.head) return Object.keys(B.rows).length || 1; // column layout differs
+  const add = (key, col, x, y) => { if (detail) detail.push([liveName, key, col, x, y]); };
+  if (A.head.join('\u0001') !== B.head.join('\u0001')) { // column layout differs
+    add('(header row)', '', A.head.join(' | '), B.head.join(' | '));
+    return Object.keys(B.rows).length || 1;
+  }
   const keys = new Set(Object.keys(A.rows).concat(Object.keys(B.rows)));
   let n = 0;
-  keys.forEach(k => { if (A.rows[k] !== B.rows[k]) n++; });
+  keys.forEach(k => {
+    const x = A.rows[k], y = B.rows[k];
+    if (x && y && x.join('\u0001') === y.join('\u0001')) return;
+    n++;
+    if (!x) return add(k, '(row only in the engine)', '', y.join(' | '));
+    if (!y) return add(k, '(row only in the site)', x.join(' | '), '');
+    A.head.forEach((h, i) => { if (x[i] !== y[i]) add(k, h, x[i], y[i]); });
+  });
   return n;
+}
+
+// Adds a shadow run's differing cells to the Engine Sheet's Shadow Diff tab
+// (ARC-679). Skipped when they are the same as the site's last logged run,
+// unless always (a run started from the menu).
+function logShadowDiff_(site, detail, always) {
+  const props = PropertiesService.getScriptProperties();
+  const sig = detail.length + ':' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(detail)));
+  const prop = 'SHADOW_DIFF_SIG_' + site.key;
+  if (!always && props.getProperty(prop) === sig) return;
+  props.setProperty(prop, sig);
+  const engine = SpreadsheetApp.getActiveSpreadsheet();
+  const sh = ensureTab_(engine, SHADOW_DIFF_TAB, SHADOW_DIFF_HEADERS);
+  const now = new Date();
+  const head = [now, site.key, ENGINE_VERSION];
+  let rows = detail.slice(0, SHADOW_DIFF_MAX_ROWS).map(d => head.concat(d));
+  if (detail.length > SHADOW_DIFF_MAX_ROWS) rows.push(head.concat(['', '', '', (detail.length - SHADOW_DIFF_MAX_ROWS) + ' more differences not listed', '']));
+  if (!rows.length) rows = [head.concat(['', '', '', 'No differences', ''])];
+  // Cell text is written as text, so a value like "=1" or "1/2" stays as shown.
+  const at = sh.getLastRow() + 1;
+  sh.getRange(at, 2, rows.length, SHADOW_DIFF_HEADERS.length - 1).setNumberFormat('@');
+  sh.getRange(at, 1, rows.length, SHADOW_DIFF_HEADERS.length).setValues(rows.map(r => r.map((v, i) => i === 0 ? v : String(v))));
 }
 
 // ---------------------------------------------------------------------------
