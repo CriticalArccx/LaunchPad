@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.43.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.42.0...v1.43.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-684:** "Text" result in the Open item rules shows only the typed text ([768351d](https://github.com/CriticalArccx/LaunchPad/commit/768351dc8e5c2177254f533d47a4f42e370dc11d))
+* **ARC-684:** "Text" result in the Open item rules shows only the typed text ([69d51e2](https://github.com/CriticalArccx/LaunchPad/commit/69d51e2b2d765aa7443c6b377ada6c1bdf8396b6))
+
 ## [1.42.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.41.0...v1.42.0) (2026-12-09)
 
 
