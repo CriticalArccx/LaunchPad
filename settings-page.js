@@ -993,11 +993,11 @@ function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
-    if (e.target.dataset.sti === 'leafText') {
+    if (e.target.dataset.sti === 'brText') {
         const d = stUI.sched.draft, t = e.target.dataset;
-        const lf = d && d.tree[+t.a] && d.tree[+t.a].branches[+t.b] && d.tree[+t.a].branches[+t.b].leaves[+t.l];
-        if (!lf || !stIsAdmin()) return;
-        if (e.target.value.trim()) lf.text = e.target.value; else delete lf.text;
+        const br = d && d.tree[+t.a] && d.tree[+t.a].branches[+t.b];
+        if (!br || !stIsAdmin()) return;
+        if (e.target.value.trim()) br.text = e.target.value; else delete br.text;
         stUI.sched.status = '';
         stSchedRefreshActs();
     }
@@ -1089,6 +1089,7 @@ function stPreview() {
         h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info }));
     });
     out.ready = !out.hits.some(h => !h.warn && !h.info);
+    out.text = (schedBranchShown(ev.branch, ev.hits) || {}).text || '';
     return out;
 }
 
@@ -1307,7 +1308,6 @@ function stSchedHtml(admin) {
                     ${checkCtl(lf, da, fk)}
                     <span class="arrow" aria-hidden="true">→</span>
                     <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
-                    <input class="input st-leaftext" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the built-in wording. {n} is replaced by the count." placeholder="${stEsc(schedLeafLabel(lf, '{n}'))}" value="${stEsc(lf.text || '')}" data-sti="leafText" ${da} ${fk('tx')}${dis}>
                     ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
                     ${admin ? `<button type="button" class="tdel" aria-label="Remove check" data-st="delLeaf" ${da}>×</button>` : ''}
                   </div>`;
@@ -1320,6 +1320,7 @@ function stSchedHtml(admin) {
                   <span class="then">THEN check</span>
                   ${b.leaves.length ? leaves : '<span class="t-leaf empty"><span class="cap">No checks: lines on this branch are always Ready.</span></span>'}
                   ${admin ? `<button type="button" class="addbtn" data-st="addLeaf" data-a="${ai}" data-b="${bi}" data-fk="al-${b.id}">+ Add check</button>` : ''}
+                  ${admin || b.text ? `<div class="st-row st-brtext"><span class="then">SHOW</span><input class="input" type="text" aria-label="Text shown on the Schedule for this branch (optional; {n} is the count)" title="Shown on the Schedule once, instead of the checks' own wording, when this branch's checks find something. {n} is replaced by the count." placeholder="Optional: text shown on the Schedule instead of the checks' wording ({n} = count)" value="${stEsc(b.text || '')}" data-sti="brText" data-a="${ai}" data-b="${bi}" data-fk="bt-${b.id}"${dis}></div>` : ''}
                 </div>
               </div>`;
         }).join('');
@@ -1372,7 +1373,7 @@ function stSchedHtml(admin) {
           <span class="cap">${path}</span>
           ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
             : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
-            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">
