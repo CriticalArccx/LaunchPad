@@ -193,12 +193,18 @@ function schedRulesToV2(raw) {
             version: 2,
             tree: r.tree.filter(a => a && a.name).map(a => ({
                 id: a.id || schedNid('ac'), name: String(a.name),
-                branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
-                    id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
-                    field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
-                    cond: b.cond && b.cond.item ? Object.assign({}, b.cond, schedLeafStatesNorm(b.cond), { op: b.cond.op === 'none' ? 'none' : 'any' }) : null,
-                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)))
-                }))
+                branches: (Array.isArray(a.branches) ? a.branches : []).map(b => {
+                    const raw = (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item);
+                    // One text per branch (ARC-674). Text saved on a check
+                    // before then (ARC-672) moves to its branch.
+                    const own = String(b.text != null && String(b.text).trim() ? b.text : ((raw.find(l => l.text && String(l.text).trim()) || {}).text || ''));
+                    return Object.assign({
+                        id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
+                        field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
+                        cond: b.cond && b.cond.item ? Object.assign({}, b.cond, schedLeafStatesNorm(b.cond), { op: b.cond.op === 'none' ? 'none' : 'any' }) : null,
+                        leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
+                    }, own.trim() ? { text: own } : {});
+                })
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
             status: r.status && typeof r.status === 'object' ? r.status : null
@@ -483,12 +489,19 @@ function schedLeafLabel(lf, n) {
     return `${lf.item}: ${n}`;
 }
 
-// What a check shows on the Schedule: its own text if one was entered in
-// Settings (ARC-672; "{n}" becomes the count), else the built-in wording.
-const schedLeafOwnText = lf => String(lf && lf.text != null ? lf.text : '').trim();
-function schedLeafText(lf, n) {
-    const t = schedLeafOwnText(lf);
-    return t ? t.replace(/\{n\}/gi, String(n)) : schedLeafLabel(lf, n);
+// A branch's own text (ARC-674), entered under its checks in Settings,
+// stands in for their wording on the Schedule: shown once, in the most
+// serious list that found something (open items, then warnings, then
+// info); "{n}" becomes that list's count. null when there's no text or
+// nothing was found.
+function schedBranchShown(branch, hits) {
+    const t = branch ? String(branch.text || '').trim() : '';
+    if (!t) return null;
+    for (const [key, f] of [['items', h => !h.warn && !h.info], ['warnings', h => h.warn], ['info', h => h.info]]) {
+        const n = hits.filter(f).reduce((s, h) => s + h.list.length, 0);
+        if (n) return { key, text: t.replace(/\{n\}/gi, String(n)) };
+    }
+    return null;
 }
 
 // One line through an activity's rule: the branch followed and each check's hits.
@@ -498,7 +511,7 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     const branch = schedPickBranch(act, rec, assetText, status);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
-        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafText(lf, list.length) };
+        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafLabel(lf, list.length) };
     }) : [];
     return { branch, hits };
 }
@@ -586,10 +599,15 @@ function schedReadinessForLine(r) {
     const ev = schedEvalActivity(act, rec, r.asset);
     const byCat = {};
     ev.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
-    const items = ev.hits.filter(h => !h.warn && !h.info && h.list.length).map(h => h.label);
-    const warnings = ev.hits.filter(h => h.warn && h.list.length).map(h => h.label);
-    const info = ev.hits.filter(h => h.info && h.list.length).map(h => h.label);
-    return { ready: items.length === 0, items, warnings, info, byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
+    const lists = {
+        items: ev.hits.filter(h => !h.warn && !h.info && h.list.length).map(h => h.label),
+        warnings: ev.hits.filter(h => h.warn && h.list.length).map(h => h.label),
+        info: ev.hits.filter(h => h.info && h.list.length).map(h => h.label)
+    };
+    const shown = schedBranchShown(ev.branch, ev.hits);
+    if (shown) Object.keys(lists).forEach(k => { lists[k] = k === shown.key ? [shown.text] : []; });
+    const { items, warnings, info } = lists;
+    return { ready: items.length === 0, items, warnings, info, text: shown ? shown.text : '', byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
 }
 
 // Ready unless a rule found open items: lines with no rule, or whose asset
@@ -839,10 +857,11 @@ function schedRenderDrawerOpenItems(el, row) {
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         const rowHtml = ([h, x]) => {
             const l = schedItemLabel(h.leaf.item, x);
-            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + (schedLeafOwnText(h.leaf) ? h.label : h.label.split(':')[0]))}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
+            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
+          ${res.text ? `<span class="lp-oi-sub" style="font-weight: 600;">${schedEsc(res.text)}</span>` : ''}
           ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked. The line shows Ready.</span>` :
             (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
             open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
