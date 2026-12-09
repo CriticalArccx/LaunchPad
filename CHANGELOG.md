@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.35.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.34.0...v1.35.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-672, ARC-673:** own text per check, Save under the rules, IF tests a check ([b31ef6d](https://github.com/CriticalArccx/LaunchPad/commit/b31ef6d7c09820eb66d48024e094b775f44dc485))
+* **ARC-672:** own text per open item check; Save bar under the rules ([8f5ec4b](https://github.com/CriticalArccx/LaunchPad/commit/8f5ec4b1cde50650a334b437673abe5aea6216d9))
+* **ARC-673:** a branch's IF tests a check instead of an asset field ([0841d70](https://github.com/CriticalArccx/LaunchPad/commit/0841d709dc6392014b8c68914311c31586cfa8eb))
+
 ## [1.34.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.33.0...v1.34.0) (2026-12-09)
 
 
