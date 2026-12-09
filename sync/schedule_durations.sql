@@ -1,0 +1,24 @@
+-- Run this once in the Supabase SQL editor (ARC-658).
+--
+-- How many hours each asset type takes in each phase: the table that was
+-- the "Duration" tab in each project's Google Sheet. The central engine
+-- (apps-script/central-engine/Engine.gs) puts these hours on each asset's
+-- LP_Data rows ("4 hours"), which fill the Duration on Schedule lines.
+--
+-- LaunchPad is now where they're kept and edited (Settings > Schedule >
+-- Durations). The Sheet only takes in the CxAlloy API data; the engine
+-- reads the durations from here.
+--
+-- jsonb, the table as it is laid out in the Sheet, so the engine reads it
+-- exactly as it read the tab:
+--   { "headers": ["Asset Type", "Duration L2", "Duration L3", "Duration L4"],
+--     "rows":    [["UPS", 4, 2, 1.5], ["ATS", 2, "", 1], ...] }
+-- Hours are numbers; "" means no duration for that phase.
+--
+-- No backfill: a project with none saved here keeps using its Sheet's
+-- Duration tab in the engine until an admin saves durations in LaunchPad
+-- (the editor can paste the tab's rows in).
+-- Read and write follow the table's existing policies.
+--
+-- Safe to re-run.
+alter table launchpad_schedule_config add column if not exists durations jsonb;
