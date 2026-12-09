@@ -110,6 +110,7 @@ body.dark-mode .st-ds .st-inlink { color: #8fd48f; }
 body.dark-mode .st-ds .st-clist { border-color: #3a3f44; color: inherit; }
 .st-ds .st-brin { flex: 1 1 280px; max-width: 520px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
 .st-ds .sel.o-ready { border-color: #9fd0ac; color: #1e6b34; background: #f2f9f4; }
+.st-ds .sel.o-complete { border-color: #74c690; color: #fff; background: #358537; }
 .st-ds .st-schedbar { margin-top: 12px; align-items: center; }
 .st-ds .st-states { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .st-ds .st-stchk { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }

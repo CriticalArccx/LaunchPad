@@ -79,7 +79,8 @@ function schedPresRender() {
         ['Ready', anyReadiness ? cnt(r => schedLineIsReady(ready(r)) && st(r) !== 'success') : '—', 'ok'],
         ['With open items', anyReadiness ? cnt(r => { const x = ready(r); return x && x.items && x.items.length && st(r) !== 'success'; }) : '—', 'bad'],
         ['In progress', cnt(r => st(r) === 'inProgress'), 'warn'],
-        ['Complete', cnt(r => st(r) === 'success'), 'ok']
+        // Complete: done on the line, or marked Complete by the rules (ARC-678).
+        ['Complete', cnt(r => st(r) === 'success' || (anyReadiness && typeof schedLineIsComplete === 'function' && schedLineIsComplete(ready(r)))), 'ok']
     ];
     const heading = schedPres.scope === 'day'
         ? 'Schedule · ' + schedPresLongDate(rng.from)

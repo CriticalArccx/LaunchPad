@@ -19,7 +19,7 @@
 //                 { id, kind: "if"|"else"|"always",
 //                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal", ctype, level, sev,
 //                              states: [...], op: "any"|"none", join: "and"|"xor"|"or" } ],
-//                   out: "ready"|"open"|"warn"|"info", text } ] } ],
+//                   out: "ready"|"complete"|"open"|"warn"|"info", text } ] } ],
 //                 (ARC-677; saves before then ended each branch in checks
 //                 with their own outcome, "leaves", and are converted on load)
 //       types: ["Gate (Tag)", ...],                  checklist types for the editor
@@ -189,7 +189,9 @@ let _schedNid = 0;
 const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
 
 // A branch's result (ARC-677).
-const SCHED_OUTS = ['ready', 'open', 'warn', 'info'];
+// Complete (ARC-678): the line's work is done. It isn't open, and isn't
+// counted as Ready (to do) either.
+const SCHED_OUTS = ['ready', 'complete', 'open', 'warn', 'info'];
 // Branches saved before ARC-677 ended in checks, each with its own outcome.
 // Each becomes branches that hold when the IF's conditions AND one of
 // those checks find something, most serious outcome first, then one with
@@ -567,7 +569,7 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     // (ARC-677). A condition set not to list (list: false) only decides.
     const listed = c => c.op !== 'none' && c.list !== false;
     const seen = new Set();
-    const hits = !branch || branch.out === 'ready' ? [] : conds.map((c, i) => {
+    const hits = !branch || branch.out === 'ready' || branch.out === 'complete' ? [] : conds.map((c, i) => {
         if (!listed(c)) return null;
         const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
         return { leaf: c, list, warn: branch.out === 'warn', info: branch.out === 'info', label: schedLeafLabel(c, list.length) };
@@ -584,7 +586,7 @@ function schedLineResult(act, rec, assetText) {
     const labels = ev.hits.filter(h => h.list.length).map(h => h.label);
     const shown = text ? [text] : (labels.length ? labels : (ev.branch ? [schedBranchText(ev.branch).replace(/^IF /, '')] : []));
     return {
-        ready: out !== 'open', out, text,
+        ready: out !== 'open', complete: out === 'complete', out, text,
         items: out === 'open' ? shown : [], warnings: out === 'warn' ? shown : [], info: out === 'info' ? shown : [],
         branch: ev.branch, hits: ev.hits
     };
@@ -678,8 +680,12 @@ function schedReadinessForLine(r) {
 
 // Ready unless a rule found open items: lines with no rule, or whose asset
 // isn't in the CxAlloy data, count as Ready (product owner, 2026-12-01).
+// A line the rules mark Complete (ARC-678) is done, not Ready.
 function schedLineIsReady(res) {
-    return !!schedReady.loaded && (!res || !!res.noMatch || !!res.ready);
+    return !!schedReady.loaded && (!res || !!res.noMatch || (!!res.ready && !res.complete));
+}
+function schedLineIsComplete(res) {
+    return !!schedReady.loaded && !!(res && res.complete);
 }
 
 function schedReadinessForRow(row) {
@@ -783,12 +789,12 @@ function schedPaintReadiness() {
         const res = schedReadinessForRow(row);
         const w = (res && res.warnings) || [];
         const open = res && !res.noMatch && !res.ready;
-        cell.setAttribute('data-lp-rules', open ? 'open' : 'ready');
+        cell.setAttribute('data-lp-rules', open ? 'open' : res && res.complete ? 'complete' : 'ready');
         const by = res && res.engine ? 'the engine\'s status (phase rules)' : 'LaunchPad\'s open item rules';
         const info = (res && res.info) || [];
         cell.setAttribute('title', open
             ? 'Open items (' + by + '):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
-            : 'Ready by ' + by + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
+            : (res && res.complete ? 'Complete by ' : 'Ready by ') + by + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
         if (info.length) cell.setAttribute('title', cell.getAttribute('title') + '\nAlso listed:\n' + info.map(i => '• ' + i).join('\n'));
     });
     if (!schedReady.loaded) return;
@@ -929,7 +935,7 @@ function schedRenderDrawerOpenItems(el, row) {
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch))}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
           ${res.text ? `<span class="lp-oi-sub" style="font-weight: 600;">${schedEsc(res.text)}</span>` : ''}
           ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked. The line shows Ready.</span>` :
-            (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
+            (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>${res.complete ? 'Complete: the rules mark this line\'s work as done.' : 'Nothing open for this line.'}</span>` : '') +
             (!res.ready && !open.length && !res.text ? res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('') : '') +
             open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
             (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '') +
