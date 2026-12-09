@@ -749,7 +749,8 @@ async function stSave() {
     const S = stUI.sched;
     if (!stIsAdmin() || !S.draft || S.saving || S.colMissing) return;
     const key = LP_CONFIG.projectKey;
-    const cfg = { version: 2, tree: S.draft.tree, types: S.draft.types, status: S.draft.status };
+    const tree = S.draft.tree.map(a => Object.assign({}, a, { branches: a.branches.map(b => b.conds && b.conds.length ? Object.assign({}, b, { cond: b.conds[0] }) : b) }));
+    const cfg = { version: 2, tree, types: S.draft.types, status: S.draft.status };
     S.saving = true; S.status = 'Saving…';
     stRender();
     try {
@@ -920,7 +921,7 @@ function stOnClick(e) {
         case 'addIf': stMut(d => {
             const bs = d.tree[a].branches;
             const at = bs.findIndex(x => x.kind === 'else' || x.kind === 'always');
-            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', cond: stNewCond(d.tree[a].name), leaves: [] };
+            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(d.tree[a].name)], leaves: [] };
             if (at >= 0 && bs[at].kind === 'always') bs[at].kind = 'else';
             if (at >= 0) bs.splice(at, 0, nb); else bs.push(nb);
         }, 'Branch added'); break;
@@ -930,7 +931,9 @@ function stOnClick(e) {
             bs.splice(b, 1);
             if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
         }, 'Branch removed'); break;
-        case 'condNew': stMut(d => { const x = d.tree[a].branches[b]; x.cond = stNewCond(d.tree[a].name); x.field = ''; x.value = ''; }); break;
+        case 'condNew': stMut(d => { const x = d.tree[a].branches[b]; x.conds = [stNewCond(d.tree[a].name)]; x.field = ''; x.value = ''; }); break;
+        case 'addCond': stMut(d => { const x = d.tree[a].branches[b]; x.conds.push(Object.assign(stNewCond(d.tree[a].name), { join: 'and' })); }); break;
+        case 'delCond': stMut(d => { const x = d.tree[a].branches[b]; if (x.conds.length > 1) { x.conds.splice(+t.dataset.c, 1); x.conds[0].join = 'and'; } }); break;
         case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', states: ['Open'], out: 'open' }); }, 'Check added'); break;
         case 'delLeaf': stMut(d => { d.tree[a].branches[b].leaves.splice(l, 1); }, 'Check removed'); break;
         case 'pv': {
@@ -953,7 +956,7 @@ function stOnChange(e) {
     const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
     const v = t.value;
     // A check: one at the end of a branch, or an IF's own check (data-l="c").
-    const chk = d => t.dataset.l === 'c' ? d.tree[a].branches[b].cond : d.tree[a].branches[b].leaves[l];
+    const chk = d => /^c\d+$/.test(t.dataset.l || '') ? d.tree[a].branches[b].conds[+t.dataset.l.slice(1)] : d.tree[a].branches[b].leaves[l];
     switch (t.dataset.stc) {
         case 'navsel':
             if (v.startsWith('sec:')) stGo(v.slice(4));
@@ -966,6 +969,7 @@ function stOnChange(e) {
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
         case 'cop': stMut(d => { const x = chk(d); if (x) x.op = v === 'none' ? 'none' : 'any'; }); break;
+        case 'cjoin': stMut(d => { const x = chk(d); if (x) x.join = SCHED_JOINS[v] ? v : 'and'; }); break;
         case 'kind': stMut(d => {
             const x = chk(d);
             x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0]; x.states = [x.state];
@@ -1295,8 +1299,13 @@ function stSchedHtml(admin) {
             // (ARC-673): "IF any Checklist Gate at L2 is Closed".
             const bda = `data-a="${ai}" data-b="${bi}"`;
             const cond = b.kind !== 'if' ? `<span class="cap">${b.kind === 'else' ? 'no branch above matched' : 'every asset'}</span>`
-                : b.cond ? `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${bda} data-l="c" data-fk="cop-${b.id}"${dis}><option value="any"${b.cond.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${b.cond.op === 'none' ? ' selected' : ''}>no</option></select>`
-                    + checkCtl(b.cond, `${bda} data-l="c"`, k => `data-fk="${k}-c-${b.id}"`)
+                : b.conds && b.conds.length ? `<span class="st-conds">${b.conds.map((c, ci) => {
+                    const cda = `${bda} data-l="c${ci}"`;
+                    return `<span class="st-cond">${ci ? `<select class="sel st-join" aria-label="How this condition joins the one above" title="AND: both hold. OR: only one holds, not both. AND/OR: either or both hold." data-stc="cjoin" ${cda} data-fk="cj-${ci}-${b.id}"${dis}>${Object.keys(SCHED_JOINS).map(k => `<option value="${k}"${(c.join || 'and') === k ? ' selected' : ''}>${SCHED_JOINS[k]}</option>`).join('')}</select>` : ''}`
+                        + `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${cda} data-fk="cop-${ci}-${b.id}"${dis}><option value="any"${c.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${c.op === 'none' ? ' selected' : ''}>no</option></select>`
+                        + checkCtl(c, cda, k => `data-fk="${k}-c${ci}-${b.id}"`)
+                        + (admin && b.conds.length > 1 ? `<button type="button" class="tdel" aria-label="Remove this condition" data-st="delCond" ${bda} data-c="${ci}">×</button>` : '') + '</span>';
+                }).join('')}${admin ? `<span class="st-cond"><button type="button" class="addbtn" data-st="addCond" ${bda} data-fk="ca-${b.id}">+ Add condition</button></span>` : ''}</span>`
                 : `<span class="vbox">${stEsc(b.field)} is ${stEsc(b.value)}</span><span class="cap">(set before IFs tested checks; still used)</span>${admin ? `<button type="button" class="btn btn-outline" data-st="condNew" ${bda} data-fk="cn-${b.id}">Use a check instead</button>` : ''}`;
             const leaves = b.leaves.map((lf, li) => {
                 const h = isHit ? pv.leafHits[lf.id] : null;
