@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.34.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.33.0...v1.34.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-669, ARC-671:** checklist statuses Open / Ready to walk / Closed, several per check ([8ab5b16](https://github.com/CriticalArccx/LaunchPad/commit/8ab5b169db5072c893734bb4300e6b69038e4194))
+* **ARC-669:** checklist check states are Open / Ready to walk / Closed ([381dc2d](https://github.com/CriticalArccx/LaunchPad/commit/381dc2d736a7a7836de8ef8d088968edc7a748ab))
+* **ARC-670:** remove the Schedule status rules diagram from Phase rules ([f0457f6](https://github.com/CriticalArccx/LaunchPad/commit/f0457f6b2d567676dd51a2b0d9abb547fdfb79a8))
+* **ARC-670:** remove the Schedule status rules diagram from Phase rules ([563ced0](https://github.com/CriticalArccx/LaunchPad/commit/563ced0023097020cc7ccdfa41c3d1b02e89655e))
+* **ARC-671:** open item rule checks can match several statuses ([9bb6a90](https://github.com/CriticalArccx/LaunchPad/commit/9bb6a905c2e4834ece67064bee359b2e75c00453))
+
 ## [1.33.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.32.1...v1.33.0) (2026-12-09)
 
 
