@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.42.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.41.0...v1.42.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-682:** Open item rules can test another phase's status ([44603c2](https://github.com/CriticalArccx/LaunchPad/commit/44603c2803c96d30cab20ce84422a5ad62a0a2ab))
+* **ARC-682:** Open item rules can test another phase's status ([626021a](https://github.com/CriticalArccx/LaunchPad/commit/626021a50beeb3feddd3ab7e5aab84e140323cb2))
+
 ## [1.41.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.40.0...v1.41.0) (2026-12-09)
 
 
