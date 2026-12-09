@@ -47,6 +47,19 @@
 .st-ds .stbuckets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .st-ds .bk { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #e7e5df; border-radius: 8px; background: #fbfaf8; }
 .st-ds .bk-h { font-size: 12px; font-weight: 600; }
+/* Schedule phase rules (ARC-632) */
+.st-ds .st-phtable { overflow-x: auto; }
+.st-ds .st-phtable table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.st-ds .st-phtable th, .st-ds .st-phtable td { text-align: left; padding: 6px 8px; border-top: 1px solid #e7e5df; vertical-align: middle; }
+.st-ds .st-phtable thead th { border-top: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #6a675f; }
+.st-ds .st-phtable tbody th { font-weight: 600; }
+.st-ds .st-phtable td:nth-child(2) { width: 90px; }
+.st-ds .st-phtable td:nth-child(3) { width: 260px; }
+.st-ds .st-phtable .sel { max-width: 260px; width: 100%; }
+.st-ds .st-inlink { all: unset; cursor: pointer; color: #1f5c33; font-weight: 600; text-decoration: underline; }
+.st-ds .st-inlink:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
+body.dark-mode .st-ds .st-phtable th, body.dark-mode .st-ds .st-phtable td { border-color: #3a3d40; }
+body.dark-mode .st-ds .st-inlink { color: #8fd48f; }
 .st-ds .split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
 .st-ds .preview { position: sticky; top: 16px; }
 

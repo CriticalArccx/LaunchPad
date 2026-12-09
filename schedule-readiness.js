@@ -22,6 +22,19 @@
 //       types: ["Gate (Tag)", ...],                  checklist types for the editor
 //       status: { "Open": [...], "Closed": [...], "Cx complete": [...] } }   checklist status buckets
 //   old (line panel "Choose checks"): { "<activity>": ["chkL2", "issGating", ...] }
+//
+// Phase rules (ARC-632, Settings > Schedule > Phase rules): which checklist
+// statuses are Open / Ready to walk / Closed, which issue statuses are Open /
+// Closed and which issue priorities are Gating / Non-gating. They are the
+// status lists in launchpad_equipment_tracker_config.config (the same lists
+// the Equipment Status Tracker and the site Sheet use), so there is one copy:
+//   Open           openStatuses
+//   Ready to walk  closedStatuses that aren't in cxCompleteStatuses
+//   Closed         cxCompleteStatuses
+//   issue status   issueOpenStatuses / issueClosedStatuses
+//   issue priority gatingIssues / nonGatingIssues (words found in the priority)
+// When a project has no lists saved, the built-in lists below are used.
+// The open item rules' own "status" (older saves) is no longer read.
 //     Read as one Always branch per activity with the same checks.
 // For a line, the first IF branch whose condition matches the asset is
 // followed (an Always branch is followed straight away), else the
@@ -66,14 +79,108 @@ const SCHED_GATE_TYPE = 'Gate (Tag)';
 // Branch condition fields, read from the asset's CxAlloy equipment record.
 const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 
-const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {} };
+const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {}, groups: null, groupsConfig: null, values: { checklist: {}, issueStatus: {}, issuePriority: {} } };
 
 const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
 
-// Completion vocabularies, as dashboard.js uses them.
-const SCHED_CL_DONE = ['finished', 'checklist complete', 'verified', 'verified - not included in sampling'];
-const SCHED_ISSUE_OPEN = ['open', 'in progress', 'pending review'];
+
+// ---------- Phase rules (ARC-632) ----------
+const SCHED_GROUPS = {
+    checklist: [['open', 'Open'], ['ready', 'Ready to walk'], ['closed', 'Closed']],
+    issueStatus: [['open', 'Open'], ['closed', 'Closed']],
+    issuePriority: [['gating', 'Gating'], ['nonGating', 'Non-gating']]
+};
+// Where each group lives in the tracker config, and the colour a new entry gets.
+const SCHED_GROUP_LISTS = {
+    'checklist.open': ['openStatuses', '#fff9c4'],
+    'checklist.closed': ['cxCompleteStatuses', '#81c784'],
+    'issueStatus.open': ['issueOpenStatuses', '#fff9c4'],
+    'issueStatus.closed': ['issueClosedStatuses', '#c8e6c9'],
+    'issuePriority.gating': ['gatingIssues', '#ffcdd2'],
+    'issuePriority.nonGating': ['nonGatingIssues', '#ffe0b2']
+};
+const schedListNames = l => {
+    const seen = new Set(), out = [];
+    (Array.isArray(l) ? l : []).forEach(x => {
+        const n = String(x && typeof x === 'object' ? (x.name == null ? '' : x.name) : (x == null ? '' : x)).trim();
+        if (n && !seen.has(n.toLowerCase())) { seen.add(n.toLowerCase()); out.push(n); }
+    });
+    return out;
+};
+
+// Tracker config lists -> phase rule groups (names as written).
+function schedGroupsFromConfig(c) {
+    c = c || {};
+    const cx = schedListNames(c.cxCompleteStatuses);
+    const cxL = new Set(cx.map(schedLow));
+    return {
+        checklist: { open: schedListNames(c.openStatuses), ready: schedListNames(c.closedStatuses).filter(n => !cxL.has(schedLow(n))), closed: cx },
+        issueStatus: { open: schedListNames(c.issueOpenStatuses), closed: schedListNames(c.issueClosedStatuses) },
+        issuePriority: { gating: schedListNames(c.gatingIssues), nonGating: schedListNames(c.nonGatingIssues) }
+    };
+}
+
+// The built-in lists, as groups (a project with nothing saved). The same
+// lists the Schedule used before phase rules.
+function schedDefaultGroups() {
+    return {
+        checklist: { open: SCHED_STATUS_DEFAULT['Open'].slice(), ready: SCHED_STATUS_DEFAULT['Closed'].slice(), closed: SCHED_STATUS_DEFAULT['Cx complete'].slice() },
+        issueStatus: { open: ['Open', 'In progress', 'Pending review'], closed: ['Closed'] },
+        issuePriority: { gating: ['High', 'Critical', 'Gating', 'Urgent'], nonGating: [] }
+    };
+}
+
+// Each part on its own: a project that saved checklist lists but no issue
+// lists still gets the built-in issue lists.
+function schedGroupsOrDefault(g) {
+    const d = schedDefaultGroups();
+    const out = {};
+    Object.keys(SCHED_GROUPS).forEach(k => {
+        const part = g && g[k];
+        out[k] = part && Object.values(part).some(l => l && l.length) ? part : d[k];
+    });
+    return out;
+}
+
+// Phase rule groups -> the tracker config, keeping every other setting and
+// each status's colour. Ready to walk and Closed are both "complete" to the
+// Sheet (closedStatuses); Closed alone is Cx complete.
+function schedGroupsToConfig(g, base) {
+    const out = Object.assign({}, base || {});
+    const colorIn = (keys, n) => {
+        for (const k of keys) {
+            const hit = (Array.isArray(out[k]) ? out[k] : []).find(x => x && typeof x === 'object' && schedLow(x.name) === schedLow(n) && x.color);
+            if (hit) return hit.color;
+        }
+        return '';
+    };
+    const mk = (key, names, def, also) => names.map(n => ({ name: n, color: colorIn([key].concat(also || []), n) || def }));
+    const next = {};
+    Object.keys(SCHED_GROUP_LISTS).forEach(path => {
+        const [grp, k] = path.split('.');
+        const [key, def] = SCHED_GROUP_LISTS[path];
+        next[key] = mk(key, (g[grp] && g[grp][k]) || [], def);
+    });
+    next.closedStatuses = mk('closedStatuses', (g.checklist.ready || []).concat(g.checklist.closed || []), '#c8e6c9', ['cxCompleteStatuses']);
+    return Object.assign(out, next);
+}
+
+// The groups in use: the project's saved lists, else the built-in ones.
+function schedGroups() {
+    return schedReady.groupsUsed || (schedReady.groupsUsed = schedGroupsOrDefault(schedReady.groups));
+}
+function schedSetGroups(config) {
+    schedReady.groupsConfig = config || null;
+    schedReady.groups = config ? schedGroupsFromConfig(config) : null;
+    schedReady.groupsUsed = null;
+}
+
+// Checklist buckets for the open item checks, from the phase rules.
+function schedStatusBuckets() {
+    const g = schedGroups().checklist;
+    return { 'Open': g.open, 'Closed': g.ready, 'Cx complete': g.closed };
+}
 
 let _schedNid = 0;
 const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
@@ -124,12 +231,17 @@ async function schedReadinessLoad() {
     schedReady.promise = (async () => {
         await schedSheetLoad(key);
         try {
-            const [rulesRes, dashRes, sealRes] = await Promise.all([
+            const [rulesRes, dashRes, sealRes, groupsRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
                 _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
                 // Tamper Seals off for this project: no seal checks anywhere.
-                LP_CONFIG.tablePrefix && (typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals')) ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] })
+                LP_CONFIG.tablePrefix && (typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals')) ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] }),
+                // Phase rules (status groups). If they can't be read, the
+                // built-in lists are used, as before.
+                _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle()
             ]);
+            if (groupsRes && groupsRes.error) console.warn('Phase rules could not be loaded; using the built-in status lists', groupsRes.error);
+            schedSetGroups(groupsRes && !groupsRes.error && groupsRes.data ? groupsRes.data.config : null);
             // A failed read must not look like "no open items" (every line Ready).
             if (dashRes.error) throw dashRes.error;
             const noSealTable = sealRes && sealRes.error && (sealRes.error.code === 'PGRST205' || sealRes.error.code === '42P01' || /could not find the table|does not exist/i.test(sealRes.error.message || ''));
@@ -181,6 +293,14 @@ function schedSetData(d, sealRows) {
     attach(d.issues, 'issues', 'asset_name');
     const types = new Set();
     (d.checklists || []).forEach(c => { const t = String(c.type_name || '').trim(); if (t) types.add(t); });
+    // The statuses and priorities CxAlloy actually uses, for Phase rules.
+    // { name: count }, names as CxAlloy writes them.
+    const seen = (list, f) => {
+        const o = {};
+        (list || []).forEach(x => { const v = String(x[f] == null ? '' : x[f]).trim(); if (v) o[v] = (o[v] || 0) + 1; });
+        return o;
+    };
+    schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority') };
     schedReady.clTypes = [...types].sort();
     schedReady.fieldValues = {};
     Object.keys(fv).forEach(f => { schedReady.fieldValues[f] = [...fv[f]].sort(); });
@@ -226,9 +346,15 @@ function schedPickBranch(act, rec) {
 function schedClBucket(c, status) {
     if (c.is_verified === true) return 'Cx complete';
     const s = schedLow(c.status);
-    const st = status || SCHED_STATUS_DEFAULT;
+    const st = status || schedStatusBuckets();
     for (const b of ['Cx complete', 'Closed', 'Open']) if ((st[b] || []).some(x => schedLow(x) === s)) return b;
     return 'Open';
+}
+
+// Issues, by the phase rules: open by status, gating by priority.
+function schedIssueOpen(i) {
+    const s = schedLow(i.status);
+    return schedGroups().issueStatus.open.some(x => schedLow(x) === s);
 }
 
 function schedTypeMatch(ctype, c) {
@@ -242,7 +368,15 @@ function schedTypeMatch(ctype, c) {
 // mapping (tsState in tamperseals-ui.js), so both screens agree.
 const SCHED_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
 const schedSealIs = (s, label) => typeof tsState === 'function' && tsState(s && s.status) === SCHED_SEAL_STATE[label];
-const schedGatingIssue = i => /high|critical|gating|urgent|^1\b/i.test(i.priority || '');
+// A priority is Gating when it is, or contains, a Gating entry (the way the
+// Sheet matches them), unless it is listed as Non-gating word for word.
+function schedGatingIssue(i) {
+    const p = schedLow(i.priority);
+    if (!p) return false;
+    const g = schedGroups().issuePriority;
+    if (g.nonGating.some(x => schedLow(x) === p)) return false;
+    return g.gating.some(x => schedLow(x) && p.includes(schedLow(x)));
+}
 
 // What one check finds on an asset.
 function schedLeafHits(lf, rec, assetText, status) {
@@ -260,7 +394,7 @@ function schedLeafHits(lf, rec, assetText, status) {
         return ts.filter(t => (schedLevelOf(t) || '3') === lv && (lf.state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
     }
     if (lf.item === 'issue') {
-        return is.filter(i => SCHED_ISSUE_OPEN.includes(schedLow(i.status)) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
+        return is.filter(i => schedIssueOpen(i) && (lf.sev === 'Gating' ? schedGatingIssue(i) : lf.sev === 'Non-gating' ? !schedGatingIssue(i) : true));
     }
     if (lf.item === 'seal') {
         const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
@@ -284,7 +418,8 @@ function schedLeafLabel(lf, n) {
 
 // One line through an activity's rule: the branch followed and each check's hits.
 function schedEvalActivity(act, rec, assetText, cfg) {
-    const status = (cfg && cfg.status) || (schedReady.cfg && schedReady.cfg.status) || SCHED_STATUS_DEFAULT;
+    // Checklist buckets come from Settings > Schedule > Phase rules (ARC-632).
+    const status = schedStatusBuckets();
     const branch = schedPickBranch(act, rec);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
@@ -333,12 +468,12 @@ function schedOpenByCat(rec, assetText) {
     const cl = (rec && rec.checklists) || [];
     const ts = (rec && rec.tests) || [];
     const is = (rec && rec.issues) || [];
-    const clOpen = lv => cl.filter(c => schedLevelOf(c) === lv && !(c.is_verified === true || SCHED_CL_DONE.includes(String(c.status || '').toLowerCase())));
+    const clOpen = lv => cl.filter(c => schedLevelOf(c) === lv && schedClBucket(c) === 'Open');
     out.chkL2 = clOpen('2'); out.chkL3 = clOpen('3'); out.chkL4 = clOpen('4');
     const notPassed = lv => ts.filter(t => (schedLevelOf(t) || '3') === lv && String(t.status || '').toLowerCase() !== 'passed');
     out.tstL3 = notPassed('3'); out.tstL4 = notPassed('4');
     out.tstFail = ts.filter(t => /fail/i.test(t.status || ''));
-    const issOpen = is.filter(i => SCHED_ISSUE_OPEN.includes(String(i.status || '').toLowerCase()));
+    const issOpen = is.filter(schedIssueOpen);
     out.issGating = issOpen.filter(schedGatingIssue);
     out.issNon = issOpen.filter(i => !schedGatingIssue(i));
     const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
