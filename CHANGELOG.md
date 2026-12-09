@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.38.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.37.0...v1.38.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-675:** issue checks can be Open and/or Closed ([6e6d0e3](https://github.com/CriticalArccx/LaunchPad/commit/6e6d0e346b8db457bbb44666e0c6cbbdcdd6929a))
+* **ARC-677:** one list of conditions and one result per branch ([274fdd4](https://github.com/CriticalArccx/LaunchPad/commit/274fdd42bf2a16c6b724a56fd9b2e8f6ee1a5d84))
+* **ARC-677:** one list of conditions and one result per open item branch ([e1738c9](https://github.com/CriticalArccx/LaunchPad/commit/e1738c93fac3485ddef604e1a3db59f5897a45fb))
+
 ## [1.37.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.36.0...v1.37.0) (2026-12-09)
 
 
