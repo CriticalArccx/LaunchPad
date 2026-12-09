@@ -201,7 +201,10 @@ function schedRulesToV2(raw) {
                     return Object.assign({
                         id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                         field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
-                        cond: b.cond && b.cond.item ? Object.assign({}, b.cond, schedLeafStatesNorm(b.cond), { op: b.cond.op === 'none' ? 'none' : 'any' }) : null,
+                        // An IF's checks (ARC-676), joined by AND / OR. Rules
+                        // saved before then have one "cond".
+                        conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
+                            .map((c, i) => Object.assign({}, c, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
                     }, own.trim() ? { text: own } : {});
                 })
@@ -351,6 +354,21 @@ function schedFieldValue(field, rec) {
 
 // The branch a line follows: Always straight away, else the first IF whose
 // field matches the asset, else Otherwise; null when none applies.
+// An IF's checks joined by AND, OR or AND/OR (ARC-676):
+//   AND     both hold
+//   OR      exactly one holds, not both
+//   AND/OR  either or both hold
+// AND binds first, then OR and AND/OR are taken left to right.
+const SCHED_JOINS = { and: 'AND', xor: 'OR', or: 'AND/OR' };
+function schedCondsHold(conds, rec, assetText, status) {
+    const groups = [];
+    conds.forEach((c, i) => { if (!i || c.join !== 'and') groups.push({ join: c.join, list: [] }); groups[groups.length - 1].list.push(c); });
+    const holds = c => { const n = schedLeafHits(c, rec, assetText, status).length; return c.op === 'none' ? n === 0 : n > 0; };
+    return groups.reduce((acc, g, i) => {
+        const v = g.list.every(holds);
+        return !i ? v : g.join === 'xor' ? acc !== v : acc || v;
+    }, false);
+}
 // An IF tests a check (ARC-673): it holds when the check finds any item
 // (op 'any') or none ('none'). Branches saved before then test an asset
 // field ("Area is ..."), and still work until changed.
@@ -358,9 +376,8 @@ function schedPickBranch(act, rec, assetText, status) {
     for (const b of (act && act.branches) || []) {
         if (b.kind === 'always') return b;
         if (b.kind !== 'if') continue;
-        if (b.cond) {
-            const n = schedLeafHits(b.cond, rec, assetText, status).length;
-            if (b.cond.op === 'none' ? n === 0 : n > 0) return b;
+        if (b.conds && b.conds.length) {
+            if (schedCondsHold(b.conds, rec, assetText, status)) return b;
         } else if (b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
     }
     return ((act && act.branches) || []).find(b => b.kind === 'else') || null;
@@ -814,7 +831,7 @@ const schedIsRulesAdmin = () => window.userRole === 'admin' || window.isAdmin ==
 // "IF Asset type is UPS" / "Otherwise" / "Always", for the branch a line follows.
 function schedBranchText(b) {
     if (!b) return 'No branch matched this asset';
-    if (b.kind === 'if') return b.cond ? `IF ${schedLeafLabel(b.cond, b.cond.op === 'none' ? 'none' : 'any')}` : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
+    if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (SCHED_JOINS[c.join] || 'AND') + ' ' : '') + schedLeafLabel(c, c.op === 'none' ? 'none' : 'any')).join('') : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
     return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
