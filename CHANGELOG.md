@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.37.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.36.0...v1.37.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-676:** IF conditions joined by AND, OR or AND/OR ([5867bf5](https://github.com/CriticalArccx/LaunchPad/commit/5867bf52539b8a47bc55a580096b25524e470c90))
+* **ARC-676:** IF conditions joined by AND, OR or AND/OR ([e1ae6ac](https://github.com/CriticalArccx/LaunchPad/commit/e1ae6acff7a143782f8ba9d7c5d0fc4dceaee38b))
+
 ## [1.36.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.35.0...v1.36.0) (2026-12-09)
 
 
