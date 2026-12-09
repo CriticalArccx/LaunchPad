@@ -50,6 +50,17 @@ const ST_MODULES = [
 ];
 const ST_TITLES = { sched: 'Schedule settings', phase: 'Schedule phase rules', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
 // The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
+// Checklist type groups (ARC-665), as the Sheet's Settings tab has them:
+// [key, label, the switch that turns the column on in the tracker config].
+const ST_TYPE_GROUPS = [
+    ['l2Gate', 'L2 Gate', 'showL2Gate'], ['l2Supp', 'L2 Support', 'showL2Supp'],
+    ['l3Gate', 'L3 Gate', 'showL3Gate'], ['l3Supp', 'L3 Support', 'showL3Supp'],
+    ['l4Gate', 'L4 Gate', 'showL4Gate'], ['l4Supp', 'L4 Support', 'showL4Supp'],
+    ['other', 'Other', null]
+];
+const ST_SHOW_KEYS = ST_TYPE_GROUPS.filter(x => x[2]).map(x => x[2]);
+// The colour a status gets when it has none: its group's (the tracker's defaults).
+const ST_GROUP_COLOR = { 'checklist.open': '#fff9c4', 'checklist.ready': '#c8e6c9', 'checklist.closed': '#81c784', 'issueStatus.open': '#fff9c4', 'issueStatus.closed': '#c8e6c9', 'issuePriority.gating': '#ffcdd2', 'issuePriority.nonGating': '#ffe0b2' };
 const ST_GROUP_CARDS = [
     ['checklist', 'Checklist statuses', 'Checklist status', 'A checklist whose status is in no group counts as Open. A verified checklist counts as Closed.', 'Not assigned (counts as Open)'],
     ['issueStatus', 'Issue statuses', 'Issue status', 'Only issues whose status is in Open count as open items.', 'Not assigned (not open)'],
@@ -229,19 +240,29 @@ async function stLoadPhase(force) {
             typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null
         ]);
         if (res.error) throw res.error;
-        let g = res.data && res.data.config ? schedGroupsFromConfig(res.data.config) : null;
+        const saved = (res.data && res.data.config) || null;
+        let g = saved ? schedGroupsFromConfig(saved) : null;
+        let from = saved;
         P.source = 'saved';
         if (!g || !Object.values(g.checklist).some(l => l.length)) {
             const sheet = await stSheetLists();
-            if (sheet) { g = schedGroupsFromConfig(sheet); P.source = 'sheet'; }
+            if (sheet) { g = schedGroupsFromConfig(sheet); P.source = 'sheet'; from = sheet; }
         }
-        if (!g || !Object.values(g.checklist).some(l => l.length)) P.source = 'default';
+        if (!g || !Object.values(g.checklist).some(l => l.length)) { P.source = 'default'; from = saved; }
         const draft = schedGroupsOrDefault(g);
+        // Colours, checklist type groups and the Gate / Support switches
+        // (ARC-665), from the same place as the lists.
+        draft.colors = stColorsFrom(from);
+        draft.shows = {};
+        ST_SHOW_KEYS.forEach(k => { draft.shows[k] = !(from && from[k] === false); });
+        const savedTypes = saved && saved.checklistTypeGroups && typeof saved.checklistTypeGroups === 'object' ? saved.checklistTypeGroups : null;
+        P.typesSource = savedTypes ? 'saved' : 'suggested';
+        draft.types = savedTypes ? stTypesClean(savedTypes) : stSuggestTypes(Object.keys((schedReady.values || {}).checklistType || {}));
         P.draft = draft;
         // A start from the Sheet or the built-in lists is unsaved until an
-        // admin saves it.
-        P.base = P.source === 'saved' ? JSON.stringify(draft) : '';
-        P.added = { checklist: [], issueStatus: [], issuePriority: [] };
+        // admin saves it; so are suggested checklist type groups.
+        P.base = P.source === 'saved' && savedTypes ? JSON.stringify(draft) : '';
+        P.added = { checklist: [], issueStatus: [], issuePriority: [], ctype: [] };
         P.loaded = true;
     } catch (e) {
         console.warn('Schedule phase rules could not be loaded', e);
@@ -250,6 +271,104 @@ async function stLoadPhase(force) {
         P.loading = false;
         stRender();
     }
+}
+
+// ---------- Colours and checklist types (ARC-665) ----------
+// { 'checklist|not started': '#fff9c4', ... } from a tracker config's lists
+// (saved in LaunchPad, or the Sheet's Settings tab).
+function stColorsFrom(cfg) {
+    const out = {};
+    if (!cfg) return out;
+    const put = (part, list) => (Array.isArray(list) ? list : []).forEach(x => {
+        if (x && typeof x === 'object' && x.name && x.color) out[part + '|' + schedLow(x.name)] = String(x.color);
+    });
+    put('checklist', cfg.openStatuses); put('checklist', cfg.closedStatuses); put('checklist', cfg.cxCompleteStatuses);
+    put('issueStatus', cfg.issueOpenStatuses); put('issueStatus', cfg.issueClosedStatuses);
+    put('issuePriority', cfg.gatingIssues); put('issuePriority', cfg.nonGatingIssues);
+    return out;
+}
+const stColorOf = (P, part, v) => (P.draft.colors || {})[part + '|' + schedLow(v)] || ST_GROUP_COLOR[part + '.' + (stGroupOf(P.draft, part, v) || SCHED_GROUPS[part][0][0])] || '#e0e0e0';
+// The level and Gate / Support a CxAlloy checklist type name suggests:
+// "L2 - TAG" is L2 Gate, "L2A - Receipt" L2 Support, "Level 4" L4 Support.
+// No level in the name: Other.
+function stSuggestType(name) {
+    const n = String(name || '');
+    const m = n.match(/level\s*-?\s*(\d)/i) || n.match(/\bL\s*-?\s*(\d)/i);
+    const lv = m ? m[1] : '';
+    if (!['2', '3', '4'].includes(lv)) return 'other';
+    return 'l' + lv + (/\b(tag|gate)\b/i.test(n) ? 'Gate' : 'Supp');
+}
+function stTypesClean(t) {
+    const out = {};
+    ST_TYPE_GROUPS.forEach(([k]) => { out[k] = schedListNames(t && t[k]); });
+    return out;
+}
+function stSuggestTypes(names) {
+    const out = stTypesClean(null);
+    names.slice().sort((a, b) => a.localeCompare(b)).forEach(n => { out[stSuggestType(n)].push(n); });
+    return out;
+}
+const stTypeGroupOf = (types, v) => { const l = schedLow(v); const hit = ST_TYPE_GROUPS.find(([k]) => (types[k] || []).some(x => schedLow(x) === l)); return hit ? hit[0] : ''; };
+function stMoveType(v, to) {
+    const P = stUI.phase;
+    if (!stIsAdmin() || !P.draft) return;
+    const l = schedLow(v);
+    ST_TYPE_GROUPS.forEach(([k]) => { P.draft.types[k] = (P.draft.types[k] || []).filter(x => schedLow(x) !== l); });
+    if (to && P.draft.types[to]) P.draft.types[to].push(v);
+    P.status = '';
+    stRender();
+}
+// Copy the colours from the project's Google Sheet (Settings tab) onto the
+// statuses with the same names. Unsaved until Save.
+async function stSheetColors() {
+    const P = stUI.phase;
+    if (!stIsAdmin() || !P.draft) return;
+    P.status = 'Reading the Sheet’s colours…';
+    stRender();
+    const sheet = await stSheetLists();
+    if (!sheet) { P.status = 'Not saved: the Sheet’s colours couldn’t be read'; stRender(); return; }
+    const c = stColorsFrom(sheet);
+    let n = 0;
+    Object.keys(c).forEach(k => { if (P.draft.colors[k] !== c[k]) { P.draft.colors[k] = c[k]; n++; } });
+    P.status = n ? `${n} colour${n === 1 ? '' : 's'} copied from the Sheet. Check and save.` : 'The colours already match the Sheet.';
+    stRender();
+}
+
+function stTypesHtml(admin) {
+    const P = stUI.phase;
+    const T = P.draft.types;
+    const dis = admin ? '' : ' disabled';
+    const seen = (schedReady.values || {}).checklistType || {};
+    const names = [];
+    const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
+    Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
+    ST_TYPE_GROUPS.forEach(([k]) => (T[k] || []).forEach(add));
+    (P.added.ctype || []).forEach(add);
+    const cols = ST_TYPE_GROUPS.map(([k, label, show]) => {
+        const on = show ? P.draft.shows[show] !== false : true;
+        const tick = show
+            ? `<label class="st-tgon"><input type="checkbox" data-stc="phshow" data-k="${show}" data-fk="show-${show}"${on ? ' checked' : ''}${dis}><span class="lp-sr">${stEsc(label)} </span>On</label>`
+            : '<span class="cap">Storage only</span>';
+        return `<div class="st-tgcol${on ? '' : ' off'}"><span class="bk-h">${stEsc(label)}</span>${tick}
+          <ul>${(T[k] || []).map(n => `<li>${stEsc(n)}</li>`).join('') || '<li class="cap">None</li>'}</ul></div>`;
+    }).join('');
+    const rows = names.map((v, i) => {
+        const nKey = Object.keys(seen).find(x => schedLow(x) === schedLow(v));
+        const cur = stTypeGroupOf(T, v);
+        return `<tr><th scope="row">${stEsc(v)}</th><td class="cap">${nKey ? seen[nKey] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
+          <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="ctype" data-v="${stEsc(v)}" data-fk="ct-${i}"${dis}>
+            ${ST_TYPE_GROUPS.map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
+            <option value=""${cur ? '' : ' selected'}>Not assigned (Other)</option></select></td></tr>`;
+    }).join('');
+    const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a checklist type" placeholder="Add a checklist type not in the data yet" value="${stEsc(P.newVal.ctype || '')}" data-sti="phaseNew" data-p="ctype" data-fk="phnew-ctype"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="ctype" data-fk="phadd-ctype">Add</button></div>` : '';
+    return `<section class="card" aria-labelledby="st-ph-ctype-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-ph-ctype-h" class="h2">Checklist types</h2>
+          <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the open item rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
+        ${P.typesSource === 'suggested' ? stBanner('No checklist type groups are saved yet, so each type is placed from its name (its level, and Gate if it says Tag or Gate). Check them and save.', 'warn') : ''}
+        <div class="st-tggrid">${cols}</div>
+        <div class="st-phtable"><table><thead><tr><th scope="col">Checklist type</th><th scope="col">In CxAlloy</th><th scope="col">Group</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="cap">No checklist types yet.</td></tr>`}</tbody></table></div>
+        ${addRow}
+      </section>`;
 }
 
 // ---------- Schedule status source (ARC-659) ----------
@@ -365,11 +484,17 @@ async function stSavePhase() {
         const cur = await _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle();
         if (cur.error) throw cur.error;
         const config = schedGroupsToConfig(P.draft, (cur.data && cur.data.config) || {});
+        // Colours as set here (ARC-665): each list entry takes its status's colour.
+        const colorKey = { openStatuses: 'checklist', closedStatuses: 'checklist', cxCompleteStatuses: 'checklist', issueOpenStatuses: 'issueStatus', issueClosedStatuses: 'issueStatus', gatingIssues: 'issuePriority', nonGatingIssues: 'issuePriority' };
+        Object.keys(colorKey).forEach(k => (config[k] || []).forEach(x => { const c = (P.draft.colors || {})[colorKey[k] + '|' + schedLow(x.name)]; if (c) x.color = c; }));
+        config.checklistTypeGroups = stTypesClean(P.draft.types);
+        ST_SHOW_KEYS.forEach(k => { config[k] = P.draft.shows[k] !== false; });
         const { error } = await _supabase.from('launchpad_equipment_tracker_config')
             .upsert({ project_key: key, config, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
         if (error) throw error;
         P.base = JSON.stringify(P.draft);
         P.source = 'saved';
+        P.typesSource = 'saved';
         P.status = 'Saved';
         if (typeof schedSetGroups === 'function' && schedReady.key === key) schedSetGroups(config);
         if (typeof eqUI === 'object' && eqUI && eqUI.key === key) eqUI.key = null; // the tracker reloads its lists
@@ -419,20 +544,23 @@ function stPhaseHtml(admin) {
             // a Gating entry ("1 - High" contains "High").
             const via = !cur && part === 'issuePriority' ? (g.gating || []).find(x => schedLow(x) && schedLow(v).includes(schedLow(x))) : null;
             const noneLabel = via ? `Not assigned (Gating: contains “${via}”)` : none;
-            return `<tr><th scope="row">${stEsc(v)}</th><td class="cap">${n ? seen[n] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
+            const col = stColorOf(P, part, v);
+            return `<tr><th scope="row"><span class="st-sw" style="background: ${stEsc(col)};" aria-hidden="true"></span>${stEsc(v)}</th><td class="cap">${n ? seen[n] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
               <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="phase" data-p="${part}" data-v="${stEsc(v)}" data-fk="ph-${part}-${i}"${dis}>
                 ${SCHED_GROUPS[part].map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
-                <option value=""${cur ? '' : ' selected'}>${stEsc(noneLabel)}</option></select></td></tr>`;
+                <option value=""${cur ? '' : ' selected'}>${stEsc(noneLabel)}</option></select></td>
+              <td><input type="color" class="st-color" aria-label="Colour for ${stEsc(v)}" value="${stEsc(/^#[0-9a-f]{6}$/i.test(col) ? col : '#e0e0e0')}" data-stc="phcolor" data-p="${part}" data-v="${stEsc(v)}" data-fk="pc-${part}-${i}"${dis}></td></tr>`;
         }).join('');
         const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a ${stEsc(colName.toLowerCase())}" placeholder="Add a ${stEsc(colName.toLowerCase())} not in the data yet" value="${stEsc(P.newVal[part] || '')}" data-sti="phaseNew" data-p="${part}" data-fk="phnew-${part}"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="${part}" data-fk="phadd-${part}">Add</button></div>` : '';
         return `<section class="card" aria-labelledby="${id}-h">
             <div class="st-col" style="gap: 4px;"><h2 id="${id}-h" class="h2">${stEsc(title)}</h2><p class="cap">${stEsc(hint)}</p></div>
             ${summary}
-            <div class="st-phtable"><table><thead><tr><th scope="col">${stEsc(colName)}</th><th scope="col">In CxAlloy</th><th scope="col">Group</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="cap">Nothing here yet.</td></tr>`}</tbody></table></div>
+            <div class="st-phtable"><table><thead><tr><th scope="col">${stEsc(colName)}</th><th scope="col">In CxAlloy</th><th scope="col">Group</th><th scope="col">Colour</th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="cap">Nothing here yet.</td></tr>`}</tbody></table></div>
             ${addRow}
           </section>`;
     }).join('');
-    return notes + srcCard + cards;
+    const colorsRow = admin ? `<div class="st-row"><span class="cap">Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>` : '';
+    return notes + srcCard + colorsRow + cards + stTypesHtml(admin);
 }
 
 // ---------- Durations (ARC-658) ----------
@@ -753,11 +881,18 @@ function stOnClick(e) {
             const v = String(P.newVal[part] || '').trim();
             if (!v || !P.draft) return;
             P.newVal[part] = '';
+            if (part === 'ctype') {
+                // A new checklist type starts where its name suggests.
+                if (!P.added.ctype.some(x => schedLow(x) === schedLow(v))) P.added.ctype.push(v);
+                if (!stTypeGroupOf(P.draft.types, v)) stMoveType(v, stSuggestType(v)); else stRender();
+                break;
+            }
             if (!P.added[part].some(x => schedLow(x) === schedLow(v))) P.added[part].push(v);
             // A new entry starts in the first group (Open / Gating).
             if (!stGroupOf(P.draft, part, v)) stMovePhase(part, v, SCHED_GROUPS[part][0][0]); else stRender();
             break;
         }
+        case 'sheetColors': stSheetColors(); break;
         case 'resync': stRunResync(); break;
         case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
@@ -824,6 +959,9 @@ function stOnChange(e) {
             break;
         case 'newAct': S.newAct = v; stRender(); break;
         case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
+        case 'ctype': stMoveType(t.dataset.v, v); break;
+        case 'phshow': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.shows[t.dataset.k] = t.checked; stUI.phase.status = ''; stRender(); } break;
+        case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
         case 'bfield': stMut(d => { const x = d.tree[a].branches[b]; x.field = v; x.value = ((schedReady.fieldValues || {})[v] || [''])[0] || ''; }); break;
         case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
@@ -936,7 +1074,7 @@ function stRender() {
     if (sec === 'sched' && admin && S.draft) status = S.saving ? 'Saving…' : (/^Not saved/.test(S.status) ? S.status : (stDirty() ? 'Unsaved changes' : S.status));
     if (sec === 'app') status = stUI.appStatus;
     const P = stUI.phase;
-    if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? 'Unsaved changes' : P.status));
+    if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? (/copied from the Sheet/.test(P.status) ? P.status : 'Unsaved changes') : P.status));
     status = sec === 'dur' ? stDurStatus(admin) : status;
     const actions = sec === 'dur' ? stDurActions(admin)
         : sec === 'sched' && admin && S.draft && !S.colMissing
