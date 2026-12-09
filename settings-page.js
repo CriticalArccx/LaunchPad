@@ -48,7 +48,7 @@ const ST_MODULES = [
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule settings', phase: 'Schedule phase rules', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+const ST_TITLES = { sched: 'Schedule settings', phase: 'Schedule phase rules', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
 // The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
 const ST_GROUP_CARDS = [
     ['checklist', 'Checklist statuses', 'Checklist status', 'A checklist whose status is in no group counts as Open. A verified checklist counts as Closed.', 'Not assigned (counts as Open)'],
@@ -61,6 +61,7 @@ const stUI = {
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
     phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
+    dur: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', paste: '', pasteOpen: false, pasteMsg: '', newType: '' },
     appStatus: ''
 };
 
@@ -136,6 +137,7 @@ if (typeof updatePageBand === 'function') {
 function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
     if (stUI.sec === 'phase') stLoadPhase();
+    if (stUI.sec === 'dur') stLoadDur();
     if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
 }
 
@@ -360,6 +362,185 @@ function stPhaseHtml(admin) {
     return notes + cards;
 }
 
+// ---------- Durations (ARC-658) ----------
+// Hours per asset type for each phase: the table that was the "Duration"
+// tab in the project's Google Sheet. Kept in
+// launchpad_schedule_config.durations as { headers, rows }, laid out as the
+// tab was, so the central engine reads it the same way and writes the
+// Schedule's Duration ("N hours") into LP_Data.
+const ST_DUR_HEADERS = ['Asset Type', 'Duration L2', 'Duration L3', 'Duration L4'];
+const ST_DUR_PHASES = ['L2', 'L3', 'L4'];
+// Hours as typed: '' (none) or a number of hours, 0 or more.
+function stDurHours(v) {
+    const s = String(v == null ? '' : v).trim().replace(/\s*(hours?|hrs?|h)$/i, '');
+    if (s === '') return '';
+    const n = Number(s);
+    return isFinite(n) && n >= 0 ? n : null;
+}
+// { headers, rows } (or the tab's own layout) to [{ type, L2, L3, L4 }].
+function stDurFromTable(t) {
+    if (!t || !Array.isArray(t.headers)) return [];
+    const h = t.headers.map(x => String(x == null ? '' : x).trim().toLowerCase());
+    const col = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i !== -1) return i; } return -1; };
+    const ti = col('asset types', 'asset type');
+    const pi = { L2: col('duration l2', 'l2'), L3: col('duration l3', 'l3'), L4: col('duration l4', 'l4') };
+    if (ti === -1) return [];
+    const out = [];
+    (Array.isArray(t.rows) ? t.rows : []).forEach(r => {
+        const type = String((r || [])[ti] == null ? '' : r[ti]).trim();
+        if (!type || out.some(x => schedLow(x.type) === schedLow(type))) return;
+        const o = { type };
+        ST_DUR_PHASES.forEach(p => { const v = pi[p] === -1 ? '' : stDurHours(r[pi[p]]); o[p] = v == null ? '' : v; });
+        out.push(o);
+    });
+    return out;
+}
+// What is saved: rows with a type and at least one duration.
+function stDurToTable(rows) {
+    return {
+        headers: ST_DUR_HEADERS.slice(),
+        rows: (rows || []).filter(r => String(r.type || '').trim() && ST_DUR_PHASES.some(p => r[p] !== '' && r[p] != null))
+            .map(r => [String(r.type).trim()].concat(ST_DUR_PHASES.map(p => r[p] === '' || r[p] == null ? '' : Number(r[p]))))
+    };
+}
+// The asset types in the project's CxAlloy data that have no row yet.
+function stDurAddTypes(rows) {
+    ((schedReady.fieldValues || {})['Asset type'] || []).forEach(t => {
+        if (t && !rows.some(x => schedLow(x.type) === schedLow(t))) rows.push({ type: t, L2: '', L3: '', L4: '' });
+    });
+    return rows;
+}
+const stDurSerial = rows => JSON.stringify(stDurToTable(rows));
+const stDurDirty = () => !!stUI.dur.draft && stDurSerial(stUI.dur.draft) !== stUI.dur.base;
+const stDurBad = () => (stUI.dur.draft || []).some(r => ST_DUR_PHASES.some(p => r[p] === null));
+
+async function stLoadDur(force) {
+    const D = stUI.dur;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || D.loading || (D.key === key && D.loaded && !force)) return;
+    D.loading = true; D.key = key; D.err = ''; D.status = ''; D.colMissing = false;
+    stRender();
+    try {
+        const [res] = await Promise.all([
+            _supabase.from('launchpad_schedule_config').select('durations').eq('project_key', key).maybeSingle(),
+            typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null
+        ]);
+        if (res.error && res.error.code === '42703') D.colMissing = true;
+        else if (res.error) throw res.error;
+        const saved = stDurFromTable(res.data && res.data.durations);
+        D.base = stDurSerial(saved);
+        D.saved = saved.length > 0;
+        D.draft = stDurAddTypes(saved);
+        D.loaded = true;
+    } catch (e) {
+        console.warn('Schedule durations could not be loaded', e);
+        D.err = 'The durations could not be loaded. Check your connection and try again.';
+        D.draft = null;
+    } finally {
+        D.loading = false;
+        stRender();
+    }
+}
+
+// Rows pasted from the Sheet's Duration tab (or any table): tab-separated,
+// type then L2, L3, L4 hours. A header row, if there is one, says which
+// column is which. Types already listed get the pasted hours.
+function stDurPaste() {
+    const D = stUI.dur;
+    if (!stIsAdmin() || !D.draft) return;
+    const lines = String(D.paste || '').split(/\r?\n/).map(l => l.split('\t')).filter(c => c.some(x => String(x).trim()));
+    if (!lines.length) { D.pasteMsg = 'Nothing to import: paste the rows first.'; stRender(); return; }
+    const first = lines[0].map(x => String(x).trim().toLowerCase());
+    const hasHead = first.some(x => /type/.test(x)) && first.some(x => /l\s*[234]/.test(x));
+    const table = hasHead
+        ? { headers: lines[0].map(x => String(x).trim().replace(/^duration\s*/i, 'Duration ').replace(/^asset\s*types?$/i, 'Asset Type')), rows: lines.slice(1) }
+        : { headers: ST_DUR_HEADERS, rows: lines };
+    const got = stDurFromTable(table);
+    let bad = 0;
+    table.rows.forEach(r => { if (r.slice(1).some(v => stDurHours(v) === null)) bad++; });
+    if (!got.length) { D.pasteMsg = 'No rows found. Paste the type in the first column and the L2, L3 and L4 hours after it, separated by tabs (as copied from a Sheet).'; stRender(); return; }
+    let added = 0, changed = 0;
+    got.forEach(g => {
+        const cur = D.draft.find(x => schedLow(x.type) === schedLow(g.type));
+        if (cur) { ST_DUR_PHASES.forEach(p => { cur[p] = g[p]; }); changed++; }
+        else { D.draft.push(g); added++; }
+    });
+    D.paste = '';
+    D.pasteOpen = false;
+    D.pasteMsg = '';
+    D.status = `Imported ${got.length} type${got.length === 1 ? '' : 's'} (${added} new, ${changed} updated)` + (bad ? `; ${bad} row${bad === 1 ? '' : 's'} had hours that aren't numbers and were left blank` : '') + '. Check and save.';
+    stRender();
+}
+
+async function stSaveDur() {
+    const D = stUI.dur;
+    if (!stIsAdmin() || !D.draft || D.saving || D.colMissing || stDurBad()) return;
+    const key = LP_CONFIG.projectKey;
+    const durations = stDurToTable(D.draft);
+    D.saving = true; D.status = 'Saving…';
+    stRender();
+    try {
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .upsert({ project_key: key, durations, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) {
+            if (error.code === '42703') { D.colMissing = true; D.status = ''; }
+            else D.status = 'Not saved: ' + (error.message || 'try again');
+            return;
+        }
+        D.base = JSON.stringify(durations);
+        D.saved = durations.rows.length > 0;
+        D.status = 'Saved';
+    } catch (e) {
+        D.status = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        D.saving = false;
+        stRender();
+    }
+}
+
+function stDiscardDur() {
+    const D = stUI.dur;
+    const t = JSON.parse(D.base || '{"headers":[],"rows":[]}');
+    D.draft = stDurAddTypes(stDurFromTable(t));
+    D.status = 'Changes discarded';
+    stRender();
+}
+
+function stDurHtml(admin) {
+    const D = stUI.dur;
+    if (D.err) return `<div class="lp-empty">${stEsc(D.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
+    if (!D.draft) return `<div class="lp-empty">${D.loading ? 'Loading the durations…' : 'Open a project to see its durations.'}</div>`;
+    const dis = admin && !D.colMissing ? '' : ' disabled';
+    const types = new Set(((schedReady.fieldValues || {})['Asset type'] || []).map(schedLow));
+    const notes = stBanner('How many hours each asset type takes in each phase. The central Google Sheet engine uses them for the Duration on each Schedule line. An asset type with no hours gets no duration.')
+        + (D.colMissing ? stBanner('Durations can\'t be saved yet: run <code>sync/schedule_durations.sql</code> in Supabase once.', 'warn') : '')
+        + (!D.saved && !D.colMissing ? stBanner('This project has no durations saved in LaunchPad yet, so the engine still uses its Google Sheet\'s Duration tab. To start from that tab, copy its rows (with the header row) and use <b>Paste from the Sheet</b>.', 'warn') : '')
+        + (!admin ? stBanner('Only project admins can change the durations.') : '')
+        + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so only the asset types already saved are listed.', 'warn') : '');
+    const rows = D.draft.map((r, i) => {
+        const cells = ST_DUR_PHASES.map(p => {
+            const bad = r[p] === null;
+            const shown = bad ? (r['_raw' + p] || '') : r[p];
+            return `<td><input class="input st-hrs${bad ? ' bad' : ''}" type="text" inputmode="decimal" aria-label="${stEsc(r.type)} ${p} hours" aria-invalid="${bad}" value="${stEsc(shown)}" placeholder="—" data-sti="durHrs" data-i="${i}" data-p="${p}" data-fk="dur-${i}-${p}"${dis}></td>`;
+        }).join('');
+        const inData = types.has(schedLow(r.type));
+        return `<tr><th scope="row">${stEsc(r.type)}${inData ? '' : ' <span class="cap" title="No asset of this type in the CxAlloy data right now">(not in CxAlloy)</span>'}</th>${cells}</tr>`;
+    }).join('');
+    const addRow = admin && !D.colMissing ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add an asset type" placeholder="Add an asset type not in the data yet" value="${stEsc(D.newType)}" data-sti="durNew" data-fk="durnew"><button type="button" class="btn btn-outline" data-st="durAdd" data-fk="duradd">Add</button>
+        <span class="st-grow"></span><button type="button" class="btn btn-outline" data-st="durPasteOpen" data-fk="durpaste" aria-expanded="${D.pasteOpen}">Paste from the Sheet</button></div>` : '';
+    const paste = admin && D.pasteOpen ? `<div class="st-col" style="gap: 8px;">
+        <label class="cap" for="st-durpaste">Copy the Duration tab's rows in the Sheet (with its header row) and paste them here. Types already listed take the pasted hours.</label>
+        <textarea id="st-durpaste" class="input st-paste" rows="6" data-sti="durPaste" data-fk="durpastebox" placeholder="Asset Type&#9;Duration L2&#9;Duration L3&#9;Duration L4">${stEsc(D.paste)}</textarea>
+        ${D.pasteMsg ? `<p class="cap st-err" role="alert">${stEsc(D.pasteMsg)}</p>` : ''}
+        <div class="st-row"><button type="button" class="btn btn-primary" data-st="durImport" data-fk="durimport">Import rows</button><button type="button" class="btn btn-outline" data-st="durPasteOpen" data-fk="durpastecancel">Cancel</button></div>
+      </div>` : '';
+    return notes + `<section class="card" aria-labelledby="st-dur-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-dur-h" class="h2">Hours by asset type</h2><p class="cap">Hours, for example 4 or 1.5. Leave a phase blank for no duration.</p></div>
+        ${addRow}${paste}
+        <div class="st-phtable st-durtable"><table><thead><tr><th scope="col">Asset type</th>${ST_DUR_PHASES.map(p => `<th scope="col">${p} hours</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="4" class="cap">No asset types yet. Add one, or paste from the Sheet.</td></tr>`}</tbody></table></div>
+      </section>`;
+}
+
 // ---------- Saving (open item rules) ----------
 const stDirty = () => !!stUI.sched.draft && JSON.stringify(stUI.sched.draft) !== stUI.sched.base;
 
@@ -480,9 +661,20 @@ function stOnClick(e) {
     switch (act) {
         case 'go': stGo(t.dataset.sec); break;
         case 'nav': stAction(t.dataset.v); break;
-        case 'save': stUI.sec === 'phase' ? stSavePhase() : stSave(); break;
-        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stDiscard(); break;
-        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stUI.sec === 'phase' ? stLoadPhase(true) : stLoadSched(true); break;
+        case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stSave(); break;
+        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stDiscard(); break;
+        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
+        case 'durPasteOpen': stUI.dur.pasteOpen = !stUI.dur.pasteOpen; stUI.dur.pasteMsg = ''; stRender(); break;
+        case 'durImport': stDurPaste(); break;
+        case 'durAdd': {
+            const D = stUI.dur, v = String(D.newType || '').trim();
+            if (!stIsAdmin() || !D.draft || !v) break;
+            if (!D.draft.some(x => schedLow(x.type) === schedLow(v))) D.draft.push({ type: v, L2: '', L3: '', L4: '' });
+            D.newType = '';
+            D.status = '';
+            stRender();
+            break;
+        }
         case 'phaseAdd': {
             const P = stUI.phase, part = t.dataset.p;
             const v = String(P.newVal[part] || '').trim();
@@ -577,10 +769,24 @@ function stOnChange(e) {
 function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
+    if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
+    if (e.target.dataset.sti === 'durPaste') stUI.dur.paste = e.target.value;
+    if (e.target.dataset.sti === 'durHrs') {
+        const D = stUI.dur, r = D.draft && D.draft[+e.target.dataset.i], p = e.target.dataset.p;
+        if (!r || !stIsAdmin()) return;
+        r[p] = stDurHours(e.target.value);
+        r['_raw' + p] = e.target.value;
+        const bad = r[p] === null;
+        e.target.classList.toggle('bad', bad);
+        e.target.setAttribute('aria-invalid', String(bad));
+        D.status = '';
+        stRenderHead();
+    }
 }
 
 function stOnKey(e) {
     if (e.key === 'Enter' && e.target.dataset.sti === 'newType') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="addType"]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.dataset.sti === 'durNew') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="durAdd"]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.dataset.sti === 'phaseNew') { e.preventDefault(); const b = document.querySelector(`#st-ds [data-st="phaseAdd"][data-p="${e.target.dataset.p}"]`); if (b) b.click(); return; }
     // Theme radios: arrow keys move the choice.
     const r = e.target.closest('.theme-opt');
@@ -657,7 +863,9 @@ function stRender() {
     if (sec === 'app') status = stUI.appStatus;
     const P = stUI.phase;
     if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? 'Unsaved changes' : P.status));
-    const actions = sec === 'sched' && admin && S.draft && !S.colMissing
+    status = sec === 'dur' ? stDurStatus(admin) : status;
+    const actions = sec === 'dur' ? stDurActions(admin)
+        : sec === 'sched' && admin && S.draft && !S.colMissing
         ? `${stDirty() && !S.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`
         : sec === 'phase' && admin && P.draft
         ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save phase rules</button>`
@@ -670,10 +878,38 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
         </div>
       </div>`;
     if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
+}
+
+// Durations: the status text and Save buttons. Typing hours updates only
+// these (stRenderHead), so the field being typed in isn't redrawn.
+function stDurStatus(admin) {
+    const D = stUI.dur;
+    if (!admin || !D.draft || D.colMissing) return '';
+    if (D.saving) return 'Saving…';
+    if (/^Not saved/.test(D.status)) return D.status;
+    if (stDurBad()) return 'Not saved: hours must be a number, 0 or more';
+    return stDurDirty() ? (/^Imported/.test(D.status) ? D.status : 'Unsaved changes') : D.status;
+}
+function stDurActions(admin) {
+    const D = stUI.dur;
+    if (!admin || !D.draft || D.colMissing) return '';
+    return `${stDurDirty() && !D.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDurDirty() || D.saving || stDurBad() ? ' disabled' : ''}>Save durations</button>`;
+}
+function stRenderHead() {
+    const box = document.getElementById('st-ds');
+    const head = box && box.querySelector('.st-headrow');
+    if (!head || stUI.sec !== 'dur') return;
+    const admin = stIsAdmin();
+    const status = stDurStatus(admin);
+    const st = head.querySelector('.st-saved');
+    st.textContent = status;
+    st.className = 'st-saved' + (/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' || /^Imported/.test(status) ? ' warn' : ''));
+    head.querySelectorAll('.btn').forEach(b => b.remove());
+    head.insertAdjacentHTML('beforeend', stDurActions(admin));
 }
 
 function stNavHtml(admin) {
@@ -682,7 +918,7 @@ function stNavHtml(admin) {
     const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
-        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}${b('phase', 'Phase rules')}
+        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}${b('phase', 'Phase rules')}${b('dur', 'Durations')}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
@@ -690,7 +926,7 @@ function stNavHtml(admin) {
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
-        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}${opt('sec:phase', 'Phase rules')}</optgroup>
+        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}${opt('sec:phase', 'Phase rules')}${opt('sec:dur', 'Durations')}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}

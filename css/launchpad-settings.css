@@ -56,6 +56,12 @@
 .st-ds .st-phtable td:nth-child(2) { width: 90px; }
 .st-ds .st-phtable td:nth-child(3) { width: 260px; }
 .st-ds .st-phtable .sel { max-width: 260px; width: 100%; }
+/* Durations (ARC-658): one hours field per phase. */
+.st-ds .st-durtable td:nth-child(2), .st-ds .st-durtable td:nth-child(3), .st-ds .st-durtable td:nth-child(4) { width: 120px; }
+.st-ds .st-durtable .st-hrs { width: 100%; max-width: 110px; text-align: right; }
+.st-ds .st-durtable .st-hrs.bad { border-color: var(--workflow-failure-badgetext, #c62828); }
+.st-ds .st-paste { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+.st-ds .st-err { color: var(--workflow-failure-badgetext, #c62828); }
 .st-ds .st-inlink { all: unset; cursor: pointer; color: #1f5c33; font-weight: 600; text-decoration: underline; }
 .st-ds .st-inlink:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
 body.dark-mode .st-ds .st-phtable th, body.dark-mode .st-ds .st-phtable td { border-color: #3a3d40; }
