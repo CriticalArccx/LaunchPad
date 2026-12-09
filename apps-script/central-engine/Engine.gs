@@ -54,7 +54,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.3.0';
+const ENGINE_VERSION = '3.4.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1074,6 +1074,10 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
       config[k] = (Array.isArray(statusLists[k]) ? statusLists[k] : [])
         .map(x => x && typeof x === 'object' ? { name: String(x.name == null ? '' : x.name).trim(), color: String(x.color || '').trim() || defaults[k] } : { name: String(x == null ? '' : x).trim(), color: defaults[k] })
         .filter(x => x.name !== '');
+    });
+    // The Gate / Support switches set in LaunchPad's Phase rules (ARC-665).
+    ['showL2Gate', 'showL3Gate', 'showL4Gate', 'showL2Supp', 'showL3Supp', 'showL4Supp'].forEach(k => {
+      if (typeof statusLists[k] === 'boolean') config[k] = statusLists[k];
     });
   }
   if (config.openStatuses.length === 0) config.openStatuses = [{ name: 'Open', color: '#fff9c4' }];

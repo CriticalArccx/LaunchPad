@@ -1838,6 +1838,10 @@ export class EquipmentTrackerView extends HTMLElement {
             phaseRules: newPhaseRules
         };
 
+        // Keep the settings this screen doesn't edit (checklist type groups
+        // and colours from Settings > Phase rules, ARC-665): the save writes
+        // the whole config, so start from what is saved.
+        const savedConfig = await this.fetchTrackerConfig();
         try {
             const [sheetResp, supabaseResult] = await Promise.all([
                 fetch(this.API_URL, {
@@ -1849,7 +1853,7 @@ export class EquipmentTrackerView extends HTMLElement {
                 // it — the Sheet stays the source of truth for rules).
                 this._supabase.from('launchpad_equipment_tracker_config').upsert({
                     project_key: this.PROJECT_KEY,
-                    config: payload,
+                    config: Object.assign({}, savedConfig || {}, payload),
                     // This view isn't currently passed the logged-in user's
                     // email (unlike bridge.html's ?email= param) — wire that up
                     // via index.html's mount attributes if you want real attribution here.

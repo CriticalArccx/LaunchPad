@@ -305,7 +305,7 @@ function schedSetData(d, sealRows) {
         (list || []).forEach(x => { const v = String(x[f] == null ? '' : x[f]).trim(); if (v) o[v] = (o[v] || 0) + 1; });
         return o;
     };
-    schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority') };
+    schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority'), checklistType: seen(d.checklists, 'type_name') };
     schedReady.clTypes = [...types].sort();
     schedReady.fieldValues = {};
     Object.keys(fv).forEach(f => { schedReady.fieldValues[f] = [...fv[f]].sort(); });
@@ -365,8 +365,21 @@ function schedIssueOpen(i) {
 function schedTypeMatch(ctype, c) {
     if (!ctype || ctype === 'Any type') return true;
     const t = schedLow(c.type_name || c.checklist_type);
-    if (ctype === SCHED_GATE_TYPE) return /\b(tag|gate)\b/.test(t);
+    if (ctype === SCHED_GATE_TYPE) {
+        // The Gate types set in Phase rules (ARC-665), else any type with
+        // "Tag" or "Gate" in its name, as before.
+        const gates = schedGateTypes();
+        return gates ? gates.has(t) : /\b(tag|gate)\b/.test(t);
+    }
     return t === schedLow(ctype);
+}
+// The checklist type names in an L2/L3/L4 Gate group (Phase rules,
+// checklistTypeGroups in the tracker config), or null if none are set.
+function schedGateTypes() {
+    const g = schedReady.groupsConfig && schedReady.groupsConfig.checklistTypeGroups;
+    if (!g || typeof g !== 'object') return null;
+    const names = ['l2Gate', 'l3Gate', 'l4Gate'].reduce((a, k) => a.concat(Array.isArray(g[k]) ? g[k] : []), []).map(schedLow).filter(Boolean);
+    return names.length ? new Set(names) : null;
 }
 
 // Seal states for the open item rules, from the Tamper Seal log's own

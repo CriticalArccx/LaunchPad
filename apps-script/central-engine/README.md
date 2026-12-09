@@ -52,6 +52,7 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 |---|---|---|---|
 | Status lists (ARC-632) | Settings > Schedule > Phase rules | open / complete counts, gating issues | Settings |
 | Schedule phase rules (ARC-633) | Schedule config > Phase rules | LP_Data (the Schedule's Status column) | Phase Rules LP |
+| Gate / Support switches (ARC-665) | Settings > Schedule > Phase rules > Checklist types | which Gate / Support columns the Equipment Tracker shows | Settings (L2 Gate ... L4 Support) |
 | Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
 
 The Equipment Tracker's own Phase Rules, the checklist types (Asset
