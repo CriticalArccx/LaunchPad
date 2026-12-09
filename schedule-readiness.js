@@ -369,13 +369,26 @@ function schedIssueOpen(i) {
 function schedTypeMatch(ctype, c) {
     if (!ctype || ctype === 'Any type') return true;
     const t = schedLow(c.type_name || c.checklist_type);
-    if (ctype === SCHED_GATE_TYPE) {
-        // The Gate types set in Phase rules (ARC-665), else any type with
-        // "Tag" or "Gate" in its name, as before.
-        const gates = schedGateTypes();
-        return gates ? gates.has(t) : /\b(tag|gate)\b/.test(t);
-    }
+    if (ctype === SCHED_GATE_TYPE) return schedIsGateCl(c);
+    if (ctype === SCHED_SUPPORT_TYPE) return !schedIsGateCl(c);
     return t === schedLow(ctype);
+}
+// Support (ARC-667): every checklist at the level that isn't its Gate.
+const SCHED_SUPPORT_TYPE = 'Support';
+// Is a level's Gate turned on (Phase rules > Checklist types)? On unless
+// switched off.
+function schedGateOn(lv) {
+    const cfg = schedReady.groupsConfig;
+    return !(cfg && cfg['showL' + String(lv).replace(/^L/i, '') + 'Gate'] === false);
+}
+// A Gate checklist: its level's Gate is on and its type is a Gate type (set
+// in Phase rules, ARC-665), else, with none set, "Tag" or "Gate" in the name.
+function schedIsGateCl(c) {
+    const lv = schedLevelOf(c);
+    if (lv && !schedGateOn(lv)) return false;
+    const t = schedLow(c.type_name || c.checklist_type);
+    const gates = schedGateTypes();
+    return gates ? gates.has(t) : /\b(tag|gate)\b/.test(t);
 }
 // The checklist type names in an L2/L3/L4 Gate group (Phase rules,
 // checklistTypeGroups in the tracker config), or null if none are set.

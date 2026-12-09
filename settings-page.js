@@ -588,7 +588,7 @@ function stTypesHtml(admin) {
         const nKey = Object.keys(seen).find(x => schedLow(x) === schedLow(v));
         const cur = stTypeGroupOf(T, v);
         return `<tr><th scope="row">${stEsc(v)}</th><td class="cap">${nKey ? seen[nKey] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
-          <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="ctype" data-v="${stEsc(v)}" data-fk="ct-${i}"${dis}>
+          <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="ctgroup" data-v="${stEsc(v)}" data-fk="ct-${i}"${dis}>
             ${ST_TYPE_GROUPS.map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
             <option value=""${cur ? '' : ' selected'}>Not assigned (Other)</option></select></td></tr>`;
     }).join('');
@@ -1199,7 +1199,7 @@ function stOnChange(e) {
             break;
         case 'newAct': S.newAct = v; stRender(); break;
         case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
-        case 'ctype': stMoveType(t.dataset.v, v); break;
+        case 'ctgroup': stMoveType(t.dataset.v, v); break;
         case 'lpOn': stLpMut(L => { L.rows[+t.dataset.r][0] = t.checked; }); break;
         case 'lpInc': stLpMut(L => { const col = stLpEnsureCol(t.dataset.k); if (col !== -1) L.rows[+t.dataset.r][col] = t.checked; }); break;
         case 'lpColor': stLpMut(L => { L.rows[+t.dataset.r][+t.dataset.c] = v; }); break;
@@ -1467,7 +1467,16 @@ function stSchedHtml(admin) {
     // Rule tree.
     const FIELDS = Object.keys(SCHED_FIELD_KEYS);
     const allOpen = D.tree.length && D.tree.every(a => S.open[a.id]);
-    const typeOpts = ['Any type'].concat(D.types);
+    // A checklist check's type (ARC-667): Gate, only where that level's
+    // Gate is turned on in Phase rules > Checklist types, or Support (every
+    // other checklist at that level). A type saved before stays listed.
+    const typeSel = lf => {
+        const lv = String(lf.level || 'L2').replace(/^L/i, '');
+        const opts = [['Any type', 'Any type']].concat(schedGateOn(lv) ? [[SCHED_GATE_TYPE, 'Gate']] : [], [[SCHED_SUPPORT_TYPE, 'Support']]);
+        const cur = lf.ctype || 'Any type';
+        if (!opts.some(o => o[0] === cur)) opts.push([cur, cur === SCHED_GATE_TYPE ? 'Gate (turned off for this level)' : cur]);
+        return opts.map(([v, label]) => `<option value="${stEsc(v)}"${v === cur ? ' selected' : ''}>${stEsc(label)}</option>`).join('');
+    };
     const acts = D.tree.map((a, ai) => {
         const isOpen = !!S.open[a.id];
         const nl = a.branches.reduce((n, b) => n + b.leaves.length, 0);
@@ -1490,7 +1499,7 @@ function stSchedHtml(admin) {
                 const fk = k => `data-fk="${k}-${lf.id}"`;
                 return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
                     <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
-                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${stOpt(typeOpts, lf.ctype || 'Any type')}</select>` : ''}
+                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>
                     <span class="arrow" aria-hidden="true">→</span>
@@ -1566,7 +1575,8 @@ function stSchedHtml(admin) {
         <p class="cap">Try the rules${admin && stDirty() ? ', including unsaved changes,' : ''} on this week's schedule lines.</p>
         ${pvOut}
       </aside>`;
-    return notes + typesCard + `<div class="split">${treeCard}${preview}</div>`;
+    const typesNote = stBanner('A checklist check\'s type is Gate or Support. Which CxAlloy checklist types are Gate, and whether each level\'s Gate is on, is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button> (Checklist types); every other checklist at that level is Support.');
+    return notes + typesNote + `<div class="split">${treeCard}${preview}</div>`;
 }
 
 // ---------- Phase rules (read-only, from the project's Google Sheet) ----------
