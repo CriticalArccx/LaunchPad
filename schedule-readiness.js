@@ -79,7 +79,7 @@ const SCHED_GATE_TYPE = 'Gate (Tag)';
 // Branch condition fields, read from the asset's CxAlloy equipment record.
 const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 
-const schedReady = { key: null, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {}, groups: null, groupsConfig: null, values: { checklist: {}, issueStatus: {}, issuePriority: {} } };
+const schedReady = { key: null, engine: false, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {}, groups: null, groupsConfig: null, values: { checklist: {}, issueStatus: {}, issuePriority: {} } };
 
 const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
@@ -231,15 +231,20 @@ async function schedReadinessLoad() {
     schedReady.promise = (async () => {
         await schedSheetLoad(key);
         try {
-            const [rulesRes, dashRes, sealRes, groupsRes] = await Promise.all([
+            const [rulesRes, dashRes, sealRes, groupsRes, sourceRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
                 _supabase.from('launchpad_dashboard_data').select('data, synced_at').eq('project_key', key).maybeSingle(),
                 // Tamper Seals off for this project: no seal checks anywhere.
                 LP_CONFIG.tablePrefix && (typeof lpModuleOn !== 'function' || lpModuleOn('tamperseals')) ? _supabase.from(T('Assets')).select('asset_name, status') : Promise.resolve({ data: [] }),
                 // Phase rules (status groups). If they can't be read, the
                 // built-in lists are used, as before.
-                _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle()
+                _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle(),
+                // Schedule status source (ARC-659). Read on its own, so a
+                // missing column (SQL not run) or a failed read leaves the
+                // live behaviour on and nothing else is affected.
+                Promise.resolve(_supabase.from('launchpad_schedule_config').select('status_source').eq('project_key', key).maybeSingle()).catch(e => ({ error: e }))
             ]);
+            schedReady.engine = !!(sourceRes && !sourceRes.error && sourceRes.data && sourceRes.data.status_source === 'engine');
             if (groupsRes && groupsRes.error) console.warn('Phase rules could not be loaded; using the built-in status lists', groupsRes.error);
             schedSetGroups(groupsRes && !groupsRes.error && groupsRes.data ? groupsRes.data.config : null);
             // A failed read must not look like "no open items" (every line Ready).
@@ -436,8 +441,31 @@ function schedEvalActivity(act, rec, assetText, cfg) {
 //     items are open items ("L2 checklists: 2 open"); warnings are checks
 //     set to "Warning" that found something (the line stays Ready).
 //     byCat maps each check (cats = check ids) to what it found.
+// Schedule status source (ARC-659), set per project in Settings > Schedule
+// > Phase rules:
+//   'live' (default): LaunchPad's open item rules mark each line, as before.
+//   'engine': the line's status (worked out by the central engine from the
+//   Schedule phase rules, read from the site Sheet) marks it. The open item
+//   rules are kept but not used. A line is open when its status shows as a
+//   red (failure) badge under the Status badge rules, e.g. "L2 Open: ..." or
+//   "L2 Incomplete"; anything else, or no status, is ready.
+// The live version stays exactly as it was until an admin switches a
+// project over, and can be switched back at any time.
+const schedStripHtml = t => String(t == null ? '' : t).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+function schedEngineResult(r) {
+    const text = schedStripHtml(schedLineStatus(r));
+    if (!text) return { engine: true, ready: true, noStatus: true, status: '', items: [], warnings: [] };
+    const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(text) : '';
+    const open = tone === 'failure';
+    // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1"
+    const i = text.indexOf(':');
+    const parts = (i === -1 ? '' : text.slice(i + 1)).split('|').map(x => x.trim()).filter(Boolean);
+    return { engine: true, ready: !open, status: text, items: open ? (parts.length ? parts : [text]) : [], warnings: [] };
+}
+
 function schedReadinessForLine(r) {
     if (!schedReady.loaded) return null;
+    if (schedReady.engine) return schedEngineResult(r);
     const act = schedRuleFor(r.activity);
     if (!act) return null;
     const cats = [];
@@ -459,7 +487,7 @@ function schedLineIsReady(res) {
 }
 
 function schedReadinessForRow(row) {
-    return schedReadinessForLine({ activity: schedCellValue(row, 3), asset: schedCellValue(row, 4) });
+    return schedReadinessForLine({ activity: schedCellValue(row, 3), asset: schedCellValue(row, 4), status: schedCellValue(row, 5) });
 }
 
 // The open items behind each old check key, for one asset (asset panel).
@@ -560,9 +588,10 @@ function schedPaintReadiness() {
         const w = (res && res.warnings) || [];
         const open = res && !res.noMatch && !res.ready;
         cell.setAttribute('data-lp-rules', open ? 'open' : 'ready');
+        const by = res && res.engine ? 'the engine\'s status (phase rules)' : 'LaunchPad\'s open item rules';
         cell.setAttribute('title', open
-            ? 'Open items (LaunchPad rules):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
-            : 'Ready by LaunchPad\'s open item rules' + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
+            ? 'Open items (' + by + '):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
+            : 'Ready by ' + by + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : ''));
     });
     if (!schedReady.loaded) return;
     // Week headers: "n with open items" (LaunchPad's rules).
@@ -667,6 +696,23 @@ function schedRenderDrawerOpenItems(el, row) {
     box.hidden = false;
     box.style.borderColor = '';
     box.style.background = '';
+    if (res && res.engine) {
+        // Engine status source (ARC-659): the open items are the ones the
+        // line's status lists.
+        box.style.borderColor = res.ready ? '#74c690' : '#ee8080';
+        box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
+        box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${res.items.length ? ' alert' : ''}">${res.items.length}</span></div>
+          <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Phase rules in Settings</button>' : ''}</span>
+          ${res.noStatus ? `<span class="lp-oi-sub">This line has no status yet, so it shows Ready.</span>`
+            : res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line (${schedEsc(res.status)}).</span>`
+            : res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('')}`;
+        const ed = box.querySelector('.lp-oi-edit');
+        if (ed) ed.onclick = () => {
+            if (typeof schedCloseDrawer === 'function') schedCloseDrawer();
+            if (typeof lpOpenSettings === 'function') lpOpenSettings('phase');
+        };
+        return;
+    }
     if (!res) {
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3></div>
           <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the line shows Ready.</span>

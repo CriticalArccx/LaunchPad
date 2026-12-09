@@ -56,6 +56,23 @@
 .st-ds .st-phtable td:nth-child(2) { width: 90px; }
 .st-ds .st-phtable td:nth-child(3) { width: 260px; }
 .st-ds .st-phtable .sel { max-width: 260px; width: 100%; }
+/* Durations (ARC-658): one hours field per phase. */
+.st-ds .st-durtable td:nth-child(2), .st-ds .st-durtable td:nth-child(3), .st-ds .st-durtable td:nth-child(4) { width: 120px; }
+.st-ds .st-durtable .st-hrs { width: 100%; max-width: 110px; text-align: right; }
+.st-ds .st-durtable .st-hrs.bad { border-color: var(--workflow-failure-badgetext, #c62828); }
+.st-ds .st-paste { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12px; resize: vertical; }
+.st-ds .st-err { color: var(--workflow-failure-badgetext, #c62828); }
+/* Schedule status source (ARC-659). */
+.st-ds .st-srcopts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; }
+.st-ds .st-srcopt { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1.5px solid #d6d3cb; border-radius: 12px; background: #fff; cursor: pointer; }
+.st-ds .st-srcopt.on { border-color: #4ebd4f; box-shadow: 0 0 0 2px #4ebd4f; }
+.st-ds .st-srcopt input { margin-top: 3px; accent-color: #358537; }
+.st-ds .st-srcopt:has(input:disabled) { cursor: default; opacity: .85; }
+.st-ds .st-checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.st-ds .st-checks li.ok span { color: #358537; font-weight: 700; }
+.st-ds .st-checks li.no span { color: var(--workflow-failure-badgetext, #c62828); font-weight: 700; }
+.st-ds .st-checks li.opt span, .st-ds .st-checks li.unk span { color: #6a675f; font-weight: 700; }
+body.dark-mode .st-ds .st-srcopt { background: transparent; border-color: #3a3f44; }
 .st-ds .st-inlink { all: unset; cursor: pointer; color: #1f5c33; font-weight: 600; text-decoration: underline; }
 .st-ds .st-inlink:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 2px; }
 body.dark-mode .st-ds .st-phtable th, body.dark-mode .st-ds .st-phtable td { border-color: #3a3d40; }
