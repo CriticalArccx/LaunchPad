@@ -116,6 +116,8 @@ body.dark-mode .st-ds .st-clist { border-color: #3a3f44; color: inherit; }
 .st-ds .st-stchk { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }
 .st-ds .st-stchk input { accent-color: #358537; }
 .st-ds .sel.o-info { border-color: #9db8d8; color: #234a73; background: #f1f6fc; }
+.st-ds .sel.o-text { border-color: #b2aea4; color: #3d3a34; background: #fbfaf8; }
+body.dark-mode .st-ds .sel.o-text { background: #2a2e31 !important; color: #d8d5ce !important; border-color: #4a4f54 !important; }
 
 .st-ds .tree { display: flex; flex-direction: column; gap: 10px; }
 .st-ds .t-act { border: 1px solid #d6d3cb; border-radius: 10px; background: #fff; }
