@@ -1217,7 +1217,7 @@ function stOnChange(e) {
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
         }); break;
         case 'ctype': case 'level': case 'sev': case 'state': stMut(d => { d.tree[a].branches[b].leaves[l][t.dataset.stc] = v; }); break;
-        case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' ? 'warn' : 'open'; }); break;
+        case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' || v === 'info' ? v : 'open'; }); break;
     }
 }
 
@@ -1302,9 +1302,9 @@ function stPreview() {
     out.branch = ev.branch;
     ev.hits.forEach(h => {
         out.leafHits[h.leaf.id] = h;
-        h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn }));
+        h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info }));
     });
-    out.ready = !out.hits.some(h => !h.warn);
+    out.ready = !out.hits.some(h => !h.warn && !h.info);
     return out;
 }
 
@@ -1494,7 +1494,7 @@ function stSchedHtml(admin) {
             const leaves = b.leaves.map((lf, li) => {
                 const h = isHit ? pv.leafHits[lf.id] : null;
                 const n = h ? h.list.length : 0;
-                const hitCls = h ? (n ? (lf.out === 'warn' ? 'hitwarn' : 'hit') : 'hitok') : '';
+                const hitCls = h ? (n ? (lf.out === 'warn' ? 'hitwarn' : lf.out === 'info' ? 'hitinfo' : 'hit') : 'hitok') : '';
                 const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
                 const fk = k => `data-fk="${k}-${lf.id}"`;
                 return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
@@ -1503,7 +1503,7 @@ function stSchedHtml(admin) {
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span><select class="sel" aria-label="State" data-stc="state" ${da} ${fk('st')}${dis}>${stOpt(ST_STATES[lf.item] || [], lf.state)}</select>
                     <span class="arrow" aria-hidden="true">→</span>
-                    <select class="sel ${lf.out === 'warn' ? 'o-warn' : 'o-open'}" aria-label="Outcome" data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option></select>
+                    <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
                     ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
                     ${admin ? `<button type="button" class="tdel" aria-label="Remove check" data-st="delLeaf" ${da}>×</button>` : ''}
                   </div>`;
@@ -1567,7 +1567,7 @@ function stSchedHtml(admin) {
           <span class="cap">${path}</span>
           ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
             : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
-            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+            : (pv.ready ? '<span class="ready">Ready</span>' : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">

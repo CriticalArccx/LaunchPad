@@ -196,7 +196,7 @@ function schedRulesToV2(raw) {
                 branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
                     id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                     field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
-                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' ? 'warn' : 'open' }))
+                    leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }))
                 }))
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
@@ -458,7 +458,7 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     const branch = schedPickBranch(act, rec);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
-        return { leaf: lf, list, warn: lf.out === 'warn', label: schedLeafLabel(lf, list.length) };
+        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafLabel(lf, list.length) };
     }) : [];
     return { branch, hits };
 }
@@ -469,7 +469,8 @@ function schedEvalActivity(act, rec, assetText, cfg) {
 //                     (nothing to check, so the line shows Ready)
 //   {ready, items[], warnings[], byCat, cats[], rec, branch, hits[]}
 //     items are open items ("L2 checklists: 2 open"); warnings are checks
-//     set to "Warning" that found something (the line stays Ready).
+//     set to "Warning" that found something (the line stays Ready);
+//     info lists checks set to "Info" (ARC-668): shown, never an issue.
 //     byCat maps each check (cats = check ids) to what it found.
 // Schedule status source (ARC-659), set per project in Settings > Schedule
 // > Phase rules:
@@ -545,9 +546,10 @@ function schedReadinessForLine(r) {
     const ev = schedEvalActivity(act, rec, r.asset);
     const byCat = {};
     ev.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
-    const items = ev.hits.filter(h => !h.warn && h.list.length).map(h => h.label);
+    const items = ev.hits.filter(h => !h.warn && !h.info && h.list.length).map(h => h.label);
     const warnings = ev.hits.filter(h => h.warn && h.list.length).map(h => h.label);
-    return { ready: items.length === 0, items, warnings, byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
+    const info = ev.hits.filter(h => h.info && h.list.length).map(h => h.label);
+    return { ready: items.length === 0, items, warnings, info, byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
 }
 
 // Ready unless a rule found open items: lines with no rule, or whose asset
@@ -791,20 +793,21 @@ function schedRenderDrawerOpenItems(el, row) {
           <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the line shows Ready.</span>
           ${isAdmin ? `<button type="button" class="btn btn-secondary lp-oi-edit">Add rules in Settings</button>` : ''}`;
     } else {
-        const open = [], warn = [];
-        if (!res.noMatch) res.hits.forEach(h => h.list.forEach(x => (h.warn ? warn : open).push([h, x])));
+        const open = [], warn = [], info = [];
+        if (!res.noMatch) res.hits.forEach(h => h.list.forEach(x => (h.info ? info : h.warn ? warn : open).push([h, x])));
         box.style.borderColor = res.ready ? '#74c690' : '#ee8080';
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         const rowHtml = ([h, x]) => {
             const l = schedItemLabel(h.leaf.item, x);
-            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc(h.warn ? 'Warning · ' + h.label.split(':')[0] : h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
+            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
           ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked. The line shows Ready.</span>` :
             (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
             open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
-            (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '')}`;
+            (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '') +
+            (info.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600;">Also listed · ${info.length} (not an issue)</span>` + info.slice(0, 6).map(rowHtml).join('') + (info.length > 6 ? `<span class="lp-oi-sub">and ${info.length - 6} more</span>` : '') : '')}`;
     }
     const edit = box.querySelector('.lp-oi-edit');
     if (edit) edit.onclick = () => {
