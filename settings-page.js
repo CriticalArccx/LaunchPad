@@ -915,17 +915,17 @@ function stOnClick(e) {
             const id = schedNid('ac');
             S.newAct = '';
             S.open = Object.assign({}, S.open, { [id]: true });
-            stMut(d => { d.tree.push({ id, name: v, branches: [{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', leaves: [] }] }); }, 'Added ' + v);
+            stMut(d => { d.tree.push({ id, name: v, branches: [{ id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(v)], out: 'open' }, { id: schedNid('br'), kind: 'else', field: '', op: 'is', value: '', conds: [], out: 'ready' }] }); }, 'Added ' + v);
             break;
         }
         case 'addIf': stMut(d => {
             const bs = d.tree[a].branches;
             const at = bs.findIndex(x => x.kind === 'else' || x.kind === 'always');
-            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(d.tree[a].name)], leaves: [] };
+            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(d.tree[a].name)], out: 'open' };
             if (at >= 0 && bs[at].kind === 'always') bs[at].kind = 'else';
             if (at >= 0) bs.splice(at, 0, nb); else bs.push(nb);
         }, 'Branch added'); break;
-        case 'addElse': stMut(d => { const bs = d.tree[a].branches; bs.push({ id: schedNid('br'), kind: bs.length ? 'else' : 'always', field: '', op: 'is', value: '', leaves: [] }); }, 'Branch added'); break;
+        case 'addElse': stMut(d => { const bs = d.tree[a].branches; bs.push({ id: schedNid('br'), kind: bs.length ? 'else' : 'always', field: '', op: 'is', value: '', conds: [], out: 'ready' }); }, 'Branch added'); break;
         case 'delBr': stMut(d => {
             const bs = d.tree[a].branches;
             bs.splice(b, 1);
@@ -934,8 +934,6 @@ function stOnClick(e) {
         case 'condNew': stMut(d => { const x = d.tree[a].branches[b]; x.conds = [stNewCond(d.tree[a].name)]; x.field = ''; x.value = ''; }); break;
         case 'addCond': stMut(d => { const x = d.tree[a].branches[b]; x.conds.push(Object.assign(stNewCond(d.tree[a].name), { join: 'and' })); }); break;
         case 'delCond': stMut(d => { const x = d.tree[a].branches[b]; if (x.conds.length > 1) { x.conds.splice(+t.dataset.c, 1); x.conds[0].join = 'and'; } }); break;
-        case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', states: ['Open'], out: 'open' }); }, 'Check added'); break;
-        case 'delLeaf': stMut(d => { d.tree[a].branches[b].leaves.splice(l, 1); }, 'Check removed'); break;
         case 'pv': {
             S.pv = +t.dataset.i;
             const smp = stSamples()[S.pv];
@@ -956,7 +954,7 @@ function stOnChange(e) {
     const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
     const v = t.value;
     // A check: one at the end of a branch, or an IF's own check (data-l="c").
-    const chk = d => /^c\d+$/.test(t.dataset.l || '') ? d.tree[a].branches[b].conds[+t.dataset.l.slice(1)] : d.tree[a].branches[b].leaves[l];
+    const chk = d => d.tree[a].branches[b].conds[+String(t.dataset.l || '').replace(/^c/, '')];
     switch (t.dataset.stc) {
         case 'navsel':
             if (v.startsWith('sec:')) stGo(v.slice(4));
@@ -969,6 +967,7 @@ function stOnChange(e) {
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
         case 'cop': stMut(d => { const x = chk(d); if (x) x.op = v === 'none' ? 'none' : 'any'; }); break;
+        case 'clist': stMut(d => { const x = chk(d); if (x) { if (t.checked) delete x.list; else x.list = false; } }); break;
         case 'cjoin': stMut(d => { const x = chk(d); if (x) x.join = SCHED_JOINS[v] ? v : 'and'; }); break;
         case 'kind': stMut(d => {
             const x = chk(d);
@@ -989,7 +988,7 @@ function stOnChange(e) {
             x.states = s; x.state = s[0];
         }); break;
         case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
-        case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' || v === 'info' ? v : 'open'; }); break;
+        case 'bout': stMut(d => { d.tree[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
     }
 }
 
@@ -1083,17 +1082,14 @@ function stPreview() {
     const sm = samples[S.pv];
     const act = schedRuleFor(sm.activity, S.draft);
     const rec = schedReady.byNorm ? schedReady.byNorm.get(schedNorm(sm.asset)) : null;
-    const out = { samples, sm, act, rec, leafHits: {}, hits: [], noRule: !act, noData: !schedReady.loaded, noMatch: false };
+    const out = { samples, sm, act, rec, hits: [], noRule: !act, noData: !schedReady.loaded, noMatch: false };
     if (!act) return out;
     if (!rec && !(schedReady.seals && schedReady.seals.has(schedNorm(sm.asset)))) { out.noMatch = true; return out; }
-    const ev = schedEvalActivity(act, rec, sm.asset, S.draft);
-    out.branch = ev.branch;
-    ev.hits.forEach(h => {
-        out.leafHits[h.leaf.id] = h;
-        h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info }));
-    });
-    out.ready = !out.hits.some(h => !h.warn && !h.info);
-    out.text = (schedBranchShown(ev.branch, ev.hits) || {}).text || '';
+    const res = schedLineResult(act, rec, sm.asset);
+    out.branch = res.branch;
+    res.hits.forEach(h => h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info })));
+    out.ready = res.ready;
+    out.text = res.items.concat(res.warnings, res.info).join('; ');
     return out;
 }
 
@@ -1289,7 +1285,7 @@ function stSchedHtml(admin) {
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
     const acts = D.tree.map((a, ai) => {
         const isOpen = !!S.open[a.id];
-        const nl = a.branches.reduce((n, b) => n + b.leaves.length, 0);
+        const nl = a.branches.reduce((n, b) => n + ((b.conds && b.conds.length) || 0), 0);
         const isHitAct = pv.act && pv.act.id === a.id;
         const canElse = !a.branches.some(b => b.kind === 'else' || b.kind === 'always');
         const brs = a.branches.map((b, bi) => {
@@ -1304,40 +1300,31 @@ function stSchedHtml(admin) {
                     return `<span class="st-cond">${ci ? `<select class="sel st-join" aria-label="How this condition joins the one above" title="AND: both hold. OR: only one holds, not both. AND/OR: either or both hold." data-stc="cjoin" ${cda} data-fk="cj-${ci}-${b.id}"${dis}>${Object.keys(SCHED_JOINS).map(k => `<option value="${k}"${(c.join || 'and') === k ? ' selected' : ''}>${SCHED_JOINS[k]}</option>`).join('')}</select>` : ''}`
                         + `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${cda} data-fk="cop-${ci}-${b.id}"${dis}><option value="any"${c.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${c.op === 'none' ? ' selected' : ''}>no</option></select>`
                         + checkCtl(c, cda, k => `data-fk="${k}-c${ci}-${b.id}"`)
+                        + `<label class="st-stchk st-clist" title="List what this condition finds on the Schedule, and count it in {n}"><input type="checkbox" data-stc="clist" ${cda} data-fk="cl-${ci}-${b.id}"${c.op !== 'none' && c.list !== false ? ' checked' : ''}${c.op === 'none' ? ' disabled' : ''}${dis}>list</label>`
                         + (admin && b.conds.length > 1 ? `<button type="button" class="tdel" aria-label="Remove this condition" data-st="delCond" ${bda} data-c="${ci}">×</button>` : '') + '</span>';
                 }).join('')}${admin ? `<span class="st-cond"><button type="button" class="addbtn" data-st="addCond" ${bda} data-fk="ca-${b.id}">+ Add condition</button></span>` : ''}</span>`
                 : `<span class="vbox">${stEsc(b.field)} is ${stEsc(b.value)}</span><span class="cap">(set before IFs tested checks; still used)</span>${admin ? `<button type="button" class="btn btn-outline" data-st="condNew" ${bda} data-fk="cn-${b.id}">Use a check instead</button>` : ''}`;
-            const leaves = b.leaves.map((lf, li) => {
-                const h = isHit ? pv.leafHits[lf.id] : null;
-                const n = h ? h.list.length : 0;
-                const hitCls = h ? (n ? (lf.out === 'warn' ? 'hitwarn' : lf.out === 'info' ? 'hitinfo' : 'hit') : 'hitok') : '';
-                const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
-                const fk = k => `data-fk="${k}-${lf.id}"`;
-                return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
-                    ${checkCtl(lf, da, fk)}
-                    <span class="arrow" aria-hidden="true">→</span>
-                    <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
-                    ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
-                    ${admin ? `<button type="button" class="tdel" aria-label="Remove check" data-st="delLeaf" ${da}>×</button>` : ''}
+            // The branch's result (ARC-677): one for the whole branch.
+            const o = SCHED_OUTS.includes(b.out) ? b.out : 'open';
+            const nHit = isHit ? pv.hits.length : 0;
+            const result = `<div class="t-leaf st-result${isHit ? (o === 'ready' ? ' hitok' : o === 'warn' ? ' hitwarn' : o === 'info' ? ' hitinfo' : ' hit') : ''}">
+                    <span class="then">THEN</span>
+                    <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+                    ${o !== 'ready' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="Optional text ({n} = count found)" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
+                    ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
-            }).join('');
-            return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${pill}${b.kind === 'if' ? ' ' + stEsc(b.field + ' is ' + b.value) : ''}">
+            return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
                 <div class="t-brhead"><span class="pill ${b.kind}">${pill}</span>${cond}
                   ${isHit ? '<span class="hitchip">Preview follows this branch</span>' : ''}
                   ${admin ? `<button type="button" class="tdel" aria-label="Remove branch" data-st="delBr" data-a="${ai}" data-b="${bi}">×</button>` : ''}</div>
-                <div class="t-leaves" role="group">
-                  <span class="then">THEN check</span>
-                  ${b.leaves.length ? leaves : '<span class="t-leaf empty"><span class="cap">No checks: lines on this branch are always Ready.</span></span>'}
-                  ${admin ? `<button type="button" class="addbtn" data-st="addLeaf" data-a="${ai}" data-b="${bi}" data-fk="al-${b.id}">+ Add check</button>` : ''}
-                  ${admin || b.text ? `<div class="st-row st-brtext"><span class="then">SHOW</span><input class="input" type="text" aria-label="Text shown on the Schedule for this branch (optional; {n} is the count)" title="Shown on the Schedule once, instead of the checks' own wording, when this branch's checks find something. {n} is replaced by the count." placeholder="Optional: text shown on the Schedule instead of the checks' wording ({n} = count)" value="${stEsc(b.text || '')}" data-sti="brText" data-a="${ai}" data-b="${bi}" data-fk="bt-${b.id}"${dis}></div>` : ''}
-                </div>
+                <div class="t-leaves" role="group">${result}</div>
               </div>`;
         }).join('');
         return `<div class="t-act${isHitAct ? ' hit' : ''}" role="treeitem" aria-expanded="${isOpen}" aria-label="When ${stEsc(a.name)}">
             <div class="t-acthead">
               <button type="button" class="t-toggle" aria-label="${isOpen ? 'Close' : 'Open'} ${stEsc(a.name)}" aria-expanded="${isOpen}" data-st="toggle" data-a="${ai}" data-fk="tg-${a.id}"><span class="caret${isOpen ? ' open' : ''}">${stCaret}</span></button>
               <span class="pill when">WHEN</span><span class="t-name">${stEsc(a.name)}</span>
-              <span class="cap">${a.branches.length} ${a.branches.length === 1 ? 'branch' : 'branches'} · ${nl} ${nl === 1 ? 'check' : 'checks'}</span>
+              <span class="cap">${a.branches.length} ${a.branches.length === 1 ? 'branch' : 'branches'} · ${nl} ${nl === 1 ? 'condition' : 'conditions'}</span>
               ${admin ? `<button type="button" class="tdel" aria-label="Remove ${stEsc(a.name)}" data-st="delAct" data-a="${ai}">×</button>` : ''}
             </div>
             ${isOpen ? `<div class="t-kids" role="group">${brs}
@@ -1358,7 +1345,7 @@ function stSchedHtml(admin) {
         <div class="st-row st-between">
           <div class="st-col" style="gap: 4px; flex: 1 1 280px;">
             <h2 id="st-tree-h" class="h2">Open item rules</h2>
-            <p class="cap">When a schedule line has this activity, follow the branch that matches its asset. The checks at the end of the branch are what count as open items; “Warning” shows them without stopping the line.</p>
+            <p class="cap">When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Open item (the line isn't ready), Warning or Info (listed, the line stays Ready).</p>
           </div>
           ${D.tree.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>

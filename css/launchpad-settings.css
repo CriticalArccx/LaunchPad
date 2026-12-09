@@ -102,12 +102,14 @@ body.dark-mode .st-ds .st-inlink { color: #8fd48f; }
 .st-ds .st-actsel { max-width: 300px; }
 .st-ds .sel.o-open { border-color: #d9907f; color: #8f2a17; background: #fdf3f1; }
 .st-ds .sel.o-warn { border-color: #e6c46a; color: #7a5600; background: #fffaeb; }
-.st-ds .st-brtext { align-items: center; gap: 8px; }
 .st-ds .st-conds { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; }
 .st-ds .st-cond { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .st-ds .st-join { font-weight: 700; }
-.st-ds .st-brtext .then { margin-left: 0; }
-.st-ds .st-brtext .input { flex: 1 1 320px; max-width: 560px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.st-ds .st-result .then { margin-left: 0; }
+.st-ds .st-clist { padding-left: 8px; border-left: 1px solid #e7e5df; color: #555; }
+body.dark-mode .st-ds .st-clist { border-color: #3a3f44; color: inherit; }
+.st-ds .st-brin { flex: 1 1 280px; max-width: 520px; min-height: 30px; padding: 4px 8px; font-size: 13px; }
+.st-ds .sel.o-ready { border-color: #9fd0ac; color: #1e6b34; background: #f2f9f4; }
 .st-ds .st-schedbar { margin-top: 12px; align-items: center; }
 .st-ds .st-states { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .st-ds .st-stchk { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; cursor: pointer; }

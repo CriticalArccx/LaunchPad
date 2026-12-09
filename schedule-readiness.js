@@ -16,9 +16,12 @@
 //   version 2 (Settings page):
 //     { version: 2,
 //       tree: [ { id, name: "<activity>", branches: [
-//                 { id, kind: "if"|"else"|"always", field: "Asset type"|"Asset phase"|"Area", op: "is", value,
-//                   leaves: [ { id, item: "checklist"|"test"|"issue"|"seal",
-//                               ctype, level, sev, state, out: "open"|"warn" } ] } ] } ],
+//                 { id, kind: "if"|"else"|"always",
+//                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal", ctype, level, sev,
+//                              states: [...], op: "any"|"none", join: "and"|"xor"|"or" } ],
+//                   out: "ready"|"open"|"warn"|"info", text } ] } ],
+//                 (ARC-677; saves before then ended each branch in checks
+//                 with their own outcome, "leaves", and are converted on load)
 //       types: ["Gate (Tag)", ...],                  checklist types for the editor
 //       status: { "Open": [...], "Closed": [...], "Cx complete": [...] } }   checklist status buckets
 //   old (line panel "Choose checks"): { "<activity>": ["chkL2", "issGating", ...] }
@@ -36,10 +39,10 @@
 // When a project has no lists saved, the built-in lists below are used.
 // The open item rules' own "status" (older saves) is no longer read.
 //     Read as one Always branch per activity with the same checks.
-// For a line, the first IF branch whose condition matches the asset is
-// followed (an Always branch is followed straight away), else the
-// Otherwise branch. Its checks with hits are open items, or warnings when
-// the check's outcome is "Warning" (listed, but the line stays Ready).
+// For a line, the first IF branch whose conditions hold is followed (an
+// Always branch straight away), else the Otherwise branch. The branch's
+// result marks the line: Open item (not ready), Warning or Info (listed,
+// the line stays Ready) or Ready.
 
 const SCHED_RULE_CATS = [
     ['chkL2', 'L2 checklists open', 'Checklists'], ['chkL3', 'L3 checklists open', 'Checklists'], ['chkL4', 'L4 checklists open', 'Checklists'],
@@ -185,6 +188,36 @@ function schedStatusBuckets() {
 let _schedNid = 0;
 const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
 
+// A branch's result (ARC-677).
+const SCHED_OUTS = ['ready', 'open', 'warn', 'info'];
+// Branches saved before ARC-677 ended in checks, each with its own outcome.
+// Each becomes branches that hold when the IF's conditions AND one of
+// those checks find something, most serious outcome first, then one with
+// the IF's conditions alone that gives Ready, so a line still stops at
+// that branch when its checks find nothing.
+function schedBranchesToResults(branches) {
+    const out = [], tail = [];
+    branches.forEach(b => {
+        if (b.out) { const x = Object.assign({}, b); delete x.leaves; (b.kind === 'if' ? out : tail).push(x); return; }
+        const base = b.conds || [];
+        const to = b.kind === 'if' ? out : tail;
+        ['open', 'warn', 'info'].forEach(o => {
+            const ls = (b.leaves || []).filter(l => l.out === o);
+            if (!ls.length) return;
+            const conds = [];
+            ls.forEach((l, i) => {
+                base.forEach((c, ci) => conds.push(Object.assign({}, c, { id: schedNid('cd'), join: ci ? c.join : (i ? 'or' : 'and'), list: false })));
+                const lc = Object.assign({}, l, { id: schedNid('cd'), op: 'any', join: base.length ? 'and' : (i ? 'or' : 'and') });
+                delete lc.out;
+                conds.push(lc);
+            });
+            out.push(Object.assign({ id: schedNid('br'), kind: 'if', field: b.kind === 'if' ? b.field : '', op: b.op, value: b.kind === 'if' ? b.value : '', conds, out: o }, b.text ? { text: b.text } : {}));
+        });
+        to.push({ id: b.id, kind: b.kind === 'if' ? 'if' : 'else', field: b.field, op: b.op, value: b.value, conds: base.map(c => Object.assign({}, c)), out: 'ready' });
+    });
+    return out.concat(tail.slice(0, 1).map(b => Object.assign(b, { kind: out.length ? 'else' : 'always' })));
+}
+
 // Any stored readiness_rules value -> { version: 2, tree, types, status }.
 function schedRulesToV2(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
@@ -193,7 +226,7 @@ function schedRulesToV2(raw) {
             version: 2,
             tree: r.tree.filter(a => a && a.name).map(a => ({
                 id: a.id || schedNid('ac'), name: String(a.name),
-                branches: (Array.isArray(a.branches) ? a.branches : []).map(b => {
+                branches: schedBranchesToResults((Array.isArray(a.branches) ? a.branches : []).map(b => {
                     const raw = (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item);
                     // One text per branch (ARC-674). Text saved on a check
                     // before then (ARC-672) moves to its branch.
@@ -204,10 +237,10 @@ function schedRulesToV2(raw) {
                         // An IF's checks (ARC-676), joined by AND / OR. Rules
                         // saved before then have one "cond".
                         conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
-                            .map((c, i) => Object.assign({}, c, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
+                            .map((c, i) => Object.assign({}, c, { id: c.id || schedNid('cd') }, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
-                    }, own.trim() ? { text: own } : {});
-                })
+                    }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {});
+                }))
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
             status: r.status && typeof r.status === 'object' ? r.status : null
@@ -216,7 +249,7 @@ function schedRulesToV2(raw) {
     const tree = Object.keys(r).filter(k => Array.isArray(r[k])).map(name => {
         const leaves = [];
         r[name].forEach(c => (SCHED_OLD_LEAVES[c] || []).forEach(l => leaves.push(Object.assign({ id: schedNid('lf') }, l, { out: 'open' }))));
-        return { id: schedNid('ac'), name, branches: [{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', leaves }] };
+        return { id: schedNid('ac'), name, branches: schedBranchesToResults([{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', conds: [], leaves }]) };
     });
     return { version: 2, tree, types: null, status: null };
 }
@@ -376,9 +409,10 @@ function schedPickBranch(act, rec, assetText, status) {
     for (const b of (act && act.branches) || []) {
         if (b.kind === 'always') return b;
         if (b.kind !== 'if') continue;
-        if (b.conds && b.conds.length) {
-            if (schedCondsHold(b.conds, rec, assetText, status)) return b;
-        } else if (b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
+        const hasConds = !!(b.conds && b.conds.length);
+        if (!hasConds && !b.field) continue;
+        const fieldOk = !b.field || schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value);
+        if (fieldOk && (!hasConds || schedCondsHold(b.conds, rec, assetText, status))) return b;
     }
     return ((act && act.branches) || []).find(b => b.kind === 'else') || null;
 }
@@ -506,19 +540,14 @@ function schedLeafLabel(lf, n) {
     return `${lf.item}: ${n}`;
 }
 
-// A branch's own text (ARC-674), entered under its checks in Settings,
-// stands in for their wording on the Schedule: shown once, in the most
-// serious list that found something (open items, then warnings, then
-// info); "{n}" becomes that list's count. null when there's no text or
-// nothing was found.
-function schedBranchShown(branch, hits) {
+// A branch's own text (ARC-674): shown on the Schedule instead of the
+// conditions' wording. {n} is the number of items its conditions found;
+// {1}, {2}, ... the number the 1st, 2nd, ... condition found. Only
+// conditions set to list count towards {n}.
+function schedBranchOwnText(branch, ev) {
     const t = branch ? String(branch.text || '').trim() : '';
-    if (!t) return null;
-    for (const [key, f] of [['items', h => !h.warn && !h.info], ['warnings', h => h.warn], ['info', h => h.info]]) {
-        const n = hits.filter(f).reduce((s, h) => s + h.list.length, 0);
-        if (n) return { key, text: t.replace(/\{n\}/gi, String(n)) };
-    }
-    return null;
+    if (!t) return '';
+    return t.replace(/\{n\}/gi, String(ev.total)).replace(/\{(\d+)\}/g, (m, k) => String(ev.counts[+k - 1] == null ? m : ev.counts[+k - 1]));
 }
 
 // One line through an activity's rule: the branch followed and each check's hits.
@@ -526,11 +555,33 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     // Checklist buckets come from Settings > Schedule > Phase rules (ARC-632).
     const status = schedStatusBuckets();
     const branch = schedPickBranch(act, rec, assetText, status);
-    const hits = branch ? branch.leaves.map(lf => {
-        const list = schedLeafHits(lf, rec, assetText, status);
-        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafLabel(lf, list.length) };
-    }) : [];
-    return { branch, hits };
+    const conds = (branch && branch.conds) || [];
+    const lists = conds.map(c => schedLeafHits(c, rec, assetText, status));
+    // What the branch's listed "any" conditions found, each item once
+    // (ARC-677). A condition set not to list (list: false) only decides.
+    const listed = c => c.op !== 'none' && c.list !== false;
+    const seen = new Set();
+    const hits = !branch || branch.out === 'ready' ? [] : conds.map((c, i) => {
+        if (!listed(c)) return null;
+        const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
+        return { leaf: c, list, warn: branch.out === 'warn', info: branch.out === 'info', label: schedLeafLabel(c, list.length) };
+    }).filter(Boolean);
+    return { branch, hits, counts: lists.map(l => l.length), total: new Set([].concat(...lists.filter((l, i) => listed(conds[i])))).size };
+}
+
+// A line's result from an activity's rule (ARC-677): the branch followed,
+// what it found, and what it shows. Used by the Schedule and the preview.
+function schedLineResult(act, rec, assetText) {
+    const ev = schedEvalActivity(act, rec, assetText);
+    const out = ev.branch ? ev.branch.out || 'open' : 'ready';
+    const text = schedBranchOwnText(ev.branch, ev);
+    const labels = ev.hits.filter(h => h.list.length).map(h => h.label);
+    const shown = text ? [text] : (labels.length ? labels : (ev.branch ? [schedBranchText(ev.branch).replace(/^IF /, '')] : []));
+    return {
+        ready: out !== 'open', out, text,
+        items: out === 'open' ? shown : [], warnings: out === 'warn' ? shown : [], info: out === 'info' ? shown : [],
+        branch: ev.branch, hits: ev.hits
+    };
 }
 
 // Readiness for a schedule line ({activity, asset}).
@@ -610,21 +661,13 @@ function schedReadinessForLine(r) {
     const act = schedRuleFor(r.activity);
     if (!act) return null;
     const cats = [];
-    act.branches.forEach(b => b.leaves.forEach(l => cats.push(l.id)));
+    act.branches.forEach(b => (b.conds || []).forEach(c => cats.push(c.id)));
     const rec = schedReady.byNorm.get(schedNorm(r.asset));
     if (!rec && !schedReady.seals.has(schedNorm(r.asset))) return { noMatch: true, ready: true, items: [], warnings: [], cats };
-    const ev = schedEvalActivity(act, rec, r.asset);
+    const res = schedLineResult(act, rec, r.asset);
     const byCat = {};
-    ev.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
-    const lists = {
-        items: ev.hits.filter(h => !h.warn && !h.info && h.list.length).map(h => h.label),
-        warnings: ev.hits.filter(h => h.warn && h.list.length).map(h => h.label),
-        info: ev.hits.filter(h => h.info && h.list.length).map(h => h.label)
-    };
-    const shown = schedBranchShown(ev.branch, ev.hits);
-    if (shown) Object.keys(lists).forEach(k => { lists[k] = k === shown.key ? [shown.text] : []; });
-    const { items, warnings, info } = lists;
-    return { ready: items.length === 0, items, warnings, info, text: shown ? shown.text : '', byCat, cats: ev.hits.map(h => h.leaf.id), rec, branch: ev.branch, hits: ev.hits };
+    res.hits.forEach(h => { byCat[h.leaf.id] = h.list; });
+    return Object.assign(res, { byCat, cats: res.hits.map(h => h.leaf.id), rec });
 }
 
 // Ready unless a rule found open items: lines with no rule, or whose asset
@@ -877,10 +920,11 @@ function schedRenderDrawerOpenItems(el, row) {
             return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
-          <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
+          <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch))}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
           ${res.text ? `<span class="lp-oi-sub" style="font-weight: 600;">${schedEsc(res.text)}</span>` : ''}
           ${res.noMatch ? `<span class="lp-oi-sub">This asset isn't in the project's CxAlloy data, so it can't be checked. The line shows Ready.</span>` :
             (res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line.</span>` : '') +
+            (!res.ready && !open.length && !res.text ? res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('') : '') +
             open.slice(0, 8).map(rowHtml).join('') + (open.length > 8 ? `<span class="lp-oi-sub">and ${open.length - 8} more</span>` : '') +
             (warn.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600; color: #7a5600;">Warnings · ${warn.length} (the line stays Ready)</span>` + warn.slice(0, 6).map(rowHtml).join('') + (warn.length > 6 ? `<span class="lp-oi-sub">and ${warn.length - 6} more</span>` : '') : '') +
             (info.length ? `<span class="lp-oi-sub" style="margin-top: 4px; font-weight: 600;">Also listed · ${info.length} (not an issue)</span>` + info.slice(0, 6).map(rowHtml).join('') + (info.length > 6 ? `<span class="lp-oi-sub">and ${info.length - 6} more</span>` : '') : '')}`;
