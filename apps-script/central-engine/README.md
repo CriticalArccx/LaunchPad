@@ -51,13 +51,43 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 | Setting | Edited in LaunchPad | Used for | Site Sheet tab used when LaunchPad has none |
 |---|---|---|---|
 | Status lists (ARC-632) | Settings > Schedule > Phase rules | open / complete counts, gating issues | Settings |
-| Schedule phase rules (ARC-633) | Schedule config > Phase rules | LP_Data (the Schedule's Status column) | Phase Rules LP |
+| Open item rules (ARC-680) | Settings > Schedule > Open item rules | LP_Data (the Schedule's Status column), for each level (Level 2/3/4) that has rules | Schedule phase rules, below |
+| Checklist types (ARC-665, ARC-680) | Settings > Schedule > Phase rules > Checklist types | which checklists are a level's Gate (Tag) or Support in the Open item rules | LaunchPad's built-in rule ("Tag" or "Gate" in the type name) |
+| Schedule phase rules (ARC-633) | Schedule config > Phase rules (no longer edited, ARC-670) | LP_Data for a level with no Open item rules | Phase Rules LP |
 | Gate / Support switches (ARC-665) | Settings > Schedule > Phase rules > Checklist types | which Gate / Support columns the Equipment Tracker shows | Settings (L2 Gate ... L4 Support) |
 | Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
 
 The Equipment Tracker's own Phase Rules, the checklist types (Asset
 Matrix) and the other Settings tab values are still read from the site
 Sheet. Durations need `sync/schedule_durations.sql` run once.
+
+**Schedule status from the Open item rules (ARC-680).** For each level that
+has an activity in **Settings > Schedule > Open item rules** ("Level 2",
+"Level 3" or "Level 4"), the engine follows the same branch LaunchPad
+follows, on the same CxAlloy data (the Dashboard data it builds), and
+writes LP_Data's Status from the result:
+
+| Branch result | LP_Data Status |
+|---|---|
+| Open item | `L2 Open: ` + the branch's text, else what its listed conditions found (`L2 Support checklists: 3 open \| Gating Issues: 1 open`) |
+| Warning | `L2 Ready - Warning: ` + the same |
+| Info | `L2 Ready: ` + the same |
+| Ready | `L2 Ready` |
+| Complete | `L2 Completed` |
+| No branch holds, or the asset isn't in the CxAlloy data | `No Rule Matched / N/A` (LaunchPad shows Ready) |
+
+A level with no activity in the Open item rules keeps the Schedule phase
+rules status. The Phase Rules LP results are still worked out for every
+level, because a level's "previous status" condition reads them. Tamper
+seals are kept in LaunchPad and the engine doesn't read them, so a seal
+condition finds nothing in the engine (the Run Log says so when a rule has
+one). The Run Log's **Data read** ends with "Schedule status: Open item
+rules for Level 2; Phase Rules LP for Level 3, Level 4" or similar.
+
+The Status column's colour comes from **Status badges** (Schedule
+settings): the first badge rule with a keyword in the text wins. Check the
+new wording against those keywords; for example a keyword "2" matches every
+"L2 ..." status, and "ready" matches "ready to walk" in an open item.
 
 **Status lists from LaunchPad (ARC-632):** which checklist statuses are
 Open / Ready to walk / Closed, which issue statuses are Open / Closed and
@@ -76,10 +106,17 @@ Without these properties, or if a site has no lists saved in LaunchPad, the
 site Sheet's Settings tab lists are used, as before. The same applies to
 the Schedule phase rules (`launchpad_schedule_config.phase_rules`, added by
 `sync/schedule_phase_rules.sql`). The Run Log's **Data read** column ends
-with which lists and which phase rules were used. If it says
-"LaunchPad read failed: HTTP 401" or the lists come back empty, the table's
-row-level security doesn't let the anon key read it; ask an admin to add a
-read policy for `launchpad_equipment_tracker_config`.
+with which lists and which phase rules were used.
+
+The anon key can't read `launchpad_equipment_tracker_config` (where the
+status lists and checklist types are kept). Run
+`sync/engine_tracker_settings.sql` once: it adds a read-only function,
+`lp_engine_tracker_settings`, that returns only those settings for one
+project. Until it is run, the Run Log says "none saved in LaunchPad, or not
+readable: run sync/engine_tracker_settings.sql", the Equipment Tracker
+results use the site Sheet's Settings tab lists, and the Open item rules
+use LaunchPad's built-in lists and checklist types (so they can differ
+from what LaunchPad shows).
 
 ## 1. Create the Engine Sheet (once)
 
@@ -131,8 +168,9 @@ STY4's Sheet already has every tab the engine needs (Settings, Checklists,
 Issues, Equipment, Phase Rules, Phase Rules LP, Asset Matrix, Checklist
 Type Mapping). Its Tests tab is empty, which is fine.
 
-1. **Once for all sites:** run `sync/schedule_phase_rules.sql` in Supabase,
-   and set the Engine's two Script Properties (above).
+1. **Once for all sites:** run `sync/schedule_phase_rules.sql` and
+   `sync/engine_tracker_settings.sql` in Supabase, and set the Engine's two
+   Script Properties (above).
 2. **Status lists:** in LaunchPad, open STY4, then **Settings > Schedule >
    Phase rules**. With nothing saved yet, the lists are read from the
    Sheet's Settings tab. Check them, then **Save phase rules**:
@@ -140,9 +178,12 @@ Type Mapping). Its Tests tab is empty, which is fine.
      complete status shows under **Ready to walk**. Move it to **Closed** if
      it means Cx complete.
    - Gating and Non-gating should hold STY4's own priority names.
-3. **Schedule phase rules:** LaunchPad no longer edits these (ARC-670).
-   The engine uses any saved earlier in LaunchPad, else the Sheet's
-   **Phase Rules LP** tab, so check that tab.
+3. **Schedule status:** the engine uses the **Open item rules**
+   (Settings > Schedule > Open item rules) for each level that has them,
+   with the checklist types from **Phase rules > Checklist types**. Check
+   the Level 2 rules there. For levels without Open item rules, the engine
+   uses the Schedule phase rules saved earlier in LaunchPad, else the
+   Sheet's **Phase Rules LP** tab, so check that tab too.
 4. **Add STY4 to the Sites tab:** Site key `STY4` (LaunchPad's project key),
    the STY4A API Database link as Sheet ID, Mode `shadow`, and its CxAlloy
    project ID and instance. Share the Sheet with the owner account as an
@@ -152,8 +193,9 @@ Type Mapping). Its Tests tab is empty, which is fine.
    Schedule > Durations**, enter hours per asset type and **Save
    durations**. With none saved, the engine keeps using the (empty) tab.
 6. **Run selected site now.** The Run Log's **Data read** should end with
-   "Status lists: LaunchPad", "Schedule phase rules: LaunchPad (N
-   active)" and "Durations: …" (LaunchPad, or site Sheet if none saved).
+   "Status lists: LaunchPad", "Schedule phase rules: …", "Durations: …"
+   (LaunchPad, or site Sheet if none saved) and "Schedule status: Open item
+   rules for Level 2; Phase Rules LP for Level 3, Level 4".
 7. Compare in shadow mode (next section), then go live (section 5).
 
 ## 3. Shadow mode: check before switching
@@ -201,10 +243,13 @@ What to look for:
   the engine for that site again. Differences that remain mean the site's
   script has drifted from the shared code.
 
-**What shadow mode doesn't compare:** LaunchPad's **Open item rules**
-(Settings > Schedule > Open item rules) aren't used by the engine. They mark
-Schedule lines in LaunchPad only (Schedule status source **Live**). The
-engine's Schedule status comes from the Schedule phase rules (step 3 of 2b).
+**Open item rules in shadow mode (ARC-680):** for a level with Open item
+rules, the engine's LP_Data Status comes from those rules, while the site's
+own LP_Data still comes from its Phase Rules LP tab. Those LP_Data rows
+are expected to differ: the Shadow Diff tab lists them side by side
+(Site value = Phase Rules LP, Engine value = Open item rules), which is the
+comparison to review before going live. Output and Open Counts should
+still match.
 
 ## 4. Turn on the schedule (once)
 
