@@ -475,6 +475,14 @@ function schedLeafLabel(lf, n) {
     return `${lf.item}: ${n}`;
 }
 
+// What a check shows on the Schedule: its own text if one was entered in
+// Settings (ARC-672; "{n}" becomes the count), else the built-in wording.
+const schedLeafOwnText = lf => String(lf && lf.text != null ? lf.text : '').trim();
+function schedLeafText(lf, n) {
+    const t = schedLeafOwnText(lf);
+    return t ? t.replace(/\{n\}/gi, String(n)) : schedLeafLabel(lf, n);
+}
+
 // One line through an activity's rule: the branch followed and each check's hits.
 function schedEvalActivity(act, rec, assetText, cfg) {
     // Checklist buckets come from Settings > Schedule > Phase rules (ARC-632).
@@ -482,7 +490,7 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     const branch = schedPickBranch(act, rec);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
-        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafLabel(lf, list.length) };
+        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafText(lf, list.length) };
     }) : [];
     return { branch, hits };
 }
@@ -823,7 +831,7 @@ function schedRenderDrawerOpenItems(el, row) {
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         const rowHtml = ([h, x]) => {
             const l = schedItemLabel(h.leaf.item, x);
-            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
+            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + (schedLeafOwnText(h.leaf) ? h.label : h.label.split(':')[0]))}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>

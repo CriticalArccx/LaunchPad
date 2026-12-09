@@ -992,6 +992,14 @@ function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
+    if (e.target.dataset.sti === 'leafText') {
+        const d = stUI.sched.draft, t = e.target.dataset;
+        const lf = d && d.tree[+t.a] && d.tree[+t.a].branches[+t.b] && d.tree[+t.a].branches[+t.b].leaves[+t.l];
+        if (!lf || !stIsAdmin()) return;
+        if (e.target.value.trim()) lf.text = e.target.value; else delete lf.text;
+        stUI.sched.status = '';
+        stSchedRefreshActs();
+    }
     if (e.target.dataset.sti === 'durPaste') stUI.dur.paste = e.target.value;
     if (e.target.dataset.sti === 'durHrs') {
         const D = stUI.dur, r = D.draft && D.draft[+e.target.dataset.i], p = e.target.dataset.p;
@@ -1077,6 +1085,22 @@ function stPreview() {
     return out;
 }
 
+// Save / Discard for the open item rules: in the page header and again
+// under the rules (ARC-672), so they can be saved without scrolling back up.
+function stSchedActs(sfx) {
+    const S = stUI.sched;
+    return `${stDirty() && !S.saving ? `<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard${sfx}">Discard changes</button>` : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save${sfx}"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`;
+}
+// After typing (no redraw, so the field keeps focus): refresh the buttons
+// and the "Unsaved changes" note.
+function stSchedRefreshActs() {
+    const box = document.getElementById('st-ds');
+    if (!box) return;
+    box.querySelectorAll('[data-acts]').forEach(el => { el.innerHTML = stSchedActs(el.getAttribute('data-acts')); });
+    const st = box.querySelector('.st-saved');
+    if (st && !stUI.sched.saving) { const d = stDirty(); st.textContent = d ? 'Unsaved changes' : stUI.sched.status; st.classList.toggle('warn', d); st.classList.remove('err'); }
+}
+
 // ---------- Render ----------
 function stRender() {
     const box = document.getElementById('st-ds');
@@ -1097,7 +1121,7 @@ function stRender() {
     status = sec === 'dur' ? stDurStatus(admin) : status;
     const actions = sec === 'dur' ? stDurActions(admin)
         : sec === 'sched' && admin && S.draft && !S.colMissing
-        ? `${stDirty() && !S.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`
+        ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
         ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save phase rules</button>`
         : '';
@@ -1273,6 +1297,7 @@ function stSchedHtml(admin) {
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}
                     <span class="arrow" aria-hidden="true">→</span>
                     <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
+                    <input class="input st-leaftext" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the built-in wording. {n} is replaced by the count." placeholder="${stEsc(schedLeafLabel(lf, '{n}'))}" value="${stEsc(lf.text || '')}" data-sti="leafText" ${da} ${fk('tx')}${dis}>
                     ${h && n ? `<span class="hitn">${n} match${n === 1 ? '' : 'es'}</span>` : ''}
                     ${admin ? `<button type="button" class="tdel" aria-label="Remove check" data-st="delLeaf" ${da}>×</button>` : ''}
                   </div>`;
@@ -1319,6 +1344,7 @@ function stSchedHtml(admin) {
         </div>
         ${D.tree.length ? `<div class="tree" role="tree" aria-label="Open item rules by activity">${acts}</div>` : '<p class="t-leaf empty cap">No rules yet. Lines show Ready until an activity has rules that find open items.</p>'}
         ${addRow}
+        ${admin && !stUI.sched.colMissing ? `<div class="st-row st-schedbar"><span class="st-grow"></span><span data-acts="-b" style="display: contents;">${stSchedActs('-b')}</span></div>` : ''}
       </section>`;
 
     // Preview.
