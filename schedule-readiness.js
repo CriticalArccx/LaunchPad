@@ -196,6 +196,7 @@ function schedRulesToV2(raw) {
                 branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
                     id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                     field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
+                    cond: b.cond && b.cond.item ? Object.assign({}, b.cond, schedLeafStatesNorm(b.cond), { op: b.cond.op === 'none' ? 'none' : 'any' }) : null,
                     leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)))
                 }))
             })),
@@ -344,10 +345,17 @@ function schedFieldValue(field, rec) {
 
 // The branch a line follows: Always straight away, else the first IF whose
 // field matches the asset, else Otherwise; null when none applies.
-function schedPickBranch(act, rec) {
+// An IF tests a check (ARC-673): it holds when the check finds any item
+// (op 'any') or none ('none'). Branches saved before then test an asset
+// field ("Area is ..."), and still work until changed.
+function schedPickBranch(act, rec, assetText, status) {
     for (const b of (act && act.branches) || []) {
         if (b.kind === 'always') return b;
-        if (b.kind === 'if' && b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
+        if (b.kind !== 'if') continue;
+        if (b.cond) {
+            const n = schedLeafHits(b.cond, rec, assetText, status).length;
+            if (b.cond.op === 'none' ? n === 0 : n > 0) return b;
+        } else if (b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
     }
     return ((act && act.branches) || []).find(b => b.kind === 'else') || null;
 }
@@ -475,14 +483,22 @@ function schedLeafLabel(lf, n) {
     return `${lf.item}: ${n}`;
 }
 
+// What a check shows on the Schedule: its own text if one was entered in
+// Settings (ARC-672; "{n}" becomes the count), else the built-in wording.
+const schedLeafOwnText = lf => String(lf && lf.text != null ? lf.text : '').trim();
+function schedLeafText(lf, n) {
+    const t = schedLeafOwnText(lf);
+    return t ? t.replace(/\{n\}/gi, String(n)) : schedLeafLabel(lf, n);
+}
+
 // One line through an activity's rule: the branch followed and each check's hits.
 function schedEvalActivity(act, rec, assetText, cfg) {
     // Checklist buckets come from Settings > Schedule > Phase rules (ARC-632).
     const status = schedStatusBuckets();
-    const branch = schedPickBranch(act, rec);
+    const branch = schedPickBranch(act, rec, assetText, status);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
-        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafLabel(lf, list.length) };
+        return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafText(lf, list.length) };
     }) : [];
     return { branch, hits };
 }
@@ -780,7 +796,7 @@ const schedIsRulesAdmin = () => window.userRole === 'admin' || window.isAdmin ==
 // "IF Asset type is UPS" / "Otherwise" / "Always", for the branch a line follows.
 function schedBranchText(b) {
     if (!b) return 'No branch matched this asset';
-    if (b.kind === 'if') return `IF ${b.field.toLowerCase()} is ${b.value}`;
+    if (b.kind === 'if') return b.cond ? `IF ${schedLeafLabel(b.cond, b.cond.op === 'none' ? 'none' : 'any')}` : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
     return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
@@ -823,7 +839,7 @@ function schedRenderDrawerOpenItems(el, row) {
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         const rowHtml = ([h, x]) => {
             const l = schedItemLabel(h.leaf.item, x);
-            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + h.label.split(':')[0])}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
+            return `<div class="lp-oi-row"><span class="ref-pill">${schedEsc(l.ref)}</span><span class="lp-oi-t"><span>${schedEsc((h.warn ? 'Warning · ' : '') + (schedLeafOwnText(h.leaf) ? h.label : h.label.split(':')[0]))}</span><span class="lp-muted">${schedEsc(l.title)}</span></span><span class="lp-oi-st">${schedEsc(l.status)}</span></div>`;
         };
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${open.length ? ' alert' : ''}">${open.length}</span></div>
           <span class="lp-oi-sub">${res.noMatch ? 'Rule set for this activity' : 'Rule: ' + schedEsc(schedBranchText(res.branch)) + ' · ' + res.hits.length + (res.hits.length === 1 ? ' check' : ' checks')}${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Edit rules in Settings</button>' : ''}</span>
