@@ -26,7 +26,7 @@ const ST_PHASES = [['L2', 'L2 installation verification'], ['L3', 'L3 start-up v
 // Issues are picked as Gating Issues or Non-Gating Issues (product owner,
 // 2026-12-01); they are still saved as item "issue" with sev, so older
 // rules keep working. "All issues" only shows for an older rule that has it.
-const ST_KINDS = ['Checklist', 'Test', 'Gating Issues', 'Non-Gating Issues', 'Tamper seal'];
+const ST_KINDS = ['Checklist', 'Test', 'Gating Issues', 'Non-Gating Issues', 'Tamper seal', 'Phase status'];
 // The rule builder's item choices: no "Tamper seal" when Tamper Seals is off
 // for this project, unless a saved rule already uses it (so it still reads).
 function stKindsShown(lf) {
@@ -35,11 +35,28 @@ function stKindsShown(lf) {
     if (lf.item === 'issue' && cur === 'All issues') k = k.concat(['All issues']);
     return k;
 }
-const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues': 'issue', 'Non-Gating Issues': 'issue', 'All issues': 'issue', 'Tamper seal': 'seal' };
+const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues': 'issue', 'Non-Gating Issues': 'issue', 'All issues': 'issue', 'Tamper seal': 'seal', 'Phase status': 'phase' };
 const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
-const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal' };
+const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal', phase: 'Phase status' };
 const stKindName = lf => lf.item !== 'issue' ? ST_KIND_NAME[lf.item] : lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'All issues';
-const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Not passed', 'Failed'], issue: ['Open', 'Closed'], seal: ['Broken', 'Not applied', 'Re-inspection due'] };
+const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Not passed', 'Failed'], issue: ['Open', 'Closed'], seal: ['Broken', 'Not applied', 'Re-inspection due'], phase: Object.keys(SCHED_PHASE_STATES) };
+// The phases a Phase status condition can read (ARC-682): Level 2 to 4 and
+// any other activity with rules, not the condition's own activity. The
+// previous level is the default.
+function stPhaseChoices(tree, own, cur) {
+    const ownL = schedLow(own), seen = new Set(), out = [];
+    ['Level 2', 'Level 3', 'Level 4'].concat((tree || []).map(x => x.name), cur ? [cur] : []).forEach(n => {
+        const k = schedLow(n);
+        if (!k || k === ownL || seen.has(k)) return;
+        seen.add(k); out.push(n);
+    });
+    return out;
+}
+function stPrevPhase(tree, own) {
+    const lv = +(schedLevelOf({ name: own }) || 0);
+    const choices = stPhaseChoices(tree, own);
+    return (lv > 2 && choices.find(n => schedLow(n) === 'level ' + (lv - 1))) || choices[0] || 'Level 2';
+}
 const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
 const ST_MODULES = [
     ['schedule', 'Schedule', 'Columns, system data and schedule options'],
@@ -975,6 +992,9 @@ function stOnChange(e) {
             if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
+            // Phase status (ARC-682): decides, isn't listed by default.
+            if (x.item === 'phase') { x.phase = x.phase || stPrevPhase(d.tree, d.tree[a].name); x.list = false; delete x.level; delete x.ctype; delete x.sev; }
+            else delete x.phase;
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
         }); break;
         case 'stateTog': stMut(d => {
@@ -988,6 +1008,7 @@ function stOnChange(e) {
             x.states = s; x.state = s[0];
         }); break;
         case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
+        case 'cphase': stMut(d => { chk(d).phase = v; }); break;
         case 'bout': stMut(d => { d.tree[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
     }
 }
@@ -1055,6 +1076,7 @@ function stHitText(item, x) {
     if (item === 'test') return (x.name || 'Test') + ' · ' + String(x.status || '').toLowerCase();
     if (item === 'issue') return (x.name || 'Issue') + ' open' + (x.priority ? ' · ' + String(x.priority).toLowerCase() : '');
     if (item === 'seal') return 'Tamper seal ' + (x.seal_number || x.asset_name || '') + ' · ' + String(x.status || '').toLowerCase();
+    if (item === 'phase') return (x.phase || 'Phase') + ' status is ' + x.result;
     return '';
 }
 
@@ -1085,7 +1107,10 @@ function stPreview() {
     const out = { samples, sm, act, rec, hits: [], noRule: !act, noData: !schedReady.loaded, noMatch: false };
     if (!act) return out;
     if (!rec && !(schedReady.seals && schedReady.seals.has(schedNorm(sm.asset)))) { out.noMatch = true; return out; }
-    const res = schedLineResult(act, rec, sm.asset);
+    // Phase status conditions read the draft, as shown (ARC-682).
+    schedPhaseCfg = S.draft;
+    let res;
+    try { res = schedLineResult(act, rec, sm.asset); } finally { schedPhaseCfg = null; }
     out.branch = res.branch;
     res.hits.forEach(h => h.list.forEach(x => out.hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info })));
     out.ready = res.ready;
@@ -1280,7 +1305,8 @@ function stSchedHtml(admin) {
     };
     // A check's controls: item, type, level and its states. Used for the
     // checks at the end of a branch and for an IF's own check.
-    const checkCtl = (lf, da, fk) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
+    const checkCtl = (lf, da, fk, own) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
+                    ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(D.tree, own, lf.phase), lf.phase || '')}</select>` : ''}
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
@@ -1300,7 +1326,7 @@ function stSchedHtml(admin) {
                     const cda = `${bda} data-l="c${ci}"`;
                     return `<span class="st-cond">${ci ? `<select class="sel st-join" aria-label="How this condition joins the one above" title="AND: both hold. OR: only one holds, not both. AND/OR: either or both hold." data-stc="cjoin" ${cda} data-fk="cj-${ci}-${b.id}"${dis}>${Object.keys(SCHED_JOINS).map(k => `<option value="${k}"${(c.join || 'and') === k ? ' selected' : ''}>${SCHED_JOINS[k]}</option>`).join('')}</select>` : ''}`
                         + `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${cda} data-fk="cop-${ci}-${b.id}"${dis}><option value="any"${c.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${c.op === 'none' ? ' selected' : ''}>no</option></select>`
-                        + checkCtl(c, cda, k => `data-fk="${k}-c${ci}-${b.id}"`)
+                        + checkCtl(c, cda, k => `data-fk="${k}-c${ci}-${b.id}"`, a.name)
                         + `<label class="st-stchk st-clist" title="List what this condition finds on the Schedule, and count it in {n}"><input type="checkbox" data-stc="clist" ${cda} data-fk="cl-${ci}-${b.id}"${c.op !== 'none' && c.list !== false ? ' checked' : ''}${c.op === 'none' ? ' disabled' : ''}${dis}>list</label>`
                         + (admin && b.conds.length > 1 ? `<button type="button" class="tdel" aria-label="Remove this condition" data-st="delCond" ${bda} data-c="${ci}">×</button>` : '') + '</span>';
                 }).join('')}${admin ? `<span class="st-cond"><button type="button" class="addbtn" data-st="addCond" ${bda} data-fk="ca-${b.id}">+ Add condition</button></span>` : ''}</span>`

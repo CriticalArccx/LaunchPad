@@ -64,7 +64,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.8.0';
+const ENGINE_VERSION = '3.9.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1183,6 +1183,7 @@ function rdLeafLabel_(lf, n) {
   if (lf.item === 'test') return lf.level + ' tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ');
   if (lf.item === 'issue') return (lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues') + ': ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'seal') return 'Tamper seals: ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
+  if (lf.item === 'phase') return (lf.phase || 'Phase') + ' status ' + (n === 'none' ? 'is not' : 'is') + ' ' + rdLeafStates_(lf).join(' or ');
   return lf.item + ': ' + n;
 }
 function rdBranchText_(b) {
@@ -1207,6 +1208,9 @@ function rdSealState_(status) {
   return 'notStarted';
 }
 const RD_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
+// Phase status (ARC-682): another phase's result for the same asset, from
+// that phase's own Open item rules (SCHED_PHASE_STATES in LaunchPad).
+const RD_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'No rule matched': 'none' };
 // Bullet lines for an Open line, in this order.
 const RD_LIST_KINDS = [['checklist', 'Checklists'], ['test', 'Tests'], ['issue', 'Issues'], ['seal', 'Tamper seals']];
 const rdRef_ = (item, x) => String((item === 'checklist' ? x.number || x.name : item === 'seal' ? x.seal_number : x.name || x.number) || '').trim();
@@ -1290,7 +1294,27 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
       const ss = seals.get(rdNorm(asset)) || (rec && rec.eq ? seals.get(rdNorm(rec.eq.name)) : null) || [];
       return RD_SEAL_STATE[state] ? ss.filter(s => rdSealState_(s.status) === RD_SEAL_STATE[state]) : [];
     }
+    if (lf.item === 'phase') {
+      const want = RD_PHASE_STATES[state];
+      if (!want) return [];
+      return phaseResult(lf.phase, rec, asset) === want ? [{ phase: lf.phase, result: state }] : [];
+    }
     return [];
+  };
+  // A phase that (through others) reads itself finds "No rule matched".
+  // A level with no Open item rules is "No rule matched" too: its Phase
+  // Rules LP status isn't read here.
+  const phaseStack = [];
+  const phaseResult = (phase, rec, asset) => {
+    const name = rdLow(phase);
+    if (!name || phaseStack.includes(name)) return 'none';
+    const act = actFor(phase);
+    if (!act) return 'none';
+    phaseStack.push(name);
+    try {
+      const r = lineResult(act, rec, asset);
+      return r.branch ? r.out : 'none';
+    } finally { phaseStack.pop(); }
   };
   const hits = (lf, rec, asset) => {
     const out = [];

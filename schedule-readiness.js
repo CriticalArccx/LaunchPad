@@ -17,7 +17,7 @@
 //     { version: 2,
 //       tree: [ { id, name: "<activity>", branches: [
 //                 { id, kind: "if"|"else"|"always",
-//                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal", ctype, level, sev,
+//                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal"|"phase", ctype, level, sev, phase,
 //                              states: [...], op: "any"|"none", join: "and"|"xor"|"or" } ],
 //                   out: "ready"|"complete"|"open"|"warn"|"info", text } ] } ],
 //                 (ARC-677; saves before then ended each branch in checks
@@ -484,6 +484,27 @@ function schedGatingIssue(i) {
     return g.gating.some(x => schedLow(x) && p.includes(schedLow(x)));
 }
 
+// Phase status (ARC-682): a condition on another phase's result for the
+// same asset, worked out from that phase's own open item rules. "phase" is
+// the activity's name (Level 2 ...); its states are these results.
+const SCHED_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item': 'open', 'Warning': 'warn', 'Info': 'info', 'No rule matched': 'none' };
+// The rules a phase condition reads: the Settings draft while previewing,
+// else the saved ones. The activities being worked out, so a phase that
+// (through others) reads itself finds "No rule matched" instead of looping.
+let schedPhaseCfg = null;
+const schedPhaseStack = [];
+function schedPhaseResult(phase, rec, assetText) {
+    const name = schedLow(phase);
+    if (!name || schedPhaseStack.includes(name)) return 'none';
+    const act = schedRuleFor(phase, schedPhaseCfg || undefined);
+    if (!act) return 'none';
+    schedPhaseStack.push(name);
+    try {
+        const r = schedLineResult(act, rec, assetText);
+        return r.branch ? r.out : 'none';
+    } finally { schedPhaseStack.pop(); }
+}
+
 // Checklist check state -> status bucket (schedClBucket).
 const SCHED_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
 
@@ -532,6 +553,12 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
         const seals = schedReady.seals.get(schedNorm(assetText)) || (rec && rec.eq ? schedReady.seals.get(schedNorm(rec.eq.name)) : null) || [];
         return SCHED_SEAL_STATE[state] ? seals.filter(s => schedSealIs(s, state)) : [];
     }
+    if (lf.item === 'phase') {
+        const want = SCHED_PHASE_STATES[state];
+        if (!want) return [];
+        const got = schedPhaseResult(lf.phase, rec, assetText);
+        return got === want ? [{ phase: lf.phase, result: state }] : [];
+    }
     return [];
 }
 
@@ -545,6 +572,7 @@ function schedLeafLabel(lf, n) {
     if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ')}`;
     if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
+    if (lf.item === 'phase') return `${lf.phase || 'Phase'} status ${n === 'none' ? 'is not' : 'is'} ${schedLeafStates(lf).join(' or ')}`;
     return `${lf.item}: ${n}`;
 }
 
