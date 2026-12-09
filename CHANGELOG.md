@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.36.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.35.0...v1.36.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-674:** one text box per branch instead of per check ([fe0cbe7](https://github.com/CriticalArccx/LaunchPad/commit/fe0cbe7a4e0dd4f3efff89ad00e4e05017590ec6))
+* **ARC-674:** one text box per branch instead of per check ([35182f6](https://github.com/CriticalArccx/LaunchPad/commit/35182f600076fefecb4c2bdb228bdbcb7137e219))
+
 ## [1.35.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.34.0...v1.35.0) (2026-12-09)
 
 
