@@ -920,8 +920,7 @@ function stOnClick(e) {
         case 'addIf': stMut(d => {
             const bs = d.tree[a].branches;
             const at = bs.findIndex(x => x.kind === 'else' || x.kind === 'always');
-            const vals = (schedReady.fieldValues || {})['Asset type'] || [];
-            const nb = { id: schedNid('br'), kind: 'if', field: 'Asset type', op: 'is', value: vals[0] || '', leaves: [] };
+            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', cond: stNewCond(d.tree[a].name), leaves: [] };
             if (at >= 0 && bs[at].kind === 'always') bs[at].kind = 'else';
             if (at >= 0) bs.splice(at, 0, nb); else bs.push(nb);
         }, 'Branch added'); break;
@@ -931,6 +930,7 @@ function stOnClick(e) {
             bs.splice(b, 1);
             if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
         }, 'Branch removed'); break;
+        case 'condNew': stMut(d => { const x = d.tree[a].branches[b]; x.cond = stNewCond(d.tree[a].name); x.field = ''; x.value = ''; }); break;
         case 'addLeaf': stMut(d => { d.tree[a].branches[b].leaves.push({ id: schedNid('lf'), item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open', states: ['Open'], out: 'open' }); }, 'Check added'); break;
         case 'delLeaf': stMut(d => { d.tree[a].branches[b].leaves.splice(l, 1); }, 'Check removed'); break;
         case 'pv': {
@@ -952,6 +952,8 @@ function stOnChange(e) {
     const S = stUI.sched;
     const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
     const v = t.value;
+    // A check: one at the end of a branch, or an IF's own check (data-l="c").
+    const chk = d => t.dataset.l === 'c' ? d.tree[a].branches[b].cond : d.tree[a].branches[b].leaves[l];
     switch (t.dataset.stc) {
         case 'navsel':
             if (v.startsWith('sec:')) stGo(v.slice(4));
@@ -963,10 +965,9 @@ function stOnChange(e) {
         case 'phshow': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.shows[t.dataset.k] = t.checked; stUI.phase.status = ''; stRender(); } break;
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
-        case 'bfield': stMut(d => { const x = d.tree[a].branches[b]; x.field = v; x.value = ((schedReady.fieldValues || {})[v] || [''])[0] || ''; }); break;
-        case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
+        case 'cop': stMut(d => { const x = chk(d); if (x) x.op = v === 'none' ? 'none' : 'any'; }); break;
         case 'kind': stMut(d => {
-            const x = d.tree[a].branches[b].leaves[l];
+            const x = chk(d);
             x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0]; x.states = [x.state];
             if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
@@ -975,7 +976,7 @@ function stOnChange(e) {
         }); break;
         case 'stateTog': stMut(d => {
             // At least one state stays ticked; kept in the list's order.
-            const x = d.tree[a].branches[b].leaves[l], ord = ST_STATES[x.item] || [];
+            const x = chk(d), ord = ST_STATES[x.item] || [];
             const s = schedLeafStates(x).filter(z => z !== t.dataset.s);
             if (t.checked) s.push(t.dataset.s);
             if (!s.length) return;
@@ -983,7 +984,7 @@ function stOnChange(e) {
             s.sort((p, q) => at(p) - at(q));
             x.states = s; x.state = s[0];
         }); break;
-        case 'ctype': case 'level': case 'sev': stMut(d => { d.tree[a].branches[b].leaves[l][t.dataset.stc] = v; }); break;
+        case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
         case 'out': stMut(d => { d.tree[a].branches[b].leaves[l].out = v === 'warn' || v === 'info' ? v : 'open'; }); break;
     }
 }
@@ -1061,6 +1062,12 @@ function stStatesHtml(lf, da, dis) {
     const opts = list.concat(cur.filter(x => x && !list.includes(x)));
     if (opts.length < 2) return `<span class="vbox">${stEsc(opts[0] || '')}</span>`;
     return `<span class="st-states" role="group" aria-label="States (any of)">${opts.map((o, i) => `<label class="st-stchk"><input type="checkbox" data-stc="stateTog" data-s="${stEsc(o)}" ${da} data-fk="st-${lf.id}-${i}"${cur.includes(o) ? ' checked' : ''}${dis}>${stEsc(o)}</label>`).join('')}</span>`;
+}
+
+// A new IF's check: Gate checklists at the activity's level are Closed.
+function stNewCond(activity) {
+    const lv = schedLevelOf({ name: activity }) || '2';
+    return { id: schedNid('cd'), item: 'checklist', ctype: schedGateOn(lv) ? SCHED_GATE_TYPE : 'Any type', level: 'L' + lv, state: 'Closed', states: ['Closed'], op: 'any' };
 }
 
 // The preview: which activity / branch / checks the picked line hits.
@@ -1258,7 +1265,6 @@ function stSchedHtml(admin) {
       </section>`;
 
     // Rule tree.
-    const FIELDS = Object.keys(SCHED_FIELD_KEYS);
     const allOpen = D.tree.length && D.tree.every(a => S.open[a.id]);
     // A checklist check's type (ARC-667): Gate, only where that level's
     // Gate is turned on in Phase rules > Checklist types, or Support (every
@@ -1270,6 +1276,12 @@ function stSchedHtml(admin) {
         if (!opts.some(o => o[0] === cur)) opts.push([cur, cur === SCHED_GATE_TYPE ? 'Gate (turned off for this level)' : cur]);
         return opts.map(([v, label]) => `<option value="${stEsc(v)}"${v === cur ? ' selected' : ''}>${stEsc(label)}</option>`).join('');
     };
+    // A check's controls: item, type, level and its states. Used for the
+    // checks at the end of a branch and for an IF's own check.
+    const checkCtl = (lf, da, fk) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
+                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
+                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
+                    <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
     const acts = D.tree.map((a, ai) => {
         const isOpen = !!S.open[a.id];
         const nl = a.branches.reduce((n, b) => n + b.leaves.length, 0);
@@ -1278,12 +1290,13 @@ function stSchedHtml(admin) {
         const brs = a.branches.map((b, bi) => {
             const isHit = isHitAct && pv.branch && pv.branch.id === b.id;
             const pill = b.kind === 'if' ? (bi === 0 ? 'IF' : 'ELSE IF') : (b.kind === 'else' ? 'OTHERWISE' : 'ALWAYS');
-            const vals = (schedReady.fieldValues || {})[b.field] || [];
-            const cond = b.kind === 'if'
-                ? `<select class="sel" aria-label="Condition field" data-stc="bfield" data-a="${ai}" data-b="${bi}" data-fk="bf-${b.id}"${dis}>${stOpt(FIELDS, b.field)}</select><span class="cap">is</span>`
-                  + (vals.length ? `<select class="sel" aria-label="Condition value" data-stc="bvalue" data-a="${ai}" data-b="${bi}" data-fk="bv-${b.id}"${dis}>${stOpt(vals, b.value)}</select>`
-                      : `<input class="sel" type="text" aria-label="Condition value" value="${stEsc(b.value)}" data-stc="bvalue" data-a="${ai}" data-b="${bi}" data-fk="bv-${b.id}"${dis}>`)
-                : `<span class="cap">${b.kind === 'else' ? 'no branch above matched' : 'every asset'}</span>`;
+            // The activity already picks the rule, so an IF tests a check
+            // (ARC-673): "IF any Checklist Gate at L2 is Closed".
+            const bda = `data-a="${ai}" data-b="${bi}"`;
+            const cond = b.kind !== 'if' ? `<span class="cap">${b.kind === 'else' ? 'no branch above matched' : 'every asset'}</span>`
+                : b.cond ? `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${bda} data-l="c" data-fk="cop-${b.id}"${dis}><option value="any"${b.cond.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${b.cond.op === 'none' ? ' selected' : ''}>no</option></select>`
+                    + checkCtl(b.cond, `${bda} data-l="c"`, k => `data-fk="${k}-c-${b.id}"`)
+                : `<span class="vbox">${stEsc(b.field)} is ${stEsc(b.value)}</span><span class="cap">(set before IFs tested checks; still used)</span>${admin ? `<button type="button" class="btn btn-outline" data-st="condNew" ${bda} data-fk="cn-${b.id}">Use a check instead</button>` : ''}`;
             const leaves = b.leaves.map((lf, li) => {
                 const h = isHit ? pv.leafHits[lf.id] : null;
                 const n = h ? h.list.length : 0;
@@ -1291,10 +1304,7 @@ function stSchedHtml(admin) {
                 const da = `data-a="${ai}" data-b="${bi}" data-l="${li}"`;
                 const fk = k => `data-fk="${k}-${lf.id}"`;
                 return `<div class="t-leaf ${hitCls}" role="treeitem" aria-label="${stEsc(schedLeafLabel(lf, n).replace(/: \d+ /, ' '))}">
-                    <select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
-                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
-                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
-                    <span class="cap">is</span>${stStatesHtml(lf, da, dis)}
+                    ${checkCtl(lf, da, fk)}
                     <span class="arrow" aria-hidden="true">→</span>
                     <select class="sel o-${lf.out === 'warn' || lf.out === 'info' ? lf.out : 'open'}" aria-label="Outcome" title="Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue." data-stc="out" ${da} ${fk('o')}${dis}><option value="open"${lf.out !== 'warn' && lf.out !== 'info' ? ' selected' : ''}>Open item</option><option value="warn"${lf.out === 'warn' ? ' selected' : ''}>Warning</option><option value="info"${lf.out === 'info' ? ' selected' : ''}>Info (not an issue)</option></select>
                     <input class="input st-leaftext" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the built-in wording. {n} is replaced by the count." placeholder="${stEsc(schedLeafLabel(lf, '{n}'))}" value="${stEsc(lf.text || '')}" data-sti="leafText" ${da} ${fk('tx')}${dis}>

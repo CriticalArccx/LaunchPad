@@ -196,6 +196,7 @@ function schedRulesToV2(raw) {
                 branches: (Array.isArray(a.branches) ? a.branches : []).map(b => ({
                     id: b.id || schedNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
                     field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
+                    cond: b.cond && b.cond.item ? Object.assign({}, b.cond, schedLeafStatesNorm(b.cond), { op: b.cond.op === 'none' ? 'none' : 'any' }) : null,
                     leaves: (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item).map(l => Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)))
                 }))
             })),
@@ -344,10 +345,17 @@ function schedFieldValue(field, rec) {
 
 // The branch a line follows: Always straight away, else the first IF whose
 // field matches the asset, else Otherwise; null when none applies.
-function schedPickBranch(act, rec) {
+// An IF tests a check (ARC-673): it holds when the check finds any item
+// (op 'any') or none ('none'). Branches saved before then test an asset
+// field ("Area is ..."), and still work until changed.
+function schedPickBranch(act, rec, assetText, status) {
     for (const b of (act && act.branches) || []) {
         if (b.kind === 'always') return b;
-        if (b.kind === 'if' && b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
+        if (b.kind !== 'if') continue;
+        if (b.cond) {
+            const n = schedLeafHits(b.cond, rec, assetText, status).length;
+            if (b.cond.op === 'none' ? n === 0 : n > 0) return b;
+        } else if (b.field && schedLow(schedFieldValue(b.field, rec)) === schedLow(b.value)) return b;
     }
     return ((act && act.branches) || []).find(b => b.kind === 'else') || null;
 }
@@ -487,7 +495,7 @@ function schedLeafText(lf, n) {
 function schedEvalActivity(act, rec, assetText, cfg) {
     // Checklist buckets come from Settings > Schedule > Phase rules (ARC-632).
     const status = schedStatusBuckets();
-    const branch = schedPickBranch(act, rec);
+    const branch = schedPickBranch(act, rec, assetText, status);
     const hits = branch ? branch.leaves.map(lf => {
         const list = schedLeafHits(lf, rec, assetText, status);
         return { leaf: lf, list, warn: lf.out === 'warn', info: lf.out === 'info', label: schedLeafText(lf, list.length) };
@@ -788,7 +796,7 @@ const schedIsRulesAdmin = () => window.userRole === 'admin' || window.isAdmin ==
 // "IF Asset type is UPS" / "Otherwise" / "Always", for the branch a line follows.
 function schedBranchText(b) {
     if (!b) return 'No branch matched this asset';
-    if (b.kind === 'if') return `IF ${b.field.toLowerCase()} is ${b.value}`;
+    if (b.kind === 'if') return b.cond ? `IF ${schedLeafLabel(b.cond, b.cond.op === 'none' ? 'none' : 'any')}` : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
     return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
