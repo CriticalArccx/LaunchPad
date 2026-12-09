@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.31.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.30.0...v1.31.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-665:** Phase rules status colours, checklist type groups and Gate/Support switches ([29f4685](https://github.com/CriticalArccx/LaunchPad/commit/29f46851efbedb0aa2b0978f4c71d4a2fe3e09da))
+* **ARC-665:** Phase rules status colours, checklist type groups and Gate/Support switches ([edcb5df](https://github.com/CriticalArccx/LaunchPad/commit/edcb5df1d36851fcbf42a0cbadf3cb42cef865e9))
+
+
+### Bug Fixes
+
+* **ARC-659:** put stacked PRs [#109](https://github.com/CriticalArccx/LaunchPad/issues/109), [#113](https://github.com/CriticalArccx/LaunchPad/issues/113) and [#114](https://github.com/CriticalArccx/LaunchPad/issues/114) on main ([a42f2b8](https://github.com/CriticalArccx/LaunchPad/commit/a42f2b8f90b737c5425bd0890a5d984ebe0396b4))
+
 ## [1.30.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.29.0...v1.30.0) (2026-12-09)
 
 
