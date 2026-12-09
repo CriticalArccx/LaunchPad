@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.40.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.39.0...v1.40.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-679:** engine lists shadow differences cell by cell on a Shadow Diff tab ([a7de293](https://github.com/CriticalArccx/LaunchPad/commit/a7de293f1753a381ec137b49c42a33d6cc8a9f5e))
+* **ARC-679:** engine Shadow Diff tab for shadow-run review ([3702911](https://github.com/CriticalArccx/LaunchPad/commit/3702911388f1267ecb9f463dc64c6b6d102f1f32))
+* **ARC-680:** engine Schedule status from the Open item rules and checklist types ([75e64ee](https://github.com/CriticalArccx/LaunchPad/commit/75e64ee6fcb2e9bdb6ab72bd7befcd1d019399eb))
+* **ARC-680:** engine Schedule status from the Open item rules and checklist types ([6f06001](https://github.com/CriticalArccx/LaunchPad/commit/6f060018833162193f722e065d15b1a27797e536))
+
 ## [1.39.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.38.0...v1.39.0) (2026-12-09)
 
 
