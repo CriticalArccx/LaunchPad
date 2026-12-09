@@ -61,6 +61,9 @@ const stUI = {
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
     phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
+    // Schedule status source (ARC-659): 'live' or 'engine', and the setup
+    // checks shown before switching.
+    src: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', hasRules: null, hasDur: null },
     dur: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', paste: '', pasteOpen: false, pasteMsg: '', newType: '' },
     appStatus: ''
 };
@@ -218,6 +221,7 @@ async function stLoadPhase(force) {
     const key = window.LP_CONFIG && LP_CONFIG.projectKey;
     if (!key || typeof _supabase === 'undefined' || P.loading || (P.key === key && P.loaded && !force)) return;
     P.loading = true; P.key = key; P.err = ''; P.status = '';
+    stLoadSource(key);
     stRender();
     try {
         const [res] = await Promise.all([
@@ -246,6 +250,74 @@ async function stLoadPhase(force) {
         P.loading = false;
         stRender();
     }
+}
+
+// ---------- Schedule status source (ARC-659) ----------
+// One read per column, so a column whose SQL hasn't been run yet doesn't
+// stop the others. A failed read keeps 'live'.
+async function stLoadSource(key) {
+    const C = stUI.src;
+    C.key = key; C.msg = ''; C.colMissing = false; C.failed = false;
+    const one = col => Promise.resolve(_supabase.from('launchpad_schedule_config').select(col).eq('project_key', key).maybeSingle()).catch(e => ({ error: e }));
+    const [s, r, d] = await Promise.all([one('status_source'), one('phase_rules'), one('durations')]);
+    if (C.key !== key) return;
+    if (s.error) { C.colMissing = s.error.code === '42703'; C.failed = !C.colMissing; C.value = 'live'; }
+    else C.value = s.data && s.data.status_source === 'engine' ? 'engine' : 'live';
+    const has = (x, col) => x.error ? null : !!(x.data && x.data[col] && Array.isArray(x.data[col].rows) && x.data[col].rows.length);
+    C.hasRules = has(r, 'phase_rules');
+    C.hasDur = has(d, 'durations');
+    stRender();
+}
+
+async function stSetSource(v) {
+    const C = stUI.src;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!stIsAdmin() || C.saving || C.colMissing || C.failed || !key || (v !== 'live' && v !== 'engine') || v === C.value) return;
+    C.saving = true; C.msg = 'Saving…';
+    stRender();
+    try {
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .upsert({ project_key: key, status_source: v, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) {
+            if (error.code === '42703') { C.colMissing = true; C.msg = ''; }
+            else C.msg = 'Not saved: ' + (error.message || 'try again');
+            return;
+        }
+        C.value = v;
+        C.msg = v === 'engine' ? 'Saved. The Schedule now uses the engine\'s status.' : 'Saved. The Schedule is back on the live open item rules.';
+        if (schedReady.key === key) { schedReady.engine = v === 'engine'; if (typeof autoCleanUI === 'function') autoCleanUI(); }
+    } catch (e) {
+        C.msg = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        C.saving = false;
+        stRender();
+    }
+}
+
+function stSourceHtml(admin) {
+    const C = stUI.src;
+    const P = stUI.phase;
+    const dis = !admin || C.colMissing || C.failed || C.saving ? ' disabled' : '';
+    const opt = (v, title, text) => `<label class="st-srcopt${C.value === v ? ' on' : ''}"><input type="radio" name="st-src" value="${v}" data-stc="source" data-fk="src-${v}"${C.value === v ? ' checked' : ''}${dis}><span class="st-col" style="gap: 2px;"><b>${title}</b><span class="cap">${text}</span></span></label>`;
+    const tick = (ok, text, optional) => `<li class="${ok === true ? 'ok' : ok === false ? (optional ? 'opt' : 'no') : 'unk'}"><span aria-hidden="true">${ok === true ? '✓' : ok === false ? (optional ? '–' : '✗') : '?'}</span> ${text}${ok === false ? (optional ? ' (optional)' : ' (not yet)') : ok === null ? ' (can\'t tell: run its SQL first)' : ''}</li>`;
+    return `<section class="card" aria-labelledby="st-src-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-src-h" class="h2">Schedule status source</h2>
+          <p class="cap">Which rules mark each Schedule line open or ready (the marker, its hover list, the week's "with open items" count, the "Ready activities" filter and the line panel). Keep this on <b>Live</b> until the engine is set up and checked for this project; you can switch back at any time.</p></div>
+        ${C.colMissing ? stBanner('This can\'t be switched yet: run <code>sync/schedule_status_source.sql</code> in Supabase once. Until then the Schedule stays on Live.', 'warn') : ''}
+        ${C.failed ? stBanner('The current setting couldn\'t be read, so it can\'t be changed now. The Schedule stays on Live. Reload to try again.', 'warn') : ''}
+        <div class="st-srcopts" role="radiogroup" aria-label="Schedule status source">
+          ${opt('live', 'Live: open item rules (current)', 'LaunchPad\'s open item rules (Settings > Schedule > Open item rules) mark each line, as now.')}
+          ${opt('engine', 'Engine: phase rules', 'The line\'s status, worked out by the central engine from these phase rules, marks it. Red statuses ("L2 Open: …", "Incomplete") are open. The open item rules are kept but not used.')}
+        </div>
+        ${C.msg ? `<p class="cap${/^Not saved/.test(C.msg) ? ' st-err' : ''}" role="status">${stEsc(C.msg)}</p>` : ''}
+        <div class="st-col" style="gap: 4px;"><span class="cap"><b>Before switching to Engine</b></span>
+          <ul class="st-checks">
+            ${tick(P.draft ? P.source === 'saved' : null, 'Status lists saved in LaunchPad (the groups below)')}
+            ${tick(C.hasRules, 'Schedule phase rules saved in LaunchPad (Schedule > Schedule config > Phase rules)')}
+            ${tick(C.hasDur, 'Durations saved in LaunchPad (Settings > Schedule > Durations)', true)}
+            <li class="unk"><span aria-hidden="true">•</span> The site is set to <b>live</b> on the Engine Sheet's Sites tab, and its shadow run matched (see the engine README)</li>
+          </ul></div>
+      </section>`;
 }
 
 // The status lists on the project's Google Sheet (its script's default
@@ -329,6 +401,7 @@ function stPhaseHtml(admin) {
         + (P.source === 'default' ? stBanner('This project has no status lists saved yet, so LaunchPad\'s built-in lists are shown. Check them and save.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change the phase rules.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so only the statuses already in the lists are shown.', 'warn') : '');
+    const srcCard = stSourceHtml(admin);
     const cards = ST_GROUP_CARDS.map(([part, title, colName, hint, none]) => {
         const g = P.draft[part];
         const seen = vals[part] || {};
@@ -359,7 +432,7 @@ function stPhaseHtml(admin) {
             ${addRow}
           </section>`;
     }).join('');
-    return notes + cards;
+    return notes + srcCard + cards;
 }
 
 // ---------- Durations (ARC-658) ----------
@@ -751,6 +824,7 @@ function stOnChange(e) {
             break;
         case 'newAct': S.newAct = v; stRender(); break;
         case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
+        case 'source': stSetSource(v); break;
         case 'bfield': stMut(d => { const x = d.tree[a].branches[b]; x.field = v; x.value = ((schedReady.fieldValues || {})[v] || [''])[0] || ''; }); break;
         case 'bvalue': stMut(d => { d.tree[a].branches[b].value = v; }); break;
         case 'kind': stMut(d => {
@@ -986,7 +1060,8 @@ function stSchedHtml(admin) {
     const D = S.draft;
     const dis = admin ? '' : ' disabled';
     const pv = stPreview();
-    const notes = (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
+    const notes = (schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
+        + (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
 

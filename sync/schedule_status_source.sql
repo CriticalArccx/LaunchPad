@@ -1,0 +1,19 @@
+-- Run this once in the Supabase SQL editor (ARC-659).
+--
+-- Which rules mark each Schedule line open or ready, per project:
+--   'live'   (default) LaunchPad's open item rules, as the live version
+--            has always worked.
+--   'engine' the line's status, worked out by the central engine
+--            (apps-script/central-engine/Engine.gs) from the Schedule phase
+--            rules and written to the site Sheet's LP_Data.
+--
+-- Set by an admin in Settings > Schedule > Phase rules > Schedule status
+-- source. Every project stays on 'live' until it is switched, so the live
+-- version keeps working while the engine is set up and checked; it can be
+-- switched back at any time. The open item rules are never deleted.
+--
+-- No backfill (null reads as 'live'). Read and write follow the table's
+-- existing policies.
+--
+-- Safe to re-run.
+alter table launchpad_schedule_config add column if not exists status_source text;
