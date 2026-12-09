@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.41.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.40.0...v1.41.0) (2026-12-09)
+
+
+### Features
+
+* **ARC-681:** Open status lists the actual checklists, issues and tamper seals as bullets ([4f45f9e](https://github.com/CriticalArccx/LaunchPad/commit/4f45f9e70db5cf1d3fe1f2647b10d3a218d6d8d5))
+* **ARC-681:** Open status lists the actual checklists, issues and tamper seals as bullets ([cf6752c](https://github.com/CriticalArccx/LaunchPad/commit/cf6752c25be18b4cca3f07b154209ce8dc853f02))
+
 ## [1.40.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.39.0...v1.40.0) (2026-12-09)
 
 
