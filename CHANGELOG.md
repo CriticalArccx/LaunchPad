@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.32.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.32.0...v1.32.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ARC-667:** checklist type can be picked in open item rules; Gate (if on) or Support ([886273d](https://github.com/CriticalArccx/LaunchPad/commit/886273d13858d9b24d0f7a9df938e692789bd7c6))
+* **ARC-667:** checklist type can be picked in open item rules; Gate (if on) or Support ([13948ec](https://github.com/CriticalArccx/LaunchPad/commit/13948eccfdfe447b7662845c9afcf27cd9f336cf))
+
 ## [1.32.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.31.0...v1.32.0) (2026-12-09)
 
 
