@@ -39,7 +39,7 @@ const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues':
 const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
 const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal' };
 const stKindName = lf => lf.item !== 'issue' ? ST_KIND_NAME[lf.item] : lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'All issues';
-const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Not passed', 'Failed'], issue: ['Open'], seal: ['Broken', 'Not applied', 'Re-inspection due'] };
+const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Not passed', 'Failed'], issue: ['Open', 'Closed'], seal: ['Broken', 'Not applied', 'Re-inspection due'] };
 const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
 const ST_MODULES = [
     ['schedule', 'Schedule', 'Columns, system data and schedule options'],
