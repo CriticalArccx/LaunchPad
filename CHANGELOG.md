@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.47.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.46.0...v1.47.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-692:** Equipment Status Tracker Live / Engine status source ([5ed5dd0](https://github.com/CriticalArccx/LaunchPad/commit/5ed5dd0ec1ff12fe900ee79c7747e591f3cfa3cc))
+* **ARC-693:** design system status badges for phase rules (Schedule + EST) ([827d20e](https://github.com/CriticalArccx/LaunchPad/commit/827d20ec7f12e06da38538c7b4301c190a9cbca0))
+* **ARC-693:** phase rules pick a design system status badge for the Schedule and EST ([c46b1e2](https://github.com/CriticalArccx/LaunchPad/commit/c46b1e22e98bbc5c459369ad5ae0b32b02cac163))
+* **ARC-694:** engine builds the Equipment Status Tracker lines tab (LP_EST_Data) ([bffe4eb](https://github.com/CriticalArccx/LaunchPad/commit/bffe4eb81d5defb45218873995b31a362fed52e2))
+* **ARC-694:** engine builds the Equipment Status Tracker's lines tab (LP_EST_Data) ([27724d8](https://github.com/CriticalArccx/LaunchPad/commit/27724d8a9eaff69cabce82b6d5827bd42e18875f))
+
+
+### Bug Fixes
+
+* **ARC-693:** keep one ENGINE_VERSION after merging main ([2c865e2](https://github.com/CriticalArccx/LaunchPad/commit/2c865e208e1f26688229096eaf96ffb4eec3b74d))
+
 ## [1.46.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.45.0...v1.46.0) (2026-12-10)
 
 
