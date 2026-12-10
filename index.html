@@ -1759,7 +1759,7 @@ body.help-docked #loading-overlay {
     <div class="ds-modal" style="width: 1100px; max-width: 95vw; max-height: 90vh; overflow-y: auto;"> 
         <!-- ARC-688: the sections marked data-st-part are shown in Settings > Schedule, not here. -->
         <div class="ds-banner" role="note" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-            <span style="flex: 1; min-width: 240px;">Columns, dropdown lists, equivalent activity statuses, reschedule triggers, included and blackout days and the status refresh schedule are now in <b>Settings &gt; Schedule</b>.</span>
+            <span style="flex: 1; min-width: 240px;">Columns, dropdown lists, equivalent activity statuses, reschedule triggers, included and blackout days and the status refresh schedule are now in <b>Settings &gt; Schedule &gt; General</b>.</span>
             <button type="button" class="tool-btn" onclick="schedConfigToSettings()">Open Settings</button>
         </div>
         
@@ -8889,7 +8889,7 @@ function openScheduleConfigModal() {
 // Settings > Schedule, from the popup's note (ARC-688).
 function schedConfigToSettings() {
     document.getElementById('schedule-config-modal').style.display = 'none';
-    if (typeof lpOpenSettings === 'function') lpOpenSettings('cols');
+    if (typeof lpOpenSettings === 'function') lpOpenSettings('gen');
 }
 
 function renderScheduleColList() {

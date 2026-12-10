@@ -110,8 +110,9 @@ removed in the second review.)
   condition aren't synced.
 - **Schedule config sections live in Settings (ARC-688, product owner
   2026-12-10).** Columns, Dropdown lists, Equivalent activities, Reschedule
-  triggers, Included & blackout days and Status refresh are Settings >
-  Schedule sections (admins), saved together with "Save schedule settings".
+  triggers, Included & blackout days and Status refresh are one Settings >
+  Schedule > General section (admins, ARC-690), a card each, saved together
+  with "Save schedule settings".
   The Schedule's popup keeps Change column widths (dragged on the Schedule),
   the navigation menu, The Bridge features, and the old Phase rules and
   Status badges until the new rules replace them.
