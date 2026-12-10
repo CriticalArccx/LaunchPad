@@ -100,10 +100,10 @@ function stSecAlias(sec) {
 const ST_TYPE_GROUPS = [
     ['l2Gate', 'L2 Gate', 'showL2Gate'], ['l2Supp', 'L2 Support', 'showL2Supp'],
     ['l3Gate', 'L3 Gate', 'showL3Gate'], ['l3Supp', 'L3 Support', 'showL3Supp'],
-    ['l4Gate', 'L4 Gate', 'showL4Gate'], ['l4Supp', 'L4 Support', 'showL4Supp'],
     ['other', 'Other', null]
 ];
-const ST_SHOW_KEYS = ST_TYPE_GROUPS.filter(x => x[2]).map(x => x[2]);
+// Level 4's switches are with its test keywords (ARC-701).
+const ST_SHOW_KEYS = ST_TYPE_GROUPS.filter(x => x[2]).map(x => x[2]).concat(['showL4Gate', 'showL4Supp']);
 // The colour a status gets when it has none: its group's (the tracker's defaults).
 const ST_GROUP_COLOR = { 'checklist.open': '#fff9c4', 'checklist.ready': '#c8e6c9', 'checklist.closed': '#81c784', 'issueStatus.open': '#fff9c4', 'issueStatus.closed': '#c8e6c9', 'issuePriority.gating': '#ffcdd2', 'issuePriority.nonGating': '#ffe0b2', 'testStatus.open': '#fff9c4', 'testStatus.closed': '#c8e6c9' };
 const ST_GROUP_CARDS = [
@@ -337,6 +337,7 @@ async function stLoadPhase(force) {
         const savedTypes = saved && saved.checklistTypeGroups && typeof saved.checklistTypeGroups === 'object' ? saved.checklistTypeGroups : null;
         P.typesSource = savedTypes ? 'saved' : 'suggested';
         draft.types = savedTypes ? stTypesClean(savedTypes) : stSuggestTypes(Object.keys((schedReady.values || {}).checklistType || {}));
+        draft.testKeys = stTestKeysClean(saved && saved.testTypeKeywords);
         P.draft = draft;
         // A start from the Sheet or the built-in lists is unsaved until an
         // admin saves it; so are suggested checklist type groups.
@@ -376,12 +377,14 @@ function stSuggestType(name) {
     const n = String(name || '');
     const m = n.match(/level\s*-?\s*(\d)/i) || n.match(/\bL\s*-?\s*(\d)/i);
     const lv = m ? m[1] : '';
-    if (!['2', '3', '4'].includes(lv)) return 'other';
+    if (!['2', '3'].includes(lv)) return 'other'; // Level 4 is tests (ARC-701)
     return 'l' + lv + (/\b(tag|gate)\b/i.test(n) ? 'Gate' : 'Supp');
 }
 function stTypesClean(t) {
     const out = {};
     ST_TYPE_GROUPS.forEach(([k]) => { out[k] = schedListNames(t && t[k]); });
+    // Level 4 is tests (ARC-701): checklist types once in L4 Gate / Support are kept under Other.
+    out.other = schedListNames(out.other.concat((t && t.l4Gate) || [], (t && t.l4Supp) || []));
     return out;
 }
 function stSuggestTypes(names) {
@@ -444,11 +447,50 @@ function stTypesHtml(admin) {
     const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a checklist type" placeholder="Add a checklist type not in the data yet" value="${stEsc(P.newVal.ctype || '')}" data-sti="phaseNew" data-p="ctype" data-fk="phnew-ctype"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="ctype" data-fk="phadd-ctype">Add</button></div>` : '';
     return `<section class="card" aria-labelledby="st-ph-ctype-h">
         <div class="st-col" style="gap: 4px;"><h2 id="st-ph-ctype-h" class="h2">Checklist types</h2>
-          <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the open item rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
+          <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Levels 2 and 3 only: Level 4 is tests, set by keyword below. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the open item rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
         ${P.typesSource === 'suggested' ? stBanner('No checklist type groups are saved yet, so each type is placed from its name (its level, and Gate if it says Tag or Gate). Check them and save.', 'warn') : ''}
         <div class="st-tggrid">${cols}</div>
         <div class="st-phtable"><table><thead><tr><th scope="col">Checklist type</th><th scope="col">In CxAlloy</th><th scope="col">Group</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="cap">No checklist types yet.</td></tr>`}</tbody></table></div>
         ${addRow}
+      </section>`;
+}
+
+// ---------- Level 4 tests: Gate and Support keywords (ARC-701) ----------
+// Level 4 is tests, which have no checklist type: their Gate and Support
+// come from keywords in the test's title (testTypeKeywords in the tracker
+// config). The L4 Gate / Support switches live here too.
+const ST_TEST_KEYS = [['l4Gate', 'L4 Gate', 'showL4Gate'], ['l4Supp', 'L4 Support', 'showL4Supp']];
+function stTestKeysClean(k) { return { l4Gate: schedListNames(k && k.l4Gate), l4Supp: schedListNames(k && k.l4Supp) }; }
+function stTestKeysHtml(admin) {
+    const P = stUI.phase;
+    const K = P.draft.testKeys || stTestKeysClean(null);
+    const dis = admin ? '' : ' disabled';
+    const kw = { gate: K.l4Gate, supp: K.l4Supp };
+    const gateOn = P.draft.shows.showL4Gate !== false;
+    const cols = ST_TEST_KEYS.map(([k, label, show]) => {
+        const on = P.draft.shows[show] !== false;
+        const list = K[k] || [];
+        const chips = list.map((w, i) => `<li class="st-kw">${stEsc(w)}${admin ? `<button type="button" class="st-kwx" data-st="tkDel" data-k="${k}" data-v="${stEsc(w)}" data-fk="tkdel-${k}-${i}" aria-label="Remove keyword ${stEsc(w)} from ${label}" title="Remove">×</button>` : ''}</li>`).join('');
+        const add = admin ? `<div class="st-row st-kwadd"><input class="input st-typein" type="text" aria-label="Add a ${label} keyword" placeholder="Add a keyword" value="${stEsc(P.newVal['tk-' + k] || '')}" data-sti="tkNew" data-k="${k}" data-fk="tknew-${k}"><button type="button" class="btn btn-outline" data-st="tkAdd" data-k="${k}" data-fk="tkadd-${k}">Add</button></div>` : '';
+        return `<div class="st-tgcol${on ? '' : ' off'}"><span class="bk-h">${label}</span>
+          <label class="st-tgon"><input type="checkbox" data-stc="phshow" data-k="${show}" data-fk="show-${show}"${on ? ' checked' : ''}${dis}><span class="lp-sr">${label} </span>On</label>
+          <ul class="st-kws" aria-label="${label} keywords">${chips || `<li class="cap">${k === 'l4Supp' ? 'No keywords: every Level 4 test that isn’t Gate' : 'No keywords'}</li>`}</ul>${add}</div>`;
+    }).join('');
+    const names = schedReady.testNames || [];
+    const kind = n => schedTestKind({ name: n }, kw, gateOn);
+    const tally = { gate: 0, support: 0, none: 0 };
+    names.forEach(n => { tally[kind(n) || 'none']++; });
+    const shown = names.slice(0, 200);
+    const rows = shown.map(n => { const g = kind(n); return `<tr><th scope="row">${stEsc(n)}</th><td>${g === 'gate' ? 'L4 Gate' : g === 'support' ? 'L4 Support' : '<span class="cap">Neither</span>'}</td></tr>`; }).join('');
+    const summary = names.length
+        ? `In the CxAlloy data now: ${tally.gate} Gate, ${tally.support} Support${tally.none ? `, ${tally.none} neither` : ''}, of ${names.length} Level 4 test${names.length === 1 ? '' : 's'}.`
+        : (schedReady.loaded ? 'No Level 4 tests in the CxAlloy data yet.' : 'The project’s CxAlloy data isn’t loaded, so its tests can’t be shown.');
+    return `<section class="card" aria-labelledby="st-ph-tk-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-ph-tk-h" class="h2">Level 4 tests: Gate and Support</h2>
+          <p class="cap">Level 4 is tests, so its Gate and Support come from words in each test’s title, not from a checklist type. A test is L4 Gate when its title contains a Gate keyword, and L4 Support when it contains a Support keyword. With no Support keywords, every Level 4 test that isn’t Gate is Support. Case is ignored. Untick a column to turn it off. The open item rules’ Gate and Support test checks use these.</p></div>
+        <div class="st-tggrid st-tkgrid">${cols}</div>
+        <p class="cap" role="status">${summary}</p>
+        ${names.length ? `<div class="st-phtable"><table><thead><tr><th scope="col">Level 4 test</th><th scope="col">Group</th></tr></thead><tbody>${rows}</tbody></table></div>${names.length > shown.length ? `<p class="cap">The first ${shown.length} are shown.</p>` : ''}` : ''}
       </section>`;
 }
 
@@ -633,6 +675,7 @@ async function stSavePhase() {
         const colorKey = { openStatuses: 'checklist', closedStatuses: 'checklist', cxCompleteStatuses: 'checklist', issueOpenStatuses: 'issueStatus', issueClosedStatuses: 'issueStatus', gatingIssues: 'issuePriority', nonGatingIssues: 'issuePriority', testOpenStatuses: 'testStatus', testClosedStatuses: 'testStatus' };
         Object.keys(colorKey).forEach(k => (config[k] || []).forEach(x => { const c = (P.draft.colors || {})[colorKey[k] + '|' + schedLow(x.name)]; if (c) x.color = c; }));
         config.checklistTypeGroups = stTypesClean(P.draft.types);
+        config.testTypeKeywords = stTestKeysClean(P.draft.testKeys);
         ST_SHOW_KEYS.forEach(k => { config[k] = P.draft.shows[k] !== false; });
         const { error } = await _supabase.from('launchpad_equipment_tracker_config')
             .upsert({ project_key: key, config, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
@@ -705,7 +748,7 @@ function stPhaseHtml(admin) {
           </section>`;
     }).join('');
     const colorsRow = admin ? `<div class="st-row"><span class="cap">Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>` : '';
-    return notes + srcCard + colorsRow + cards + stTypesHtml(admin);
+    return notes + srcCard + colorsRow + cards + stTypesHtml(admin) + stTestKeysHtml(admin);
 }
 
 // ---------- Durations (ARC-658) ----------
@@ -1107,6 +1150,26 @@ function stOnClick(e) {
             stRender();
             break;
         }
+        case 'tkAdd': {
+            const P = stUI.phase, k = t.dataset.k;
+            if (!stIsAdmin() || !P.draft || !ST_TEST_KEYS.some(x => x[0] === k)) return;
+            const v = String(P.newVal['tk-' + k] || '').trim();
+            if (!v) return;
+            P.newVal['tk-' + k] = '';
+            P.draft.testKeys = P.draft.testKeys || stTestKeysClean(null);
+            if (!P.draft.testKeys[k].some(x => schedLow(x) === schedLow(v))) P.draft.testKeys[k].push(v);
+            P.status = '';
+            stRender();
+            break;
+        }
+        case 'tkDel': {
+            const P = stUI.phase, k = t.dataset.k;
+            if (!stIsAdmin() || !P.draft || !P.draft.testKeys || !P.draft.testKeys[k]) return;
+            P.draft.testKeys[k] = P.draft.testKeys[k].filter(x => schedLow(x) !== schedLow(t.dataset.v));
+            P.status = '';
+            stRender();
+            break;
+        }
         case 'phaseAdd': {
             const P = stUI.phase, part = t.dataset.p;
             const v = String(P.newVal[part] || '').trim();
@@ -1206,7 +1269,7 @@ function stOnChange(e) {
             const x = chk(d);
             x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0]; x.states = [x.state];
             // Level 4 is tests, Levels 2 and 3 checklists (ARC-698).
-            if (x.item === 'test') { x.level = x.level === 'L3' ? 'L3' : 'L4'; delete x.ctype; delete x.sev; }
+            if (x.item === 'test') { x.level = x.level === 'L3' ? 'L3' : 'L4'; x.ctype = x.ctype === SCHED_GATE_TYPE || x.ctype === SCHED_SUPPORT_TYPE ? x.ctype : 'Any type'; delete x.sev; }
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
             // Phase status (ARC-682): decides, isn't listed by default.
@@ -1234,6 +1297,7 @@ function stOnChange(e) {
 function stOnInput(e) {
     if (e.target.dataset.sti === 'newType') stUI.sched.newType = e.target.value;
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
+    if (e.target.dataset.sti === 'tkNew') stUI.phase.newVal['tk-' + e.target.dataset.k] = e.target.value;
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
     if (e.target.dataset.sti === 'brText') {
         const d = stUI.sched.draft, t = e.target.dataset;
@@ -1260,6 +1324,7 @@ function stOnInput(e) {
 function stOnKey(e) {
     if (e.key === 'Enter' && e.target.dataset.sti === 'newType') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="addType"]'); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.dataset.sti === 'durNew') { e.preventDefault(); const b = document.querySelector('#st-ds [data-st="durAdd"]'); if (b) b.click(); return; }
+    if (e.key === 'Enter' && e.target.dataset.sti === 'tkNew') { e.preventDefault(); const b = document.querySelector(`#st-ds [data-st="tkAdd"][data-k="${e.target.dataset.k}"]`); if (b) b.click(); return; }
     if (e.key === 'Enter' && e.target.dataset.sti === 'phaseNew') { e.preventDefault(); const b = document.querySelector(`#st-ds [data-st="phaseAdd"][data-p="${e.target.dataset.p}"]`); if (b) b.click(); return; }
     // Theme radios: arrow keys move the choice.
     const r = e.target.closest('.theme-opt');
@@ -1592,7 +1657,7 @@ function stSchedHtml(admin) {
     // checks at the end of a branch and for an IF's own check.
     const checkCtl = (lf, da, fk, own) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
                     ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
-                    ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
+                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">type</span><select class="sel" aria-label="${lf.item === 'test' ? 'Test type (by title keyword)' : 'Checklist type'}" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? (lf.level === 'L3' ? ['L3', 'L4'] : ['L4']) : ['L2', 'L3'], lf.level || (lf.item === 'test' ? 'L4' : 'L2'))}</select>` : ''}
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
     const acts = T.map((a, ai) => {
