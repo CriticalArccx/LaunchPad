@@ -276,3 +276,15 @@ body.dark-mode .st-ds .st-moved [data-st-part] + [data-st-part] { border-color: 
 /* The moved blocks carry the popup's inline light colours; in dark mode use the page's. */
 body.dark-mode .st-ds .st-moved [style*="background"]:not(button):not(.btn) { background: var(--lp-dark-page, #141718) !important; border-color: var(--lp-dark-border, #35342f) !important; }
 body.dark-mode .st-ds .st-moved [style*="color"]:not(button):not(.btn):not(input):not(select) { color: var(--lp-dark-text, #f3f2ee) !important; }
+
+/* Level 4 test keywords (ARC-701). */
+.st-ds .st-tkgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-ds .st-tgcol ul.st-kws { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; list-style: none; padding: 0; margin: 6px 0; }
+.st-tgcol ul.st-kws li.st-kw { display: inline-flex; align-items: center; gap: 2px; padding: 1px 2px 1px 8px; border-radius: 9999px; background: #eaf6ea; color: #1f4d20; font-size: 12px; line-height: 20px; }
+.st-kwx { border: 0; background: transparent; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 5px; color: #4e4c46; border-radius: 9999px; }
+.st-kwx:hover { background: rgba(0, 0, 0, 0.08); }
+.st-kwx:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 1px; }
+.st-ds .st-kwadd { gap: 6px; flex-wrap: nowrap; max-width: 420px; }
+.st-kwadd .st-typein { flex: 1 1 auto; min-width: 0; }
+body.dark-mode .st-tgcol ul.st-kws li.st-kw { background: #23332a; color: #dcefdc; }
+body.dark-mode .st-kwx { color: #d8d5ce; }

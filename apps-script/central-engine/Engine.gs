@@ -75,7 +75,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.15.0';
+const ENGINE_VERSION = '3.16.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1175,7 +1175,8 @@ function rdLeafStatesNorm_(l) {
     : item === 'test' ? (toTest ? (x === 'Ready to walk' || x === 'Closed' ? 'Complete' : 'Open') : (x === 'Not passed' ? 'Open' : x))
     : x;
   const s = rdLeafStates_(l).map(map).filter((x, i, a) => a.indexOf(x) === i);
-  return toTest ? { item: 'test', ctype: undefined, states: s, state: s[0] } : { states: s, state: s[0] };
+  const keep = l.ctype === RD_GATE_TYPE || l.ctype === RD_SUPPORT_TYPE; // Gate / Support tests by keyword (ARC-701)
+  return toTest ? { item: 'test', ctype: keep ? l.ctype : undefined, states: s, state: s[0] } : { states: s, state: s[0] };
 }
 // schedBranchesToResults.
 function rdBranchesToResults_(branches) {
@@ -1233,7 +1234,7 @@ function rdLeafLabel_(lf, n) {
     const w = rdLeafStates_(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
     return lf.level + ' ' + t + 'checklists: ' + n + ' ' + w;
   }
-  if (lf.item === 'test') return lf.level + ' tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ');
+  if (lf.item === 'test') return lf.level + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ');
   if (lf.item === 'issue') return (lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues') + ': ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'seal') return 'Tamper seals: ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'phase') return (lf.phase || 'Phase') + ' status ' + (n === 'none' ? 'is not' : 'is') + ' ' + rdLeafStates_(lf).join(' or ');
@@ -1307,6 +1308,15 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
     for (const b of ['Cx complete', 'Closed', 'Open']) if ((buckets[b] || []).some(x => rdLow(x) === s)) return b;
     return 'Open';
   };
+  // Level 4 Gate / Support tests by keywords in the title (ARC-701; schedTestKind).
+  const tkw = trackerCfg && trackerCfg.testTypeKeywords;
+  const tGate = rdListNames_(tkw && tkw.l4Gate).map(rdLow).filter(Boolean), tSupp = rdListNames_(tkw && tkw.l4Supp).map(rdLow).filter(Boolean);
+  const testKind = t => {
+    const n = rdLow(t.name);
+    if (gateOn('4') && tGate.some(x => n.indexOf(x) > -1)) return 'gate';
+    return (tSupp.length ? tSupp.some(x => n.indexOf(x) > -1) : true) ? 'support' : '';
+  };
+  const testTypeMatch = (ctype, t) => !ctype || ctype === 'Any type' ? true : ctype === RD_GATE_TYPE ? testKind(t) === 'gate' : ctype === RD_SUPPORT_TYPE ? testKind(t) === 'support' : true;
   const testBucket = t => { const s = rdLow(t.status); return groups.testStatus.closed.some(x => rdLow(x) === s) ? 'Complete' : 'Open'; };
   const issueIn = which => i => { const s = rdLow(i.status); return groups.issueStatus[which].some(x => rdLow(x) === s); };
   const gatingIssue = i => {
@@ -1341,7 +1351,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
     }
     if (lf.item === 'test') {
       const want = state === 'Complete' ? 'Complete' : 'Open';
-      return ts.filter(t => (rdLevelOf(t) || '4') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : testBucket(t) === want));
+      return ts.filter(t => (rdLevelOf(t) || '4') === lv && testTypeMatch(lf.ctype, t) && (state === 'Failed' ? /fail/i.test(t.status || '') : testBucket(t) === want));
     }
     if (lf.item === 'issue') {
       const inState = issueIn(state === 'Closed' ? 'closed' : 'open');

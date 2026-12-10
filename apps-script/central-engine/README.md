@@ -136,6 +136,18 @@ checklist check read as an L4 test check (Open as Open, Ready to walk and
 Closed as Complete). The tracker's Level 4 open counts use LaunchPad's
 Test Open list when it has one, else the Settings tab's.
 
+**L4 Gate and Support tests by keyword (ARC-701).** Tests have no checklist
+type, so an L4 test check's Gate or Support comes from words in the test's
+title: the tracker config's `testTypeKeywords` (`l4Gate`, `l4Supp`), edited
+in **Settings > Schedule > Open item rules & checklist types > Level 4 tests:
+Gate and Support**. A test is Gate when its title contains a Gate keyword and
+L4 Gate is on (`showL4Gate`); Support when it contains a Support keyword, or,
+with no Support keywords, when it isn't Gate. Case is ignored. An L4 Gate or
+Support checklist check saved before keeps its Gate or Support as a test
+check. The Checklist types card no longer has L4 columns; types saved there
+are kept under Other. The tracker's own L4 gate columns still come from the
+site Sheet's Asset Matrix and are unchanged.
+
 **Phase status conditions (ARC-682).** An Open item rules condition can test
 another phase's result for the same asset, for example "IF Level 2 status is
 Complete" on Level 3. That phase's result comes from its own Open item rules

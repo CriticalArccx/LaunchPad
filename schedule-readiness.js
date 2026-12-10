@@ -391,6 +391,8 @@ function schedSetData(d, sealRows) {
         return o;
     };
     schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority'), testStatus: seen(d.tests, 'status'), checklistType: seen(d.checklists, 'type_name') };
+    // Level 4 test titles, for Settings' Gate / Support keywords (ARC-701).
+    schedReady.testNames = [...new Set((d.tests || []).filter(t => (schedLevelOf(t) || '4') === '4').map(t => String(t.name || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     schedReady.clTypes = [...types].sort();
     schedReady.fieldValues = {};
     Object.keys(fv).forEach(f => { schedReady.fieldValues[f] = [...fv[f]].sort(); });
@@ -513,6 +515,29 @@ function schedGateTypes() {
     return names.length ? new Set(names) : null;
 }
 
+// Level 4 Gate / Support tests (ARC-701): by keywords in the test's title
+// (Settings > Open item rules > Level 4 tests; testTypeKeywords in the
+// tracker config), not a checklist type. Gate: the title contains a Gate
+// keyword (and L4 Gate is on). Support: it contains a Support keyword, or,
+// with no Support keywords, it isn't Gate. Case is ignored.
+function schedTestKeywords() {
+    const k = schedReady.groupsConfig && schedReady.groupsConfig.testTypeKeywords;
+    return { gate: schedListNames(k && k.l4Gate), supp: schedListNames(k && k.l4Supp) };
+}
+function schedTestKind(t, kw, gateOn) {
+    kw = kw || schedTestKeywords();
+    const n = schedLow(t && t.name);
+    const has = list => list.some(x => schedLow(x) && n.includes(schedLow(x)));
+    if ((gateOn === undefined ? schedGateOn('4') : gateOn) && has(kw.gate)) return 'gate';
+    if (kw.supp.length ? has(kw.supp) : true) return 'support';
+    return '';
+}
+function schedTestTypeMatch(ctype, t) {
+    if (!ctype || ctype === 'Any type') return true;
+    const k = schedTestKind(t);
+    return ctype === SCHED_GATE_TYPE ? k === 'gate' : ctype === SCHED_SUPPORT_TYPE ? k === 'support' : true;
+}
+
 // Seal states for the open item rules, from the Tamper Seal log's own
 // mapping (tsState in tamperseals-ui.js), so both screens agree.
 const SCHED_SEAL_STATE = { 'Broken': 'failure', 'Not applied': 'notStarted', 'Re-inspection due': 'inProgress' };
@@ -569,7 +594,9 @@ function schedLeafStatesNorm(l) {
         : x;
     // "Not closed" counted the same checklists as Open (ARC-669).
     const s = schedLeafStates(l).map(map).filter((x, i, a) => a.indexOf(x) === i);
-    return toTest ? { item: 'test', ctype: undefined, states: s, state: s[0] } : { states: s, state: s[0] };
+    // A Gate or Support L4 checklist check keeps it: Gate / Support tests by keyword (ARC-701).
+    const keep = l.ctype === SCHED_GATE_TYPE || l.ctype === SCHED_SUPPORT_TYPE;
+    return toTest ? { item: 'test', ctype: keep ? l.ctype : undefined, states: s, state: s[0] } : { states: s, state: s[0] };
 }
 
 // What one check finds on an asset: everything in any of its states.
@@ -596,7 +623,7 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
         // Open / Complete by the Phase rules test status lists (ARC-698); a
         // test with no level in its name is a Level 4 test.
         const want = state === 'Complete' ? 'Complete' : 'Open';
-        return ts.filter(t => (schedLevelOf(t) || '4') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : schedTestBucket(t) === want));
+        return ts.filter(t => (schedLevelOf(t) || '4') === lv && schedTestTypeMatch(lf.ctype, t) && (state === 'Failed' ? /fail/i.test(t.status || '') : schedTestBucket(t) === want));
     }
     if (lf.item === 'issue') {
         // Open or Closed by the Phase rules issue status lists (ARC-675).
@@ -623,7 +650,7 @@ function schedLeafLabel(lf, n) {
         const w = schedLeafStates(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
-    if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ')}`;
+    if (lf.item === 'test') return `${lf.level} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ')}`;
     if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'phase') return `${lf.phase || 'Phase'} status ${n === 'none' ? 'is not' : 'is'} ${schedLeafStates(lf).join(' or ')}`;
