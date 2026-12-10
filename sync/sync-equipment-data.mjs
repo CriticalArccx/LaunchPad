@@ -17,6 +17,12 @@
 //
 // Covers every project in launchpad_projects that has a google_script_url
 // on file — no per-project list to maintain here.
+//
+// Engine output (ARC-692): for projects whose Equipment Status Tracker is
+// set to Engine in LaunchPad (launchpad_schedule_config.equipment_source),
+// it also reads the tracker data the central engine built
+// (?action=getEngineEquipmentData, served by SiteReader.gs) into the
+// engine_* columns, beside the live data, never replacing it.
 
 const SUPABASE_URL = 'https://rcnxetcomdrlxvlarqoc.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -113,6 +119,41 @@ async function syncEquipmentTracker(projectKey, scriptUrl) {
     console.log(`[${projectKey}] equipment tracker: synced ${(payload.data || []).length} row(s)`);
 }
 
+// Projects whose tracker is set to Engine (ARC-692). Before
+// sync/equipment_engine_data.sql is run there are none.
+async function getEngineProjects() {
+    try {
+        const res = await supabaseRequest('launchpad_schedule_config?select=project_key&equipment_source=eq.engine');
+        return new Set((await res.json()).map(r => r.project_key));
+    } catch (e) {
+        if (/42703/.test(e.message)) { console.log('Engine output: sync/equipment_engine_data.sql not run yet, so no project reads it.'); return new Set(); }
+        throw e;
+    }
+}
+
+// The engine's tracker data for a project (ARC-692), only if the engine
+// built it (its debug line says so), into the engine_* columns.
+async function syncEngineEquipment(projectKey, scriptUrl) {
+    const payload = await fetchAppsScriptJson(`${scriptUrl}?action=getEngineEquipmentData`);
+    if (payload.error) throw new Error(`the site returned: ${payload.error}`);
+    const built = (Array.isArray(payload.debug) ? payload.debug : []).find(d => /LaunchPad engine/.test(String(d)));
+    if (!built || !Array.isArray(payload.data)) {
+        throw new Error("the site didn't return engine data. Add SiteReader.gs and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
+    }
+    await supabaseRequest('launchpad_equipment_tracker_data', {
+        method: 'POST',
+        body: JSON.stringify([{
+            project_key: projectKey,
+            engine_data: payload.data,
+            engine_phase_rules: (payload.config && payload.config.phaseRules) || [],
+            engine_checklist_types_by_phase: (payload.config && payload.config.checklistTypesByPhase) || {},
+            engine_built_by: String(built),
+            engine_synced_at: new Date().toISOString(),
+        }]),
+    });
+    console.log(`[${projectKey}] engine output: synced ${payload.data.length} row(s) (${built})`);
+}
+
 async function syncDashboard(projectKey, scriptUrl) {
     const data = await fetchAppsScriptJson(`${scriptUrl}?action=getDashboardData`);
     if (data.error) throw new Error(`Apps Script returned an error: ${data.error}`);
@@ -155,6 +196,13 @@ async function main() {
     // into doGet, or the deployment needs a new version) without that
     // being a reason to keep alerting on every scheduled run once it's a
     // known, separate issue to fix on that project's Apps Script side.
+    let engineProjects = new Set();
+    try {
+        engineProjects = await getEngineProjects();
+        if (engineProjects.size) console.log(`Engine output on for: ${[...engineProjects].join(', ')}`);
+    } catch (e) {
+        console.warn('Engine output: the project switches could not be read (non-fatal):', e.message);
+    }
     let hadCriticalError = false;
     for (const project of projects) {
         const projectKey = project.project_key;
@@ -168,6 +216,15 @@ async function main() {
             await syncDashboard(projectKey, project.google_script_url);
         } catch (e) {
             console.warn(`[${projectKey}] dashboard sync failed (non-fatal):`, e.message);
+        }
+        // Engine output (ARC-692): non-fatal, like the dashboard. The
+        // tracker shows the live data, with a note, until it syncs.
+        if (engineProjects.has(projectKey)) {
+            try {
+                await syncEngineEquipment(projectKey, project.google_script_url);
+            } catch (e) {
+                console.warn(`[${projectKey}] engine output sync failed (non-fatal):`, e.message);
+            }
         }
     }
     if (hadCriticalError) process.exit(1);
