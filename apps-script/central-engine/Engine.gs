@@ -74,7 +74,6 @@
  */
 
 const ENGINE_VERSION = '3.13.0';
-const ENGINE_VERSION = '3.12.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
