@@ -259,3 +259,14 @@ body.dark-mode .st-ds .tdel { color: #f4b4a6; } body.dark-mode .st-ds .tdel:hove
 .st-progress { height: 8px; border-radius: 9999px; background: #e7e5df; overflow: hidden; }
 .st-progress > span { display: block; height: 100%; background: #4ebd4f; transition: width .2s; }
 body.dark-mode .st-progress { background: #2a2e31; }
+
+/* Schedule config sections shown in Settings (ARC-688). In the Schedule's
+   popup they stay in the page (the popup's save still reads them) but hidden. */
+#schedule-config-modal [data-st-part], #schedule-config-modal [data-st-wrap] { display: none !important; }
+.st-ds .st-moved [data-st-part] { border: 0 !important; padding: 0 !important; margin: 0 !important; flex: none !important; }
+.st-ds .st-moved [data-st-part] + [data-st-part] { border-top: 1px solid #e7e5df !important; padding-top: 16px !important; }
+.st-ds .st-moved .ds-section-title { font: 600 16px/1.5 'Roboto', sans-serif; }
+body.dark-mode .st-ds .st-moved [data-st-part] + [data-st-part] { border-color: #35342f !important; }
+/* The moved blocks carry the popup's inline light colours; in dark mode use the page's. */
+body.dark-mode .st-ds .st-moved [style*="background"]:not(button):not(.btn) { background: var(--lp-dark-page, #141718) !important; border-color: var(--lp-dark-border, #35342f) !important; }
+body.dark-mode .st-ds .st-moved [style*="color"]:not(button):not(.btn):not(input):not(select) { color: var(--lp-dark-text, #f3f2ee) !important; }
