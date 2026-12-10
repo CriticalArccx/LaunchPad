@@ -89,7 +89,8 @@ function schedPresRender() {
     const cell = (r, col) => {
         const row = document.getElementById(`row-wrapper-${r.id}`);
         const listEl = row && row.querySelector(`[data-col-index="${col}"]`);
-        const val = row ? schedCellValue(row, col) : String({ 1: r.time, 2: r.place, 3: r.activity, 4: r.asset, 6: r.trade_partners, 7: r.result, 8: r.notes, 9: r.duration, 10: r.loto, 11: r.people }[col] || '');
+        let val = row ? schedCellValue(row, col) : String({ 1: r.time, 2: r.place, 3: r.activity, 4: r.asset, 6: r.trade_partners, 7: r.result, 8: r.notes, 9: r.duration, 10: r.loto, 11: r.people }[col] || '');
+        if (col === 11 && typeof lpPeopleText === 'function') val = lpPeopleText(val); // names (ARC-695)
         if (col === 5) {
             const s = st(r);
             const x = ready(r);
