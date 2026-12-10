@@ -2,12 +2,15 @@
 //
 // The canvas Settings artboard, shown in the main app area as the
 // "settings" view (the nav's Settings button opens it):
-//   Schedule                  Open item rules & checklist types (admins edit,
+// Section names were swapped in ARC-686: 'phase' is now called "Open item
+// rules & checklist types" and listed first; 'sched' is called "Phase rules".
+//   Schedule > Phase rules    The open item rules tree (admins edit,
 //                             everyone else reads). Saved to
 //                             launchpad_schedule_config.readiness_rules as
 //                             { version: 2, tree, types, status } (see
 //                             schedule-readiness.js), with an explicit Save.
-//   Schedule > Phase rules    Which checklist statuses are Open / Ready to
+//   Schedule > Open item rules & checklist types
+//                             Which checklist statuses are Open / Ready to
 //                             walk / Closed, which issue statuses are Open /
 //                             Closed, which issue priorities are Gating /
 //                             Non-gating (ARC-632). Saved to the status lists
@@ -65,7 +68,7 @@ const ST_MODULES = [
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule settings', phase: 'Schedule phase rules', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
 // The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
 // Checklist type groups (ARC-665), as the Sheet's Settings tab has them:
 // [key, label, the switch that turns the column on in the tracker config].
@@ -85,7 +88,7 @@ const ST_GROUP_CARDS = [
 ];
 
 const stUI = {
-    sec: 'sched',
+    sec: 'phase',
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
     phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
@@ -138,7 +141,7 @@ function stEnsureMount() {
 function lpOpenSettings(section, opts) {
     stEnsureMount();
     if (section && ST_TITLES[section]) stUI.sec = section;
-    if (!stIsAdmin() && stUI.sec === 'sched' && !section) stUI.sec = 'app';
+    if (!stIsAdmin() && stUI.sec === 'phase' && !section) stUI.sec = 'app';
     if (!stIsAdmin() && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
     if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
     const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
@@ -442,7 +445,7 @@ function stSourceHtml(admin) {
         ${C.colMissing ? stBanner('This can\'t be switched yet: run <code>sync/schedule_status_source.sql</code> in Supabase once. Until then the Schedule stays on Live.', 'warn') : ''}
         ${C.failed ? stBanner('The current setting couldn\'t be read, so it can\'t be changed now. The Schedule stays on Live. Reload to try again.', 'warn') : ''}
         <div class="st-srcopts" role="radiogroup" aria-label="Schedule status source">
-          ${opt('live', 'Live: open item rules (current)', 'LaunchPad\'s open item rules (Settings > Schedule > Open item rules) mark each line, as now.')}
+          ${opt('live', 'Live: open item rules (current)', 'LaunchPad\'s open item rules (Settings > Schedule > Phase rules) mark each line, as now.')}
           ${opt('engine', 'Engine: phase rules', 'The line\'s status, worked out by the central engine from the phase rules on the project\'s Google Sheet (Phase Rules LP tab), marks it. Red statuses ("L2 Open: …", "Incomplete") are open. The open item rules are kept but not used.')}
         </div>
         ${C.msg ? `<p class="cap${/^Not saved/.test(C.msg) ? ' st-err' : ''}" role="status">${stEsc(C.msg)}</p>` : ''}
@@ -1123,7 +1126,7 @@ function stPreview() {
 // under the rules (ARC-672), so they can be saved without scrolling back up.
 function stSchedActs(sfx) {
     const S = stUI.sched;
-    return `${stDirty() && !S.saving ? `<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard${sfx}">Discard changes</button>` : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save${sfx}"${!stDirty() || S.saving ? ' disabled' : ''}>Save rules</button>`;
+    return `${stDirty() && !S.saving ? `<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard${sfx}">Discard changes</button>` : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save${sfx}"${!stDirty() || S.saving ? ' disabled' : ''}>Save phase rules</button>`;
 }
 // After typing (no redraw, so the field keeps focus): refresh the buttons
 // and the "Unsaved changes" note.
@@ -1157,7 +1160,7 @@ function stRender() {
         : sec === 'sched' && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
-        ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save phase rules</button>`
+        ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save rules</button>`
         : '';
     box.innerHTML = `<div class="st-wrap">
         ${stNavHtml(admin)}
@@ -1207,7 +1210,7 @@ function stNavHtml(admin) {
     const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
-        <span class="grp">Schedule</span>${b('sched', 'Open item rules &amp; checklist types')}${b('phase', 'Phase rules')}${b('dur', 'Durations')}
+        <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
@@ -1215,7 +1218,7 @@ function stNavHtml(admin) {
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
-        <optgroup label="Schedule">${opt('sec:sched', 'Open item rules &amp; checklist types')}${opt('sec:phase', 'Phase rules')}${opt('sec:dur', 'Durations')}</optgroup>
+        <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
@@ -1275,7 +1278,7 @@ function stSchedHtml(admin) {
     const D = S.draft;
     const dis = admin ? '' : ' disabled';
     const pv = stPreview();
-    const notes = (schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
+    const notes = (schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
         + (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
@@ -1287,7 +1290,7 @@ function stSchedHtml(admin) {
           <p class="cap">The checklist types used on this project. Checks in the rules below pick from this list; “${SCHED_GATE_TYPE}” is the checklist that gates each level (CxAlloy checklist types with “Tag” or “Gate” in the name).</p>
           <div class="chips">${D.types.map((n, i) => `<span class="tchip">${stEsc(n)}${admin && n !== SCHED_GATE_TYPE ? `<button type="button" class="tdel" aria-label="Remove ${stEsc(n)}" data-st="delType" data-i="${i}">×</button>` : ''}</span>`).join('')}</div>
           ${admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="New checklist type" placeholder="Add a checklist type, e.g. Commissioning" value="${stEsc(S.newType)}" data-sti="newType" data-fk="newType"><button type="button" class="btn btn-outline" data-st="addType" data-fk="addType">Add type</button></div>` : ''}
-          <p class="cap">Which checklist statuses count as Open, Ready to walk or Closed is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button>.</p>
+          <p class="cap">Which checklist statuses count as Open, Ready to walk or Closed is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button>.</p>
         </div>` : ''}
       </section>`;
 
@@ -1404,7 +1407,7 @@ function stSchedHtml(admin) {
         <p class="cap">Try the rules${admin && stDirty() ? ', including unsaved changes,' : ''} on this week's schedule lines.</p>
         ${pvOut}
       </aside>`;
-    const typesNote = stBanner('A checklist check\'s type is Gate or Support. Which CxAlloy checklist types are Gate, and whether each level\'s Gate is on, is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Phase rules</button> (Checklist types); every other checklist at that level is Support.');
+    const typesNote = stBanner('A checklist check\'s type is Gate or Support. Which CxAlloy checklist types are Gate, and whether each level\'s Gate is on, is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> (Checklist types); every other checklist at that level is Support.');
     return notes + typesNote + `<div class="split">${treeCard}${preview}</div>`;
 }
 
