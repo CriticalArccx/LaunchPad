@@ -1778,35 +1778,6 @@ body.help-docked #loading-overlay {
             </div>
         </div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
-            <h2 class="ds-section-title">Navigation menu</h2>
-            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Select which modules are available on the left sidebar.</p>
-            <div style="display: flex; flex-wrap: wrap; gap: 12px 20px; font-size: 14px; color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);">
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-schedule" style="margin-right:8px; transform:scale(1.2);"> Schedule</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-equipment" style="margin-right:8px; transform:scale(1.2);"> Equipment Tracker</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-attributes" style="margin-right:8px; transform:scale(1.2);"> Asset Attributes</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-dashboard" style="margin-right:8px; transform:scale(1.2);"> Dashboard</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-bridge" style="margin-right:8px; transform:scale(1.2);"> The Bridge</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-tamperseals" style="margin-right:8px; transform:scale(1.2);"> Tamper Seals</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-sealform" style="margin-right:8px; transform:scale(1.2);"> Seal Form</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-feedback" style="margin-right:8px; transform:scale(1.2);"> Feedback</label>
-                <label style="display:flex; align-items:center; cursor:pointer;"><input type="checkbox" id="cfg-nav-powerflow" style="margin-right:8px; transform:scale(1.2);"> Power Flow</label>
-            </div>
-        </div>
-
-        <!-- The Bridge (ARC-348): features inside The Bridge, each off until an admin turns it on. -->
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
-            <h2 class="ds-section-title">The Bridge</h2>
-            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Turn on extra features inside The Bridge for this project.</p>
-            <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size: 14px; color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);">
-                <input type="checkbox" id="cfg-bridge-milestones" style="margin:3px 0 0 0; transform:scale(1.2);">
-                <span><b>Milestones</b><br><span style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Adds a Milestones view next to Schedule. Set key dates such as FR1 and track the lines each one needs, counting back week by week.</span></span>
-            </label>
-        </div>
-
-        <!-- Copy Settings (ARC-307): filled in by project-setup.js, platform owner only. -->
-        <div id="owner-copy-settings" style="display: none; border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;"></div>
-
         <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="equiv">
             <h2 class="ds-section-title">Equivalent activity statuses</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Select which Activity Types apply to each Phase.</p>
@@ -1869,13 +1840,6 @@ body.help-docked #loading-overlay {
                 <button type="button" class="tool-btn" onclick="addStatusRefreshTime()">Add time</button>
             </div>
             <div id="status-refresh-times-list" style="display: flex; flex-wrap: wrap; gap: 10px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); min-height: 20px;"></div>
-        </div>
-
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
-            <h2 class="ds-section-title">Status badges</h2>
-            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">The badge the Status and Result columns show for matching keywords. Rules are checked top to bottom and the first match wins. "Default" covers anything no rule above it matches. Other columns show plain text.</p>
-            <div id="status-color-rules-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
-            <button type="button" class="tool-btn" onclick="addStatusColorRule()">Add rule</button>
         </div>
 
         <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px;">
@@ -8915,10 +8879,8 @@ function openSettingsForCurrentView() {
     }
 
     if (view === 'tamperseals') {
-        // tamperseal-view is a custom element now, not an iframe — call its
-        // openSettings() method directly instead of posting a message.
-        const el = document.querySelector('tamperseal-view');
-        if (el) el.openSettings();
+        // ARC-705: the seal settings are in Settings > Tamper Seals, not the old seal screen.
+        if (typeof lpOpenSettings === 'function') lpOpenSettings('ts');
         return;
     }
 
@@ -8939,6 +8901,8 @@ function openSettingsForCurrentView() {
 // The popup's fields are filled from the loaded config by fillScheduleConfig();
 // Settings > Schedule fills them too, for the sections shown there (ARC-688).
 function openScheduleConfigModal() {
+    // ARC-705: everything it had is in Settings now; open that instead.
+    if (typeof lpOpenSettings === 'function') { lpOpenSettings('gen'); return; }
     fillScheduleConfig();
     document.getElementById('schedule-config-modal').style.display = 'flex';
 }
@@ -9018,27 +8982,13 @@ function fillScheduleConfig() {
     if (typeof Settings !== 'undefined' && Settings.init) {
         Settings.init();
     }
-    // "Copy settings from another project" (ARC-307), platform owner only.
-    if (window.LPProjectSetup) LPProjectSetup.mountSettings(_supabase, document.getElementById('owner-copy-settings'), window.LP_CONFIG.projectKey);
-
     loadPhaseRules();
 
     // NEW: Render the Equivalent Activities checklists
     loadEquivalentActivities();
-    // Load App Navigation Config into checkboxes
-    document.getElementById('cfg-nav-schedule').checked = appConfig.sidebar.schedule;
-    document.getElementById('cfg-nav-equipment').checked = appConfig.sidebar.equipment;
-    document.getElementById('cfg-nav-attributes').checked = appConfig.sidebar.attributes;
-    document.getElementById('cfg-nav-dashboard').checked = appConfig.sidebar.dashboard;
-    document.getElementById('cfg-nav-bridge').checked = appConfig.sidebar.bridge;
-    document.getElementById('cfg-nav-tamperseals').checked = appConfig.sidebar.tamperSeals;
-    document.getElementById('cfg-nav-sealform').checked = appConfig.sidebar.sealForm;
-    document.getElementById('cfg-nav-feedback').checked = !!appConfig.sidebar.feedback;
-    document.getElementById('cfg-nav-powerflow').checked = !!appConfig.sidebar.powerFlow;
-    document.getElementById('cfg-bridge-milestones').checked = !!(appConfig.bridgeFeatures && appConfig.bridgeFeatures.milestones);
+    // The side menu and Bridge Milestones are in Settings > Project > Modules and The Bridge (ARC-705).
 
     renderRescheduleTriggerList();
-    renderStatusColorRulesUI();
     renderIncludedDaysUI();
     __blackoutDatesDraft = blackoutDates.slice();
     renderBlackoutDatesUI();
@@ -9330,24 +9280,15 @@ async function saveAllSettings(btn) {
     btn.style.opacity = "0.7";
     btn.disabled = true;
 
-    // Gather App Config
-    appConfig.sidebar.schedule = document.getElementById('cfg-nav-schedule').checked;
-    appConfig.sidebar.equipment = document.getElementById('cfg-nav-equipment').checked;
-    appConfig.sidebar.attributes = document.getElementById('cfg-nav-attributes').checked;
-    appConfig.sidebar.dashboard = document.getElementById('cfg-nav-dashboard').checked;
-    appConfig.sidebar.bridge = document.getElementById('cfg-nav-bridge').checked;
-    appConfig.sidebar.tamperSeals = document.getElementById('cfg-nav-tamperseals').checked;
-    appConfig.sidebar.sealForm = document.getElementById('cfg-nav-sealform').checked;
-    appConfig.sidebar.feedback = document.getElementById('cfg-nav-feedback').checked;
-    appConfig.sidebar.powerFlow = document.getElementById('cfg-nav-powerflow').checked;
-    appConfig.bridgeFeatures = { ...(appConfig.bridgeFeatures || {}), milestones: document.getElementById('cfg-bridge-milestones').checked };
+    // The side menu and Bridge Milestones are saved from Settings (ARC-705); appConfig is kept as loaded.
     gatherScheduleSetupForm();
 
     // 3c. Gather Status Colors — reads the DOM rows back into
     // statusColorRules in whatever order they're in now (new rows always
     // insert above 'default' — see addStatusColorRule() — so order is
     // preserved without doing anything special for it here).
-    statusColorRules = Array.from(document.querySelectorAll('#status-color-rules-list .status-color-rule-row')).map(rowEl => {
+    // ARC-705: the Status badges editor is gone; keep the saved rules unless it's on the page.
+    if (document.getElementById('status-color-rules-list')) statusColorRules = Array.from(document.querySelectorAll('#status-color-rules-list .status-color-rule-row')).map(rowEl => {
         const id = rowEl.getAttribute('data-rule-id');
         const label = rowEl.querySelector('.sc-label')?.value.trim() || id;
         const keywordsInput = rowEl.querySelector('.sc-keywords');

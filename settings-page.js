@@ -72,12 +72,10 @@ function stPrevPhase(tree, own) {
 }
 const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
 const ST_MODULES = [
-    ['schedule', 'Schedule', 'Columns, system data and schedule options'],
-    ['tamperseals', 'Tamper Seals', 'Seal tracker settings'],
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', eqset: 'Equipment Status Tracker setup', app: 'Appearance',
+const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', eqset: 'Equipment Status Tracker setup', app: 'Appearance', mods: 'Modules', bridge: 'The Bridge', ts: 'Tamper Seals settings',
     gen: 'Schedule general settings' };
 // Schedule > General (ARC-690): the blocks moved here from the Schedule's
 // config popup (ARC-688), admins only, one card each on one page. They are
@@ -126,9 +124,14 @@ const stUI = {
     dur: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', paste: '', pasteOpen: false, pasteMsg: '', newType: '' },
     // Equipment Status Tracker setup (ARC-702): headers, switches, fallback colour.
     eset: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', saving: false, status: '' },
+    // Project > Modules and The Bridge (ARC-705): the side menu switches and Bridge features.
+    nav: { key: null, draft: null, base: '', saving: false, status: '' },
+    tsEl: null,
     appStatus: ''
 };
 
+// Sections only admins see.
+const ST_ADMIN_SECS = ['eq', 'eqset', 'mods', 'bridge', 'ts'];
 const stEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stIsAdmin = () => window.userRole === 'admin';
 const stClone = x => JSON.parse(JSON.stringify(x));
@@ -187,7 +190,7 @@ function lpOpenSettings(section, opts) {
     if (section && ST_TITLES[section]) stUI.sec = section;
     if (!stIsAdmin() && stUI.sec === 'phase' && !section) stUI.sec = 'app';
     if (!stIsAdmin() && ST_PARTS[stUI.sec]) stUI.sec = 'app';
-    if (!stIsAdmin() && (stUI.sec === 'eq' || stUI.sec === 'eqset')) stUI.sec = 'app'; // admin-only
+    if (!stIsAdmin() && ST_ADMIN_SECS.includes(stUI.sec)) stUI.sec = 'app'; // admin-only
     if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
     const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
     if (window.__currentView !== 'settings' && typeof switchMainView === 'function' && btn) switchMainView('settings', btn);
@@ -218,6 +221,7 @@ function stLoad() {
     if (stUI.sec === 'phase') stLoadPhase();
     if (stUI.sec === 'dur') stLoadDur();
     if (stUI.sec === 'eqset' && stIsAdmin()) stLoadEset();
+    if ((stUI.sec === 'mods' || stUI.sec === 'bridge') && stIsAdmin()) { stNavInit(); stRender(); }
     if (stUI.sec === 'eq' && stIsAdmin()) {
         stLoadSched(); stLoadEq();
         const key = window.LP_CONFIG && LP_CONFIG.projectKey;
@@ -536,6 +540,126 @@ async function stSetSource(v) {
         C.saving = false;
         stRender();
     }
+}
+
+// ---------- Project > Modules and The Bridge (ARC-705) ----------
+// Moved here from the Schedule's config popup: which modules show in the
+// side menu (launchpad_nav_config.sidebar_config.sidebar) and The Bridge's
+// Milestones (sidebar_config.bridgeFeatures). One draft for both pages;
+// Save writes both and reloads LaunchPad, as the popup did, so the menu
+// and every module pick the change up.
+const ST_NAV_MODS = [
+    ['schedule', 'schedule', 'Schedule'], ['equipment', 'equipment', 'Equipment Tracker'], ['attributes', 'attributes', 'Asset Attributes'],
+    ['dashboard', 'dashboard', 'Dashboard'], ['bridge', 'bridge', 'The Bridge'], ['tamperSeals', 'tamperseals', 'Tamper Seals'],
+    ['sealForm', 'sealform', 'Seal Form'], ['feedback', 'feedback', 'Feedback'], ['powerFlow', 'powerflow', 'Power Flow']
+];
+const stAppCfg = () => (typeof appConfig === 'object' && appConfig) || { sidebar: {}, bridgeFeatures: {} };
+function stNavInit(force) {
+    const N = stUI.nav;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!force && N.draft && N.key === key) return;
+    const c = stAppCfg();
+    const sb = c.sidebar || {};
+    N.key = key;
+    N.draft = { sidebar: {}, milestones: !!(c.bridgeFeatures && c.bridgeFeatures.milestones) };
+    ST_NAV_MODS.forEach(([k]) => { N.draft.sidebar[k] = !!sb[k]; });
+    N.base = JSON.stringify(N.draft);
+    N.status = '';
+}
+const stNavDirty = () => !!stUI.nav.draft && JSON.stringify(stUI.nav.draft) !== stUI.nav.base;
+function stNavStatus(admin) {
+    const N = stUI.nav;
+    if (!admin || !N.draft) return '';
+    if (N.saving) return 'Saving…';
+    if (/^Not saved/.test(N.status)) return N.status;
+    return stNavDirty() ? 'Unsaved changes' : N.status;
+}
+function stNavActions(admin) {
+    const N = stUI.nav;
+    if (!admin || !N.draft) return '';
+    return `${stNavDirty() && !N.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stNavDirty() || N.saving ? ' disabled' : ''}>Save and reload</button>`;
+}
+async function stSaveNav() {
+    const N = stUI.nav;
+    if (!stIsAdmin() || !N.draft || N.saving) return;
+    const key = LP_CONFIG.projectKey;
+    N.saving = true; N.status = 'Saving…';
+    stRender();
+    try {
+        // Read the row again just before writing, so other settings in it
+        // (the dropdown source and anything saved meanwhile) are kept.
+        const cur = await _supabase.from('launchpad_nav_config').select('sidebar_config').eq('project_key', key).maybeSingle();
+        if (cur.error) throw cur.error;
+        const saved = (cur.data && cur.data.sidebar_config) || {};
+        const c = stAppCfg();
+        const cfg = Object.assign({}, c, saved);
+        cfg.sidebar = Object.assign({}, c.sidebar || {}, saved.sidebar || {}, N.draft.sidebar);
+        cfg.bridgeFeatures = Object.assign({}, c.bridgeFeatures || {}, saved.bridgeFeatures || {}, { milestones: !!N.draft.milestones });
+        const { error } = await _supabase.from('launchpad_nav_config')
+            .upsert({ project_key: key, sidebar_config: cfg, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) throw error;
+        if (typeof LP_CACHE !== 'undefined' && LP_CACHE && LP_CACHE.set) LP_CACHE.set('appConfig', cfg);
+        try { sessionStorage.setItem('launchpad_settings_sec', stUI.sec); sessionStorage.setItem('launchpad_skip_picker_once', key); } catch (e) { /* storage blocked */ }
+        N.status = 'Saved. Reloading…';
+        stRender();
+        location.reload();
+    } catch (e) {
+        N.status = 'Not saved: ' + ((e && e.message) || 'try again');
+        N.saving = false;
+        stRender();
+    }
+}
+function stModsHtml(admin) {
+    const N = stUI.nav;
+    if (!N.draft) return '<div class="lp-empty">Open a project to see its modules.</div>';
+    const dis = admin ? '' : ' disabled';
+    const bands = typeof PAGE_BANDS === 'object' ? PAGE_BANDS : {};
+    const rows = ST_NAV_MODS.map(([k, view, label]) => `<label class="st-modrow"><input type="checkbox" data-stc="navMod" data-k="${k}" data-fk="mod-${k}"${N.draft.sidebar[k] ? ' checked' : ''}${dis}><span class="st-col" style="gap: 2px;"><b>${stEsc(label)}</b>${bands[view] ? `<span class="cap">${stEsc(bands[view].desc)}</span>` : ''}</span></label>`).join('');
+    return stBanner('Choose which modules this project shows in the side menu. A module that’s off isn’t shown, linked to or counted anywhere else. Save reloads LaunchPad.')
+        + `<section class="card" aria-labelledby="st-mods-h"><h2 id="st-mods-h" class="h2">Modules</h2><div class="st-mods">${rows}</div></section>`;
+}
+function stBridgeHtml(admin) {
+    const N = stUI.nav;
+    if (!N.draft) return '<div class="lp-empty">Open a project to see The Bridge settings.</div>';
+    const dis = admin ? '' : ' disabled';
+    const off = !N.draft.sidebar.bridge;
+    return (off ? stBanner('The Bridge is off for this project (Project > Modules), so these features don’t show until it’s turned on.', 'warn') : '')
+        + `<section class="card" aria-labelledby="st-br-h"><h2 id="st-br-h" class="h2">Features</h2>
+        <p class="cap">Extra features inside The Bridge for this project. Each is off until an admin turns it on. Save reloads LaunchPad.</p>
+        <div class="st-mods"><label class="st-modrow"><input type="checkbox" data-stc="navMilestones" data-fk="br-milestones"${N.draft.milestones ? ' checked' : ''}${dis}><span class="st-col" style="gap: 2px;"><b>Milestones</b><span class="cap">Adds a Milestones view next to Schedule. Set key dates such as FR1 and track the lines each one needs, counting back week by week.</span></span></label></div>
+      </section>`;
+}
+
+// ---------- Tamper Seals settings (ARC-705) ----------
+// The seal log's own settings editor (columns, status flow, status order,
+// notifications), shown here in a settings-only copy of the component: it
+// loads only launchpad_tamperseal_config, not the seal log, and saves the
+// same way. The old tamper seal screen isn't opened.
+function stTsHtml() {
+    return `<section class="card" aria-label="Tamper Seals settings"><div id="st-ts-host"><div class="lp-empty">Loading the Tamper Seals settings…</div></div></section>`;
+}
+async function stTsAttach() {
+    const host = document.getElementById('st-ts-host');
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!host || !key) return;
+    if (!customElements.get('tamperseal-view')) {
+        try { await import('./tamperseal-view.js'); } catch (e) { host.innerHTML = '<div class="lp-empty">The Tamper Seals settings couldn’t be loaded. Reload to try again.</div>'; return; }
+        if (stUI.sec !== 'ts') return;
+        return stTsAttach();
+    }
+    let el = stUI.tsEl;
+    if (!el || el.getAttribute('project') !== key) {
+        el = document.createElement('tamperseal-view');
+        el.setAttribute('settings-only', '');
+        el.setAttribute('project', key);
+        if (LP_CONFIG.googleScriptUrl) el.setAttribute('script-url', LP_CONFIG.googleScriptUrl);
+        if (window.userRole) el.setAttribute('role', window.userRole);
+        if (window.__currentUserEmail) el.setAttribute('email', window.__currentUserEmail);
+        el.supabaseClient = window.launchpadSupabaseClient;
+        stUI.tsEl = el;
+    }
+    const cur = document.getElementById('st-ts-host');
+    if (cur && el.parentNode !== cur) { cur.innerHTML = ''; cur.appendChild(el); }
 }
 
 // ---------- Equipment Status Tracker: phase setup & toggles (ARC-702) ----------
@@ -1174,27 +1298,15 @@ function stNavBtn(view) {
     return document.querySelector(`#sidebar .nav-item[onclick*="switchMainView('${view}'"]`);
 }
 
-function stOpenConfigAt(selector) {
-    if (typeof openScheduleConfigModal !== 'function') return;
-    openScheduleConfigModal();
-    setTimeout(() => {
-        const t = document.querySelector(selector);
-        if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }, 60);
-}
-
 async function stOpenModule(view) {
     const btn = stNavBtn(view);
     if (btn) btn.click();
     if (typeof ensureViewMounted === 'function') { try { await ensureViewMounted(view); } catch (e) { /* the module shows its own error */ } }
     await new Promise(r => setTimeout(r, 60));
-    if (view === 'schedule') openScheduleConfigModal();
+    if (view === 'schedule') lpOpenSettings('gen'); // ARC-705: not the old popup
     else if (view === 'equipment') lpOpenSettings('eqset'); // ARC-702: not the old tracker
-    else if (view === 'tamperseals') {
-        if (typeof tsOpenTools === 'function') tsOpenTools(true);
-        const el = document.querySelector('tamperseal-view');
-        if (el && typeof el.openSettings === 'function') el.openSettings();
-    } else if (view === 'powerflow') {
+    else if (view === 'tamperseals') lpOpenSettings('ts'); // ARC-705: not the old seal screen
+    else if (view === 'powerflow') {
         if (typeof pfOpenTools === 'function') pfOpenTools('matchup');
         const el = document.querySelector('powerflow-view');
         if (el && typeof el.openSettings === 'function') el.openSettings();
@@ -1206,11 +1318,8 @@ function stAction(a) {
     if (a === 'access') {
         const p = document.getElementById('admin-panel');
         if (typeof toggleAdminPanel === 'function' && (!p || p.style.display === 'none' || !p.style.display)) toggleAdminPanel();
-    } else if (a === 'attributes') {
-        const b = stNavBtn('attributes');
-        if (b && typeof switchMainView === 'function') switchMainView('attributes', b);
     } else if (a === 'dropdowns') stGo('dd');
-    else if (a === 'modules') stOpenConfigAt('#cfg-nav-schedule');
+    else if (a === 'modules') stGo('mods');
     else if (a === 'mod:equipment') stGo('eqset');
     else if (a.startsWith('mod:')) stOpenModule(a.slice(4));
 }
@@ -1247,8 +1356,8 @@ function stOnClick(e) {
         case 'setupDiscard': stSetupFill(true); stUI.setupStatus = 'Changes discarded'; stRender(); break;
         case 'setupWidths': stSetupWidths(); break;
         case 'nav': stAction(t.dataset.v); break;
-        case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stUI.sec === 'eqset' ? stSaveEset() : stSave(); break;
-        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stUI.sec === 'eqset' ? (stUI.eset.draft = JSON.parse(stUI.eset.base), stUI.eset.status = 'Changes discarded', stRender()) : stDiscard(); break;
+        case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stUI.sec === 'eqset' ? stSaveEset() : (stUI.sec === 'mods' || stUI.sec === 'bridge') ? stSaveNav() : stSave(); break;
+        case 'discard': (stUI.sec === 'mods' || stUI.sec === 'bridge') ? (stUI.nav.draft = JSON.parse(stUI.nav.base), stUI.nav.status = 'Changes discarded', stRender()) : stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stUI.sec === 'eqset' ? (stUI.eset.draft = JSON.parse(stUI.eset.base), stUI.eset.status = 'Changes discarded', stRender()) : stDiscard(); break;
         case 'retry': stUI.sec === 'eqset' ? stLoadEset(true) : stUI.sec === 'eq' ? (stLoadSched(true), stLoadEq(true)) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
         case 'durPasteOpen': stUI.dur.pasteOpen = !stUI.dur.pasteOpen; stUI.dur.pasteMsg = ''; stRender(); break;
         case 'durImport': stDurPaste(); break;
@@ -1362,6 +1471,8 @@ function stOnChange(e) {
     // A check: one at the end of a branch, or an IF's own check (data-l="c").
     const chk = d => stTree(d)[a].branches[b].conds[+String(t.dataset.l || '').replace(/^c/, '')];
     switch (t.dataset.stc) {
+        case 'navMod': if (stIsAdmin() && stUI.nav.draft) { stUI.nav.draft.sidebar[t.dataset.k] = t.checked; stUI.nav.status = ''; stRender(); } return;
+        case 'navMilestones': if (stIsAdmin() && stUI.nav.draft) { stUI.nav.draft.milestones = t.checked; stUI.nav.status = ''; stRender(); } return;
         case 'esetShow': if (stIsAdmin() && stUI.eset.draft) { stUI.eset.draft.shows[t.dataset.k] = t.checked; stUI.eset.status = ''; stRender(); } return;
         case 'esetColor': if (stIsAdmin() && stUI.eset.draft) { stUI.eset.draft.fallbackColor = v; stUI.eset.status = ''; stRender(); } return;
         case 'navsel':
@@ -1542,7 +1653,7 @@ function stRender() {
     const fa = document.activeElement;
     const fk = fa && box.contains(fa) ? fa.getAttribute('data-fk') : null;
     const admin = stIsAdmin();
-    if (!admin && (stUI.sec === 'eq' || stUI.sec === 'eqset')) stUI.sec = 'app'; // admin-only
+    if (!admin && ST_ADMIN_SECS.includes(stUI.sec)) stUI.sec = 'app'; // admin-only
     if (!admin && ST_PARTS[stUI.sec]) stUI.sec = 'app';
     stParkParts();
     if (!admin && stUI.sec === 'sched' && !stUI.sched.draft && !stUI.sched.loading && !stUI.sched.loaded && !stUI.sched.err) { /* read-only view still loads */ }
@@ -1553,11 +1664,12 @@ function stRender() {
     if (sec === 'app') status = stUI.appStatus;
     const P = stUI.phase;
     if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? (/copied from the Sheet/.test(P.status) ? P.status : 'Unsaved changes') : P.status));
-    status = sec === 'dur' ? stDurStatus(admin) : sec === 'eqset' ? stEsetStatus(admin) : status;
+    status = sec === 'dur' ? stDurStatus(admin) : sec === 'eqset' ? stEsetStatus(admin) : (sec === 'mods' || sec === 'bridge') ? stNavStatus(admin) : status;
     if (ST_PARTS[sec]) status = stUI.setupStatus || '';
     const actions = ST_PARTS[sec] ? `<button type="button" class="btn btn-outline" data-st="setupDiscard" data-fk="setupdiscard"${stUI.setupSaving ? ' disabled' : ''}>Discard changes</button><button type="button" class="btn btn-primary" data-st="setupSave" data-fk="setupsave"${stUI.setupSaving ? ' disabled' : ''}>Save schedule settings</button>`
         : sec === 'dur' ? stDurActions(admin)
         : sec === 'eqset' ? stEsetActions(admin)
+        : (sec === 'mods' || sec === 'bridge') ? stNavActions(admin)
         : (sec === 'sched' || sec === 'eq') && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
@@ -1571,10 +1683,11 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml(admin) : sec === 'eqset' ? stEsetHtml(admin) : stAppHtml()}
+          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml(admin) : sec === 'eqset' ? stEsetHtml(admin) : sec === 'mods' ? stModsHtml(admin) : sec === 'bridge' ? stBridgeHtml(admin) : sec === 'ts' ? stTsHtml() : stAppHtml()}
         </div>
       </div>`;
     if (ST_PARTS[sec]) stMountParts(sec);
+    if (sec === 'ts' && admin) stTsAttach();
     if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
 }
 
@@ -1626,15 +1739,17 @@ function stNavHtml(admin) {
     const side = `<nav class="st-side" aria-label="Settings sections">
         <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}${admin ? b('gen', 'General') : ''}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eqset', 'Phase setup &amp; toggles')}${b('eq', 'Phase rules')}` : ''}
-        <span class="grp">Project</span>${b('app', 'Appearance')}
-        ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('modules', 'Modules', 'opens window') : ''}
+        ${admin ? `<span class="grp">The Bridge</span>${b('bridge', 'Features')}<span class="grp">Tamper Seals</span>${b('ts', 'Seal settings')}` : ''}
+        <span class="grp">Project</span>${b('app', 'Appearance')}${admin ? b('mods', 'Modules') : ''}
+        ${admin ? link('access', 'Manage access', 'opens panel') : ''}
         ${admin && mods.length ? `<span class="grp">Module settings</span>${mods.map(m => link('mod:' + m[0], m[1], 'opens in module')).join('')}` : ''}
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
         <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}${admin ? opt('sec:gen', 'General') : ''}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eqset', 'Phase setup &amp; toggles')}${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
-        <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
+        ${admin ? `<optgroup label="The Bridge">${opt('sec:bridge', 'Features')}</optgroup><optgroup label="Tamper Seals">${opt('sec:ts', 'Seal settings')}</optgroup>` : ''}
+        <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('sec:mods', 'Modules') + opt('access', 'Manage access ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
       </select></label>`;
     return side + sel;

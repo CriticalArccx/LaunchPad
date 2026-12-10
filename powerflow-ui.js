@@ -369,7 +369,7 @@ if (typeof openSettingsForCurrentView === 'function') {
     openSettingsForCurrentView = function () {
         const v = window.__currentView;
         if (v === 'powerflow') { pfOpenTools('matchup'); return _lpSettings(); }
-        if (v === 'tamperseals' && typeof tsOpenTools === 'function') tsOpenTools(true);
+        if (v === 'tamperseals' && typeof lpOpenSettings === 'function') { lpOpenSettings('ts'); return; } // ARC-705: not the old seal screen
         if (v === 'equipment' && typeof lpOpenSettings === 'function') { lpOpenSettings('eqset'); return; } // ARC-702: not the old tracker
         return _lpSettings();
     };
