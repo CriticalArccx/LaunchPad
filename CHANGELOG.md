@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.45.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.44.0...v1.45.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-686:** swap the Settings names for Open item rules and Phase rules ([f34a478](https://github.com/CriticalArccx/LaunchPad/commit/f34a478cd168eecc32810b81798ed336a67440ea))
+* **ARC-686:** swap the Settings names for Open item rules and Phase rules ([df6c200](https://github.com/CriticalArccx/LaunchPad/commit/df6c2002e338f49c8a1e1ffec295ca6f28ffb44a))
+* **ARC-687:** open item rules set the Cx Status colour on the Schedule ([08e6186](https://github.com/CriticalArccx/LaunchPad/commit/08e61862ad0da732bae5ecdab27b9c2cd1152e6b))
+* **ARC-687:** open item rules set the Cx Status colour on the Schedule ([789ff68](https://github.com/CriticalArccx/LaunchPad/commit/789ff683175024d4e0e7e23c44886920c7e0cb66))
+* **ARC-688:** Schedule config sections move into Settings ([f213f51](https://github.com/CriticalArccx/LaunchPad/commit/f213f5103cc14586e3cd4dafe64c8160cd5e72a5))
+* **ARC-688:** Schedule config sections move into Settings ([d87f338](https://github.com/CriticalArccx/LaunchPad/commit/d87f3386893e7a4ec434fe6bbfbd90d26571491f))
+* **ARC-689:** phase rules choose the Cx Status icon next to the colour ([04596d4](https://github.com/CriticalArccx/LaunchPad/commit/04596d4972386a3d42caaab5600c246fb6c6ea86))
+* **ARC-689:** phase rules choose the Cx Status icon next to the colour ([94fddb6](https://github.com/CriticalArccx/LaunchPad/commit/94fddb6cf5bae851c97d2e64dd74f8ca831efdc2))
+
 ## [1.44.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.43.0...v1.44.0) (2026-12-10)
 
 
