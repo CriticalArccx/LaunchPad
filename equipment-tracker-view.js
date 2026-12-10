@@ -1099,6 +1099,16 @@ export class EquipmentTrackerView extends HTMLElement {
         }
     }
 
+    // A level's overall status coloured by LaunchPad's Equipment Status
+    // Tracker phase rules (ARC-691): the engine sends the branch's colour
+    // as "L2 Overall Status_Color". Else the usual colours.
+    levelStyle(row, l, type) {
+        const hex = { success: '#81c784', inProgress: '#fff9c4', failure: '#ffcdd2', partial: '#bbdefb', neutral: '#e0e0e0' }[row[l + ' Overall Status_Color']];
+        const v = row[l + ' Overall Status'];
+        if (hex && v && String(v).trim() !== 'N/A') return `background-color:${hex}; color:${getContrastYIQ(hex)};`;
+        return this.getDynamicStyle(v, type, true);
+    }
+
     getDynamicStyle(value, type = 'checklist', isOverallStatus = false) {
         const globalConfig = this.globalConfig;
         let fbColor = isOverallStatus ? (globalConfig.fallbackColor || '#f5f5f5') : '#f5f5f5';
@@ -1644,17 +1654,17 @@ export class EquipmentTrackerView extends HTMLElement {
                     <div class="phase-gap"></div>
 
                     ${this.renderGateCells(row, 'L2', this.globalConfig.maxCols.l2Gate, gateLabelByPhase.L2)}
-                    <div class="filter-target summary-cell l2-supp-summary divider-right" style="${this.getDynamicStyle(row['L2 Overall Status'], 'checklist', true)}" data-val="${row['L2 Overall Status'] || 'N/A'}">${row['L2 Overall Status'] || 'N/A'}</div>
+                    <div class="filter-target summary-cell l2-supp-summary divider-right" style="${this.levelStyle(row, 'L2', 'checklist')}" data-val="${row['L2 Overall Status'] || 'N/A'}">${row['L2 Overall Status'] || 'N/A'}</div>
                     ${this.renderSupportCells(row, 'L2', this.globalConfig.supportTypesByPhase.L2)}
                     <div class="phase-gap"></div>
 
                     ${this.renderGateCells(row, 'L3', this.globalConfig.maxCols.l3Gate, gateLabelByPhase.L3)}
-                    <div class="filter-target summary-cell l3-supp-summary divider-right" style="${this.getDynamicStyle(row['L3 Overall Status'], 'checklist', true)}" data-val="${row['L3 Overall Status'] || 'N/A'}">${row['L3 Overall Status'] || 'N/A'}</div>
+                    <div class="filter-target summary-cell l3-supp-summary divider-right" style="${this.levelStyle(row, 'L3', 'checklist')}" data-val="${row['L3 Overall Status'] || 'N/A'}">${row['L3 Overall Status'] || 'N/A'}</div>
                     ${this.renderSupportCells(row, 'L3', this.globalConfig.supportTypesByPhase.L3)}
                     <div class="phase-gap"></div>
 
                     ${this.renderGateCells(row, 'L4', this.globalConfig.maxCols.l4Gate, gateLabelByPhase.L4)}
-                    <div class="filter-target summary-cell l4-supp-summary divider-right" style="${this.getDynamicStyle(row['L4 Overall Status'], 'test', true)}" data-val="${row['L4 Overall Status'] || 'N/A'}">${row['L4 Overall Status'] || 'N/A'}</div>
+                    <div class="filter-target summary-cell l4-supp-summary divider-right" style="${this.levelStyle(row, 'L4', 'test')}" data-val="${row['L4 Overall Status'] || 'N/A'}">${row['L4 Overall Status'] || 'N/A'}</div>
                     ${this.renderSupportCells(row, 'L4', this.globalConfig.supportTypesByPhase.L4)}
                     <div class="phase-gap"></div>
 

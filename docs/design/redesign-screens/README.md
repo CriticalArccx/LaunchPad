@@ -103,11 +103,15 @@ removed in the second review.)
   separate page with "Back to LaunchPad". Every signed-in user can open it;
   non-admins see Appearance and the open item rules read-only; phase rules
   are shown to admins only (2026-12-02).
-- **Equipment phase rules are read-only.** They belong to each project's
-  Google Sheet (system of record) and sync into LaunchPad, so they are shown
-  with a note to change them in the Sheet. The preview shows the status the
-  Sheet worked out for a real asset, because the counts behind each
-  condition aren't synced.
+- **Equipment phase rules are edited like the Schedule's (ARC-691, product
+  owner 2026-12-10).** Settings > Equipment Status Tracker > Phase rules uses
+  the Schedule's rule editor for Level 2 / 3 / 4 (same checklist types, issue
+  types and status groups), with "Copy from Schedule phase rules" and a
+  preview worked out on a real asset. The central engine uses them for the
+  tracker's Overall Status, level by level; a level with no rules there keeps
+  the project Sheet's Phase Rules tab, still shown read-only below (folded).
+  The branch colour colours the status in the tracker; there is no icon
+  choice there.
 - **Schedule config sections live in Settings (ARC-688, product owner
   2026-12-10).** Columns, Dropdown lists, Equivalent activities, Reschedule
   triggers, Included & blackout days and Status refresh are Settings >

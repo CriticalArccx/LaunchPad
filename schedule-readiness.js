@@ -23,6 +23,10 @@
 //                   out: "ready"|"complete"|"open"|"warn"|"info"|"text", text } ] } ],
 //                 (ARC-677; saves before then ended each branch in checks
 //                 with their own outcome, "leaves", and are converted on load)
+//       est: { tree: [...] },   the Equipment Status Tracker's phase rules
+//                               (ARC-691): the same tree for "Level 2/3/4",
+//                               used by the central engine for the tracker's
+//                               L2/L3/L4 Overall Status
 //       types: ["Gate (Tag)", ...],                  checklist types for the editor
 //       status: { "Open": [...], "Closed": [...], "Cx complete": [...] } }   checklist status buckets
 //   old (line panel "Choose checks"): { "<activity>": ["chkL2", "issGating", ...] }
@@ -232,13 +236,31 @@ function schedBranchesToResults(branches) {
     return out.concat(tail.slice(0, 1).map(b => Object.assign(b, { kind: out.length ? 'else' : 'always' })));
 }
 
-// Any stored readiness_rules value -> { version: 2, tree, types, status }.
+// Any stored readiness_rules value -> { version: 2, tree, est, types, status }.
 function schedRulesToV2(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     if (r.version === 2 && Array.isArray(r.tree)) {
         return {
             version: 2,
-            tree: r.tree.filter(a => a && a.name).map(a => ({
+            tree: schedTreeToV2(r.tree),
+            // The Equipment Status Tracker's own rules (ARC-691): the same
+            // kind of tree, for Level 2 / 3 / 4, kept in the same value.
+            est: { tree: schedTreeToV2(r.est && Array.isArray(r.est.tree) ? r.est.tree : []) },
+            types: Array.isArray(r.types) ? r.types.map(String) : null,
+            status: r.status && typeof r.status === 'object' ? r.status : null
+        };
+    }
+    const tree = Object.keys(r).filter(k => Array.isArray(r[k])).map(name => {
+        const leaves = [];
+        r[name].forEach(c => (SCHED_OLD_LEAVES[c] || []).forEach(l => leaves.push(Object.assign({ id: schedNid('lf') }, l, { out: 'open' }))));
+        return { id: schedNid('ac'), name, branches: schedBranchesToResults([{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', conds: [], leaves }]) };
+    });
+    return { version: 2, tree, est: { tree: [] }, types: null, status: null };
+}
+
+// A saved version 2 tree -> the tree as the editor and the Schedule use it.
+function schedTreeToV2(list) {
+    return list.filter(a => a && a.name).map(a => ({
                 id: a.id || schedNid('ac'), name: String(a.name),
                 branches: schedBranchesToResults((Array.isArray(a.branches) ? a.branches : []).map(b => {
                     const raw = (Array.isArray(b.leaves) ? b.leaves : []).filter(l => l && l.item);
@@ -255,17 +277,7 @@ function schedRulesToV2(raw) {
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
                     }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedIsColor(b.color) ? { color: b.color } : {}, schedIsIcon(b.icon) ? { icon: b.icon } : {});
                 }))
-            })),
-            types: Array.isArray(r.types) ? r.types.map(String) : null,
-            status: r.status && typeof r.status === 'object' ? r.status : null
-        };
-    }
-    const tree = Object.keys(r).filter(k => Array.isArray(r[k])).map(name => {
-        const leaves = [];
-        r[name].forEach(c => (SCHED_OLD_LEAVES[c] || []).forEach(l => leaves.push(Object.assign({ id: schedNid('lf') }, l, { out: 'open' }))));
-        return { id: schedNid('ac'), name, branches: schedBranchesToResults([{ id: schedNid('br'), kind: 'always', field: '', op: 'is', value: '', conds: [], leaves }]) };
-    });
-    return { version: 2, tree, types: null, status: null };
+            }));
 }
 
 // Checklist types to offer: saved list, else the gate type plus the
