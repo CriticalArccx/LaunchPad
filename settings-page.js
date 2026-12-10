@@ -17,9 +17,15 @@
 //                             in launchpad_equipment_tracker_config.config,
 //                             which the Schedule, the Equipment Status
 //                             Tracker and the central Sheet engine read.
-//   Equipment Status Tracker  Phase rules, read-only: they belong to each
-//                             project's Google Sheet and sync into
-//                             launchpad_equipment_tracker_data.phase_rules.
+//   Equipment Status Tracker  Phase rules (ARC-691): the same rule editor
+//                             as Schedule > Phase rules, for Level 2 / 3 / 4,
+//                             saved with the Schedule's rules as
+//                             readiness_rules.est.tree. "Copy from Schedule
+//                             phase rules" copies the Schedule's levels in.
+//                             The central engine uses them for the tracker's
+//                             L2/L3/L4 Overall Status; a level with none keeps
+//                             the project Sheet's Phase Rules tab, still shown
+//                             read-only below them.
 //   Project                   Appearance (light / dark header), plus links
 //                             to Manage access, Asset attributes, Dropdown
 //                             lists and Modules (existing screens, admins).
@@ -105,7 +111,7 @@ const ST_GROUP_CARDS = [
 const stUI = {
     sec: 'phase',
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
-    eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0 },
+    eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0, sheetOpen: false },
     phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
     // Schedule status source (ARC-659): 'live' or 'engine', and the setup
     // checks shown before switching.
@@ -117,6 +123,11 @@ const stUI = {
 const stEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stIsAdmin = () => window.userRole === 'admin';
 const stClone = x => JSON.parse(JSON.stringify(x));
+// Which tree the rule editor works on (ARC-691): on Equipment Status Tracker
+// > Phase rules the tracker's own (draft.est.tree), else the Schedule's.
+const stEstScope = () => stUI.sec === 'eq';
+const stTree = d => stEstScope() ? d.est.tree : d.tree;
+const ST_EST_LEVELS = ['Level 2', 'Level 3', 'Level 4'];
 const stCaret = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const stOpt = (list, cur) => {
     const l = list.slice();
@@ -195,7 +206,7 @@ function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
     if (stUI.sec === 'phase') stLoadPhase();
     if (stUI.sec === 'dur') stLoadDur();
-    if (stUI.sec === 'eq' && stIsAdmin()) stLoadEq();
+    if (stUI.sec === 'eq' && stIsAdmin()) { stLoadSched(); stLoadEq(); }
 }
 
 async function stLoadSched(force) {
@@ -228,6 +239,7 @@ function stSetDraft(raw) {
     const c = schedRulesToV2(raw || {});
     if (!c.types) c.types = schedDefaultTypes();
     if (!c.status) c.status = stClone(SCHED_STATUS_DEFAULT);
+    if (!c.est) c.est = { tree: [] };
     S.draft = c;
     S.base = JSON.stringify(c);
     S.status = '';
@@ -792,8 +804,9 @@ async function stSave() {
     const S = stUI.sched;
     if (!stIsAdmin() || !S.draft || S.saving || S.colMissing) return;
     const key = LP_CONFIG.projectKey;
-    const tree = S.draft.tree.map(a => Object.assign({}, a, { branches: a.branches.map(b => b.conds && b.conds.length ? Object.assign({}, b, { cond: b.conds[0] }) : b) }));
-    const cfg = { version: 2, tree, types: S.draft.types, status: S.draft.status };
+    const fix = t => t.map(a => Object.assign({}, a, { branches: a.branches.map(b => b.conds && b.conds.length ? Object.assign({}, b, { cond: b.conds[0] }) : b) }));
+    // The tracker's rules (ARC-691) are saved with the Schedule's.
+    const cfg = { version: 2, tree: fix(S.draft.tree), est: { tree: fix(S.draft.est.tree) }, types: S.draft.types, status: S.draft.status };
     S.saving = true; S.status = 'Saving…';
     stRender();
     try {
@@ -831,6 +844,86 @@ function stMut(fn, msg) {
     fn(S.draft);
     S.status = msg || '';
     stRender();
+}
+
+// ---------- Equipment Status Tracker phase rules (ARC-691) ----------
+// Copy the Schedule's phase rules for Level 2 / 3 / 4 into the tracker's
+// (the draft; Save keeps them). A Schedule activity counts for a level when
+// it is named "Level 2" ..., else when its name says the level ("L2 ...").
+// Copies get new ids; a Phase status condition that reads another copied
+// activity is pointed at that level's name.
+function stEstCopy() {
+    const S = stUI.sched;
+    if (!stIsAdmin() || !S.draft) return;
+    const src = S.draft.tree, est = S.draft.est.tree;
+    const pick = name => src.find(a => schedLow(a.name) === schedLow(name))
+        || src.find(a => schedLevelOf({ name: a.name }) === name.slice(-1));
+    const found = ST_EST_LEVELS.map(n => [n, pick(n)]).filter(x => x[1]);
+    if (!found.length) { S.status = 'The Schedule has no phase rules for Level 2, 3 or 4 to copy'; stRender(); return; }
+    const names = found.map(x => x[0]);
+    const over = est.filter(a => names.some(n => schedLow(n) === schedLow(a.name))).map(a => a.name);
+    if (over.length && !window.confirm('Replace the tracker\'s rules for ' + over.join(', ') + ' with the Schedule\'s? Nothing is saved until you press Save.')) return;
+    // The Schedule activity names copied -> the level name they become.
+    const rename = new Map(found.map(([n, a]) => [schedLow(a.name), n]));
+    const copied = found.map(([n, a]) => {
+        const x = stClone(a);
+        x.id = schedNid('ac');
+        x.name = n;
+        x.branches.forEach(b => {
+            b.id = schedNid('br');
+            (b.conds || []).forEach(c => { c.id = schedNid('cd'); if (c.item === 'phase' && rename.has(schedLow(c.phase))) c.phase = rename.get(schedLow(c.phase)); });
+        });
+        return x;
+    });
+    stMut(d => {
+        const keep = d.est.tree.filter(a => !names.some(n => schedLow(n) === schedLow(a.name)));
+        d.est.tree = keep.concat(copied).sort((x, y) => ST_EST_LEVELS.indexOf(x.name) - ST_EST_LEVELS.indexOf(y.name));
+    }, 'Copied ' + names.join(', ') + ' from the Schedule. Press Save to keep them.');
+    S.open = Object.assign({}, S.open, ...copied.map(x => ({ [x.id]: true })));
+    stRender();
+}
+
+// The preview: a real asset's L2 / L3 / L4 result under the tracker's rules
+// (unsaved changes included), and the Sheet's status for a level with none.
+function stEstPreview() {
+    const S = stUI.sched, E = stUI.eq;
+    const T = S.draft.est.tree;
+    const by = schedReady.byNorm || new Map();
+    const has = r => by.has(schedNorm(r.Asset));
+    const assets = (E.rows || []).filter(r => r && r.Asset).slice().sort((x, y) => has(y) - has(x)).slice(0, 8);
+    const out = { est: true, assets, hitIds: new Map(), levels: [] };
+    if (!assets.length) { out.none = true; return out; }
+    if (E.pv >= assets.length) E.pv = 0;
+    const row = out.row = assets[E.pv];
+    const rec = by.get(schedNorm(row.Asset)) || null;
+    const known = !!rec || !!(schedReady.seals && schedReady.seals.has(schedNorm(row.Asset)));
+    out.levels = ST_EST_LEVELS.map((name, i) => {
+        const ph = 'L' + (i + 2);
+        const act = T.find(a => schedLow(a.name) === schedLow(name)) || null;
+        const sheet = String(row[ph + ' Overall Status'] || '').trim();
+        if (!act) return { ph, name, act, sheet };
+        if (!known) return { ph, name, act, sheet, noMatch: true };
+        schedPhaseCfg = { tree: T };
+        let res;
+        try { res = schedLineResult(act, rec, row.Asset); } finally { schedPhaseCfg = null; }
+        const hits = [];
+        res.hits.forEach(h => h.list.forEach(x => hits.push({ text: stHitText(h.leaf.item, x), warn: h.warn, info: h.info })));
+        if (res.branch) out.hitIds.set(res.branch.id, hits.length);
+        return { ph, name, act, sheet, res, hits, branch: res.branch };
+    });
+    return out;
+}
+// A level's result as the engine words it (Engine.gs buildReadiness_), short.
+function stEstWord(l) {
+    const r = l.res;
+    if (!r || !r.branch) return 'No Rule Matched / N/A';
+    const p = l.ph + ' ';
+    if (r.out === 'complete') return p + 'Completed';
+    if (r.out === 'text') return r.text || 'No Rule Matched / N/A';
+    if (r.out === 'open') return p + 'Open' + (r.items.length ? ': ' + r.items.join('; ') : '');
+    if (r.out === 'warn') return p + 'Ready - Warning' + (r.warnings.length ? ': ' + r.warnings.join('; ') : '');
+    if (r.out === 'info') return p + 'Ready' + (r.info.length ? ': ' + r.info.join('; ') : '');
+    return p + 'Ready';
 }
 
 // ---------- Nav actions (existing screens) ----------
@@ -912,7 +1005,7 @@ function stOnClick(e) {
         case 'nav': stAction(t.dataset.v); break;
         case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stSave(); break;
         case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stDiscard(); break;
-        case 'retry': stUI.sec === 'eq' ? stLoadEq(true) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
+        case 'retry': stUI.sec === 'eq' ? (stLoadSched(true), stLoadEq(true)) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
         case 'durPasteOpen': stUI.dur.pasteOpen = !stUI.dur.pasteOpen; stUI.dur.pasteMsg = ''; stRender(); break;
         case 'durImport': stDurPaste(); break;
         case 'durAdd': {
@@ -953,34 +1046,34 @@ function stOnClick(e) {
             break;
         }
         case 'delType': { const n = S.draft.types[+t.dataset.i]; stMut(d => { d.types.splice(+t.dataset.i, 1); }, 'Removed ' + n); break; }
-        case 'toggle': { const id = S.draft.tree[a].id; S.open = Object.assign({}, S.open, { [id]: !S.open[id] }); stRender(); break; }
-        case 'expandAll': { const all = S.draft.tree.length && S.draft.tree.every(x => S.open[x.id]); const o = {}; S.draft.tree.forEach(x => { o[x.id] = !all; }); S.open = o; stRender(); break; }
-        case 'delAct': { const n = S.draft.tree[a].name; stMut(d => { d.tree.splice(a, 1); }, 'Removed ' + n); break; }
+        case 'toggle': { const id = stTree(S.draft)[a].id; S.open = Object.assign({}, S.open, { [id]: !S.open[id] }); stRender(); break; }
+        case 'expandAll': { const all = stTree(S.draft).length && stTree(S.draft).every(x => S.open[x.id]); const o = {}; stTree(S.draft).forEach(x => { o[x.id] = !all; }); S.open = o; stRender(); break; }
+        case 'delAct': { const n = stTree(S.draft)[a].name; stMut(d => { stTree(d).splice(a, 1); }, 'Removed ' + n); break; }
         case 'addAct': {
             const v = S.newAct;
-            if (!v || schedRuleFor(v, S.draft)) return;
+            if (!v || stTree(S.draft).some(x => schedLow(x.name) === schedLow(v))) return;
             const id = schedNid('ac');
             S.newAct = '';
             S.open = Object.assign({}, S.open, { [id]: true });
-            stMut(d => { d.tree.push({ id, name: v, branches: [{ id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(v)], out: 'open' }, { id: schedNid('br'), kind: 'else', field: '', op: 'is', value: '', conds: [], out: 'ready' }] }); }, 'Added ' + v);
+            stMut(d => { stTree(d).push({ id, name: v, branches: [{ id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(v)], out: 'open' }, { id: schedNid('br'), kind: 'else', field: '', op: 'is', value: '', conds: [], out: 'ready' }] }); }, 'Added ' + v);
             break;
         }
         case 'addIf': stMut(d => {
-            const bs = d.tree[a].branches;
+            const bs = stTree(d)[a].branches;
             const at = bs.findIndex(x => x.kind === 'else' || x.kind === 'always');
-            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(d.tree[a].name)], out: 'open' };
+            const nb = { id: schedNid('br'), kind: 'if', field: '', op: 'is', value: '', conds: [stNewCond(stTree(d)[a].name)], out: 'open' };
             if (at >= 0 && bs[at].kind === 'always') bs[at].kind = 'else';
             if (at >= 0) bs.splice(at, 0, nb); else bs.push(nb);
         }, 'Branch added'); break;
-        case 'addElse': stMut(d => { const bs = d.tree[a].branches; bs.push({ id: schedNid('br'), kind: bs.length ? 'else' : 'always', field: '', op: 'is', value: '', conds: [], out: 'ready' }); }, 'Branch added'); break;
+        case 'addElse': stMut(d => { const bs = stTree(d)[a].branches; bs.push({ id: schedNid('br'), kind: bs.length ? 'else' : 'always', field: '', op: 'is', value: '', conds: [], out: 'ready' }); }, 'Branch added'); break;
         case 'delBr': stMut(d => {
-            const bs = d.tree[a].branches;
+            const bs = stTree(d)[a].branches;
             bs.splice(b, 1);
             if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
         }, 'Branch removed'); break;
-        case 'condNew': stMut(d => { const x = d.tree[a].branches[b]; x.conds = [stNewCond(d.tree[a].name)]; x.field = ''; x.value = ''; }); break;
-        case 'addCond': stMut(d => { const x = d.tree[a].branches[b]; x.conds.push(Object.assign(stNewCond(d.tree[a].name), { join: 'and' })); }); break;
-        case 'delCond': stMut(d => { const x = d.tree[a].branches[b]; if (x.conds.length > 1) { x.conds.splice(+t.dataset.c, 1); x.conds[0].join = 'and'; } }); break;
+        case 'condNew': stMut(d => { const x = stTree(d)[a].branches[b]; x.conds = [stNewCond(stTree(d)[a].name)]; x.field = ''; x.value = ''; }); break;
+        case 'addCond': stMut(d => { const x = stTree(d)[a].branches[b]; x.conds.push(Object.assign(stNewCond(stTree(d)[a].name), { join: 'and' })); }); break;
+        case 'delCond': stMut(d => { const x = stTree(d)[a].branches[b]; if (x.conds.length > 1) { x.conds.splice(+t.dataset.c, 1); x.conds[0].join = 'and'; } }); break;
         case 'pv': {
             S.pv = +t.dataset.i;
             const smp = stSamples()[S.pv];
@@ -991,6 +1084,8 @@ function stOnClick(e) {
         }
         case 'eqToggle': { const k = t.dataset.ph; stUI.eq.closed = Object.assign({}, stUI.eq.closed, { [k]: !stUI.eq.closed[k] }); stRender(); break; }
         case 'epv': stUI.eq.pv = +t.dataset.i; stRender(); break;
+        case 'eqSheet': stUI.eq.sheetOpen = !stUI.eq.sheetOpen; stRender(); break;
+        case 'estCopy': stEstCopy(); break;
     }
 }
 
@@ -1001,7 +1096,7 @@ function stOnChange(e) {
     const a = +t.dataset.a, b = +t.dataset.b, l = +t.dataset.l;
     const v = t.value;
     // A check: one at the end of a branch, or an IF's own check (data-l="c").
-    const chk = d => d.tree[a].branches[b].conds[+String(t.dataset.l || '').replace(/^c/, '')];
+    const chk = d => stTree(d)[a].branches[b].conds[+String(t.dataset.l || '').replace(/^c/, '')];
     switch (t.dataset.stc) {
         case 'navsel':
             if (v.startsWith('sec:')) stGo(v.slice(4));
@@ -1023,7 +1118,7 @@ function stOnChange(e) {
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
             // Phase status (ARC-682): decides, isn't listed by default.
-            if (x.item === 'phase') { x.phase = x.phase || stPrevPhase(d.tree, d.tree[a].name); x.list = false; delete x.level; delete x.ctype; delete x.sev; }
+            if (x.item === 'phase') { x.phase = x.phase || stPrevPhase(stTree(d), stTree(d)[a].name); x.list = false; delete x.level; delete x.ctype; delete x.sev; }
             else delete x.phase;
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
         }); break;
@@ -1039,9 +1134,9 @@ function stOnChange(e) {
         }); break;
         case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
         case 'cphase': stMut(d => { chk(d).phase = v; }); break;
-        case 'bout': stMut(d => { d.tree[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
-        case 'bcolor': stMut(d => { const br = d.tree[a].branches[b]; if (schedIsColor(v)) br.color = v; else delete br.color; }); break;
-        case 'bicon': stMut(d => { const br = d.tree[a].branches[b]; if (schedIsIcon(v)) br.icon = v; else delete br.icon; }); break;
+        case 'bout': stMut(d => { stTree(d)[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
+        case 'bcolor': stMut(d => { const br = stTree(d)[a].branches[b]; if (schedIsColor(v)) br.color = v; else delete br.color; }); break;
+        case 'bicon': stMut(d => { const br = stTree(d)[a].branches[b]; if (schedIsIcon(v)) br.icon = v; else delete br.icon; }); break;
     }
 }
 
@@ -1051,7 +1146,7 @@ function stOnInput(e) {
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
     if (e.target.dataset.sti === 'brText') {
         const d = stUI.sched.draft, t = e.target.dataset;
-        const br = d && d.tree[+t.a] && d.tree[+t.a].branches[+t.b];
+        const br = d && stTree(d)[+t.a] && stTree(d)[+t.a].branches[+t.b];
         if (!br || !stIsAdmin()) return;
         if (e.target.value.trim()) br.text = e.target.value; else delete br.text;
         stUI.sched.status = '';
@@ -1182,7 +1277,7 @@ function stRender() {
     const S = stUI.sched;
     const sec = stUI.sec;
     let status = '';
-    if (sec === 'sched' && admin && S.draft) status = S.saving ? 'Saving…' : (/^Not saved/.test(S.status) ? S.status : (stDirty() ? 'Unsaved changes' : S.status));
+    if ((sec === 'sched' || sec === 'eq') && admin && S.draft) status = S.saving ? 'Saving…' : (/^Not saved/.test(S.status) ? S.status : (stDirty() ? 'Unsaved changes' : S.status));
     if (sec === 'app') status = stUI.appStatus;
     const P = stUI.phase;
     if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? (/copied from the Sheet/.test(P.status) ? P.status : 'Unsaved changes') : P.status));
@@ -1190,7 +1285,7 @@ function stRender() {
     if (ST_PARTS[sec]) status = stUI.setupStatus || '';
     const actions = ST_PARTS[sec] ? `<button type="button" class="btn btn-outline" data-st="setupDiscard" data-fk="setupdiscard"${stUI.setupSaving ? ' disabled' : ''}>Discard changes</button><button type="button" class="btn btn-primary" data-st="setupSave" data-fk="setupsave"${stUI.setupSaving ? ' disabled' : ''}>Save schedule settings</button>`
         : sec === 'dur' ? stDurActions(admin)
-        : sec === 'sched' && admin && S.draft && !S.colMissing
+        : (sec === 'sched' || sec === 'eq') && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
         ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save rules</button>`
@@ -1203,7 +1298,7 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml(admin) : stAppHtml()}
         </div>
       </div>`;
     if (ST_PARTS[sec]) stMountParts(sec);
@@ -1366,11 +1461,15 @@ function stSchedHtml(admin) {
     if (S.err) return `<div class="lp-empty">${stEsc(S.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
     if (!S.draft) return `<div class="lp-empty">${S.loading ? 'Loading the open item rules…' : 'Open a project to see its rules.'}</div>`;
     const D = S.draft;
+    // On Equipment Status Tracker > Phase rules (ARC-691): the tracker's tree.
+    const est = stEstScope(), T = stTree(D);
+    const where = est ? 'the Equipment Status Tracker' : 'the Schedule';
     const dis = admin ? '' : ' disabled';
-    const pv = stPreview();
-    const notes = (schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
+    const pv = est ? stEstPreview() : stPreview();
+    const notes = (!est && schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
         + (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
+        + (est ? stBanner('The central engine uses these rules for the Equipment Status Tracker\'s L2, L3 and L4 Overall Status, for each level that has rules here, on its next run. A level with no rules here keeps the project Sheet\'s Phase Rules tab (shown at the bottom). Sites the engine doesn\'t run yet keep the Sheet\'s rules.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
 
     // Checklist types card.
@@ -1385,7 +1484,7 @@ function stSchedHtml(admin) {
       </section>`;
 
     // Rule tree.
-    const allOpen = D.tree.length && D.tree.every(a => S.open[a.id]);
+    const allOpen = T.length && T.every(a => S.open[a.id]);
     // A checklist check's type (ARC-667): Gate, only where that level's
     // Gate is turned on in Phase rules > Checklist types, or Support (every
     // other checklist at that level). A type saved before stays listed.
@@ -1399,17 +1498,17 @@ function stSchedHtml(admin) {
     // A check's controls: item, type, level and its states. Used for the
     // checks at the end of a branch and for an IF's own check.
     const checkCtl = (lf, da, fk, own) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
-                    ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(D.tree, own, lf.phase), lf.phase || '')}</select>` : ''}
+                    ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
-    const acts = D.tree.map((a, ai) => {
+    const acts = T.map((a, ai) => {
         const isOpen = !!S.open[a.id];
         const nl = a.branches.reduce((n, b) => n + ((b.conds && b.conds.length) || 0), 0);
-        const isHitAct = pv.act && pv.act.id === a.id;
+        const isHitAct = est ? a.branches.some(b => pv.hitIds.has(b.id)) : !!(pv.act && pv.act.id === a.id);
         const canElse = !a.branches.some(b => b.kind === 'else' || b.kind === 'always');
         const brs = a.branches.map((b, bi) => {
-            const isHit = isHitAct && pv.branch && pv.branch.id === b.id;
+            const isHit = est ? pv.hitIds.has(b.id) : !!(isHitAct && pv.branch && pv.branch.id === b.id);
             const pill = b.kind === 'if' ? (bi === 0 ? 'IF' : 'ELSE IF') : (b.kind === 'else' ? 'OTHERWISE' : 'ALWAYS');
             // The activity already picks the rule, so an IF tests a check
             // (ARC-673): "IF any Checklist Gate at L2 is Closed".
@@ -1426,13 +1525,13 @@ function stSchedHtml(admin) {
                 : `<span class="vbox">${stEsc(b.field)} is ${stEsc(b.value)}</span><span class="cap">(set before IFs tested checks; still used)</span>${admin ? `<button type="button" class="btn btn-outline" data-st="condNew" ${bda} data-fk="cn-${b.id}">Use a check instead</button>` : ''}`;
             // The branch's result (ARC-677): one for the whole branch.
             const o = SCHED_OUTS.includes(b.out) ? b.out : 'open';
-            const nHit = isHit ? pv.hits.length : 0;
+            const nHit = isHit ? (est ? pv.hitIds.get(b.id) : pv.hits.length) : 0;
             const result = `<div class="t-leaf st-result${isHit ? (o === 'ready' || o === 'complete' ? ' hitok' : o === 'warn' ? ' hitwarn' : o === 'info' || o === 'text' ? ' hitinfo' : ' hit') : ''}">
                     <span class="then">THEN</span>
                     <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Complete: the line's work is done. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue. Text: the line shows only the text typed next to it (open if the text shows as a red Status badge)." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['complete', 'Complete'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)'], ['text', 'Text']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
                     ${o !== 'ready' && o !== 'complete' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="${o === 'text' ? 'Text to show ({n} = count found)' : 'Optional text ({n} = count found)'}" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
-                    <span class="cap">colour</span><select class="sel st-brcol${b.color ? ' tone-' + b.color : ''}" aria-label="Colour of the Cx Status on the Schedule for lines on this branch" title="The colour the Cx Status shows on the Schedule for lines on this branch. Status badge rules: coloured by the keywords in Schedule config > Status badges, as before." data-stc="bcolor" ${bda} data-fk="bc-${b.id}"${dis}>${[['', 'Status badge rules']].concat(SCHED_COLORS).map(([v, l]) => `<option value="${v}"${(b.color || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-                    <span class="cap">icon</span><select class="sel st-bricon" aria-label="Icon of the Cx Status on the Schedule for lines on this branch" title="The icon the Cx Status shows on the Schedule for lines on this branch, in its colour. Status badge rules: the badge's own icon, as before." data-stc="bicon" ${bda} data-fk="bi-${b.id}"${dis}>${[['', 'Status badge rules']].concat(SCHED_ICONS).map(([v, l]) => `<option value="${v}"${(b.icon || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.icon && b.icon !== 'none' ? `<span class="st-ico tone-${b.color || 'neutral'}" data-lp-icon="${b.icon}" aria-hidden="true"></span>` : ''}
+                    <span class="cap">colour</span><select class="sel st-brcol${b.color ? ' tone-' + b.color : ''}" aria-label="${est ? 'Colour of the status in the Equipment Status Tracker for assets on this branch' : 'Colour of the Cx Status on the Schedule for lines on this branch'}" title="${est ? 'The colour the level\'s Overall Status shows in the Equipment Status Tracker for assets on this branch. Tracker colours: coloured by the status lists, as before.' : 'The colour the Cx Status shows on the Schedule for lines on this branch. Status badge rules: coloured by the keywords in Schedule config > Status badges, as before.'}" data-stc="bcolor" ${bda} data-fk="bc-${b.id}"${dis}>${[['', est ? 'Tracker colours' : 'Status badge rules']].concat(SCHED_COLORS).map(([v, l]) => `<option value="${v}"${(b.color || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+                    ${est ? '' : `<span class="cap">icon</span>`}${est ? '' : `<select class="sel st-bricon" aria-label="Icon of the Cx Status on the Schedule for lines on this branch" title="The icon the Cx Status shows on the Schedule for lines on this branch, in its colour. Status badge rules: the badge's own icon, as before." data-stc="bicon" ${bda} data-fk="bi-${b.id}"${dis}>${[['', 'Status badge rules']].concat(SCHED_ICONS).map(([v, l]) => `<option value="${v}"${(b.icon || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.icon && b.icon !== 'none' ? `<span class="st-ico tone-${b.color || 'neutral'}" data-lp-icon="${b.icon}" aria-hidden="true"></span>` : ''}`}
                     ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
@@ -1454,31 +1553,33 @@ function stSchedHtml(admin) {
             </div>` : ''}
           </div>`;
     }).join('');
-    const taken = new Set(D.tree.map(a => schedLow(a.name)));
-    const actList = ((window.dropdownData && window.dropdownData.col3) || []).filter(x => x && !taken.has(schedLow(x)));
+    const taken = new Set(T.map(a => schedLow(a.name)));
+    const actList = (est ? ST_EST_LEVELS : ((window.dropdownData && window.dropdownData.col3) || [])).filter(x => x && !taken.has(schedLow(x)));
     if (S.newAct && !actList.includes(S.newAct) && !taken.has(schedLow(S.newAct))) actList.unshift(S.newAct);
     const addRow = admin ? `<div class="st-row">
-        <label class="cap" for="st-add-act">Add an activity</label>
-        <select id="st-add-act" class="sel st-actsel" data-stc="newAct" data-fk="newAct"><option value="">Pick from the Activities list…</option>${actList.map(o => `<option value="${stEsc(o)}"${o === S.newAct ? ' selected' : ''}>${stEsc(o)}</option>`).join('')}</select>
-        <button type="button" class="btn btn-primary" data-st="addAct" data-fk="addAct"${S.newAct ? '' : ' disabled'}>Add activity</button>
-        ${!actList.length ? '<span class="cap">Every activity in the Activities dropdown list has rules. Add activities under Dropdown lists.</span>' : ''}
+        <label class="cap" for="st-add-act">${est ? 'Add a level' : 'Add an activity'}</label>
+        <select id="st-add-act" class="sel st-actsel" data-stc="newAct" data-fk="newAct"><option value="">${est ? 'Pick a level…' : 'Pick from the Activities list…'}</option>${actList.map(o => `<option value="${stEsc(o)}"${o === S.newAct ? ' selected' : ''}>${stEsc(o)}</option>`).join('')}</select>
+        <button type="button" class="btn btn-primary" data-st="addAct" data-fk="addAct"${S.newAct ? '' : ' disabled'}>${est ? 'Add level' : 'Add activity'}</button>
+        ${!actList.length ? `<span class="cap">${est ? 'Level 2, 3 and 4 all have rules.' : 'Every activity in the Activities dropdown list has rules. Add activities under Dropdown lists.'}</span>` : ''}
       </div>` : '';
     const treeCard = `<section class="card" aria-labelledby="st-tree-h">
         <div class="st-row st-between">
           <div class="st-col" style="gap: 4px; flex: 1 1 280px;">
-            <h2 id="st-tree-h" class="h2">Open item rules</h2>
-            <p class="cap">When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Complete (the work is done), Open item (the line isn't ready), Warning or Info (listed, the line stays Ready).</p>
+            <h2 id="st-tree-h" class="h2">${est ? 'Phase rules' : 'Open item rules'}</h2>
+            <p class="cap">${est ? 'For each asset and level, the level\'s branches are tried from the top. The first whose conditions hold sets the level\'s Overall Status in the Equipment Status Tracker: Ready, Complete, Open (with what it found), Warning, Info or your own Text. Conditions use the same checklist types, issue types and status groups as the Schedule\'s rules.' : 'When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Complete (the work is done), Open item (the line isn\'t ready), Warning or Info (listed, the line stays Ready).'}</p>
           </div>
-          ${D.tree.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
+          ${est && admin ? `<button type="button" class="btn btn-outline" data-st="estCopy" data-fk="estCopy" title="Copy the Schedule's phase rules for Level 2, 3 and 4 here, replacing the tracker's rules for those levels">Copy from Schedule phase rules</button>` : ''}
+          ${T.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>
-        ${D.tree.length ? `<div class="tree" role="tree" aria-label="Open item rules by activity">${acts}</div>` : '<p class="t-leaf empty cap">No rules yet. Lines show Ready until an activity has rules that find open items.</p>'}
+        ${T.length ? `<div class="tree" role="tree" aria-label="${est ? 'Phase rules by level' : 'Open item rules by activity'}">${acts}</div>` : `<p class="t-leaf empty cap">${est ? 'No rules yet, so every level keeps the Sheet\'s Phase Rules tab. Add a level, or copy the Schedule\'s phase rules.' : 'No rules yet. Lines show Ready until an activity has rules that find open items.'}</p>`}
         ${addRow}
         ${admin && !stUI.sched.colMissing ? `<div class="st-row st-schedbar"><span class="st-grow"></span><span data-acts="-b" style="display: contents;">${stSchedActs('-b')}</span></div>` : ''}
       </section>`;
 
     // Preview.
     let pvOut;
-    if (pv.none) pvOut = '<p class="cap">No schedule lines with an activity and asset are loaded yet. Open the Schedule once, then come back to try the rules on this week\'s lines.</p>';
+    if (est) pvOut = stEstPreviewHtml(pv);
+    else if (pv.none) pvOut = '<p class="cap">No schedule lines with an activity and asset are loaded yet. Open the Schedule once, then come back to try the rules on this week\'s lines.</p>';
     else {
         const path = !pv.act ? `${stEsc(pv.sm.activity)}` : (pv.noMatch ? `${stEsc(pv.sm.activity)} → asset not in CxAlloy data` : `${stEsc(pv.sm.activity)} → ${pv.branch ? stEsc(schedBranchText(pv.branch)) : 'no branch matched'}`);
         pvOut = `<div class="pv-list">${pv.samples.map((x, i) => {
@@ -1496,11 +1597,25 @@ function stSchedHtml(admin) {
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">
         <h2 id="st-pv-h" class="h2">Preview</h2>
-        <p class="cap">Try the rules${admin && stDirty() ? ', including unsaved changes,' : ''} on this week's schedule lines.</p>
+        <p class="cap">Try the rules${admin && stDirty() ? ', including unsaved changes,' : ''} on ${est ? 'assets in the tracker' : 'this week\'s schedule lines'}.</p>
         ${pvOut}
       </aside>`;
     const typesNote = stBanner('A checklist check\'s type is Gate or Support. Which CxAlloy checklist types are Gate, and whether each level\'s Gate is on, is set in <button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> (Checklist types); every other checklist at that level is Support.');
     return notes + typesNote + `<div class="split">${treeCard}${preview}</div>`;
+}
+
+function stEstPreviewHtml(pv) {
+    if (pv.none) return '<p class="cap">No assets have synced to the Equipment Status Tracker yet.</p>';
+    const E = stUI.eq;
+    const list = `<div class="pv-list">${pv.assets.map((x, i) => `<button type="button" class="pv-item${i === E.pv ? ' on' : ''}" aria-pressed="${i === E.pv}" data-st="epv" data-i="${i}" data-fk="epv-${i}"><span class="mono">${stEsc(x.Asset)}</span><span class="cap">${stEsc(x.Area || '')}</span></button>`).join('')}</div>`;
+    const rows = pv.levels.map(l => {
+        if (!l.act) return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="cap">No rules here: the Sheet's Phase Rules give “${stEsc(l.sheet || '—')}”</span></div>`;
+        if (l.noMatch) return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="cap">This asset isn't in the project's CxAlloy data, so no branch is followed (No Rule Matched / N/A).</span></div>`;
+        const c = l.branch && schedIsColor(l.branch.color) ? l.branch.color : '';
+        return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="st-tone tone-${c || 'neutral'}">${stEsc(stEstWord(l))}</span><span class="cap">${l.branch ? stEsc(schedBranchText(l.branch)) : 'No branch matched'}${c ? '' : ' · tracker colours'}</span></div>`
+            + (l.hits.length ? `<ul class="st-open-list">${l.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${stEsc(h.text)}</li>`).join('')}</ul>` : '');
+    }).join('');
+    return list + `<div class="pv-out" aria-live="polite">${rows}</div>`;
 }
 
 // ---------- Phase rules (read-only, from the project's Google Sheet) ----------
@@ -1536,9 +1651,19 @@ function stRuleForStatus(rules, status) {
     return best;
 }
 
-function stEqHtml() {
+function stEqHtml(admin) {
     const E = stUI.eq;
-    const banner = stBanner('Phase rules come from this project\'s Google Sheet (the Phase Rules tab) and sync into LaunchPad. They are read-only here: to change a rule, edit it in the Sheet.');
+    const sheet = !E.err && !E.loaded ? `<div class="lp-empty">${E.loading ? 'Loading the Sheet\'s phase rules…' : 'Open a project to see its phase rules.'}</div>` : stEqSheetHtml();
+    return stSchedHtml(admin) + `<section class="card" aria-labelledby="st-eqs-h">
+        <button type="button" class="sec-head" aria-expanded="${E.sheetOpen}" aria-controls="st-eqs-body" data-st="eqSheet" data-fk="eqSheet"><span class="caret${E.sheetOpen ? ' open' : ''}">${stCaret}</span><span id="st-eqs-h" class="h2">The Sheet's Phase Rules tab</span><span class="cap">read-only · used for a level with no rules above</span></button>
+        ${E.sheetOpen ? `<div id="st-eqs-body">${sheet}</div>` : ''}
+      </section>`;
+}
+
+// The project Sheet's own Phase Rules (read-only): edited in the Sheet.
+function stEqSheetHtml() {
+    const E = stUI.eq;
+    const banner = stBanner('These come from this project\'s Google Sheet (the Phase Rules tab) and sync into LaunchPad. They are read-only here: to change one, edit it in the Sheet.');
     if (E.err) return banner + `<div class="lp-empty">${stEsc(E.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
     if (!E.loaded) return banner + `<div class="lp-empty">${E.loading ? 'Loading the phase rules…' : 'Open a project to see its phase rules.'}</div>`;
     // Preview: real assets and the status the Sheet gave each phase.
@@ -1602,17 +1727,7 @@ function stEqHtml() {
         </div>
         ${E.rules.length ? `<div class="tree" role="tree" aria-label="Phase rules">${tree}</div>` : '<p class="t-leaf empty cap">No phase rules have synced from this project\'s Sheet yet.</p>'}
       </section>`;
-    const preview = `<aside class="card preview" aria-labelledby="st-epv-h">
-        <h2 id="st-epv-h" class="h2">Preview</h2>
-        <p class="cap">The status the Sheet gave a real asset in each phase, and the branch it came from.</p>
-        ${assets.length ? `<div class="pv-list">${assets.map((x, i) => `<button type="button" class="pv-item${i === E.pv ? ' on' : ''}" aria-pressed="${i === E.pv}" data-st="epv" data-i="${i}" data-fk="epv-${i}"><span class="mono">${stEsc(x.Asset)}</span><span class="cap">${stEsc(x.Area || '')}</span></button>`).join('')}</div>
-        <div class="pv-out" aria-live="polite">${phases.map(p => {
-            const color = p.hit ? stSafeColor(p.hit.color) : '#ecebe6';
-            const why = !p.st ? 'No status yet' : (p.hit ? `Branch ${p.rules.indexOf(p.hit) + 1} held` : (/no rule matched/i.test(p.st) ? 'No branch held' : 'Not from a current rule'));
-            return `<div class="epv-row"><span class="mono">${p.ph}</span><span class="stchip" style="background: ${color}; color: ${stContrast(color)};">${stEsc(p.st || '—')}</span><span class="cap">${why}</span></div>`;
-        }).join('')}</div>` : '<p class="cap">No synced assets with phase statuses yet.</p>'}
-      </aside>`;
-    return banner + `<div class="split">${card}${preview}</div>`;
+    return banner + card;
 }
 
 // ---------- Appearance ----------

@@ -58,13 +58,21 @@
  * (sync/engine_tracker_settings.sql), as the anon key can't read the tracker
  * config table. A level with no Open item rules keeps the phase rules status.
  *
+ * Equipment Status Tracker phase rules (ARC-691): for each level (Level
+ * 2/3/4) with rules in LaunchPad's Settings > Equipment Status Tracker >
+ * Phase rules (readiness_rules.est.tree, the same kind of tree as the Open
+ * item rules), the tracker's L2/L3/L4 Overall Status comes from those rules,
+ * worked out the same way (buildReadiness_). A level with none keeps the
+ * site Sheet's Phase Rules tab. Each branch's colour goes into the tracker
+ * data as "L2 Overall Status_Color".
+ *
  * Durations (ARC-658): the hours each asset type takes per phase, which go
  * on each asset's LP_Data rows, are kept in LaunchPad too (Settings >
  * Schedule > Durations, launchpad_schedule_config.durations). The site
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.10.0';
+const ENGINE_VERSION = '3.11.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -255,10 +263,11 @@ function runSite_(site, opts) {
     // each level that has them.
     const readiness = readOpenItemRules_(site.key, tracker, dashIds);
     readNote += '. Schedule status: ' + readiness.note;
+    readNote += '. Equipment Tracker status: ' + readiness.estNote;
 
     // 1. Equipment Status Tracker results.
     const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table, duration: durations.table });
-    const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, readiness: readiness.engine }));
+    const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, readiness: readiness.engine, estReadiness: readiness.est }));
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
@@ -266,7 +275,7 @@ function runSite_(site, opts) {
     assets = out.outputData.length - 1;
 
     // 2. The data LaunchPad reads, from what the tabs now show.
-    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance), lists.config);
+    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
     writeJsonTab_(ss, tabs.eqJson, eqPayload);
     writeJsonTab_(ss, tabs.dashJson, dash);
     const summary = out.summary.slice();
@@ -357,18 +366,25 @@ function readStatusLists_(tracker) {
 // none for Level 2, 3 or 4, so every level keeps the Phase Rules LP status.
 function readOpenItemRules_(siteKey, tracker, dash) {
   const r = readLaunchPadSetting_('launchpad_schedule_config', 'readiness_rules', siteKey);
-  if (r.why) return { engine: null, note: 'Phase Rules LP (' + r.why + ')' };
+  if (r.why) return { engine: null, est: null, note: 'Phase Rules LP (' + r.why + ')', estNote: 'Phase Rules tab (' + r.why + ')' };
+  // The Equipment Status Tracker's own tree (ARC-691), kept beside the
+  // Schedule's in the same value.
+  const estRaw = r.value && r.value.est && Array.isArray(r.value.est.tree) ? { version: 2, tree: r.value.est.tree } : null;
   // Tamper seals, only when a rule asks about them (ARC-681).
-  const seals = rdRulesUseSeals_(r.value) ? readSeals_(siteKey) : { rows: [] };
-  const rd = buildReadiness_(r.value, tracker.why ? null : tracker.value, dash, seals.rows);
+  const seals = rdRulesUseSeals_(r.value) || (estRaw && rdRulesUseSeals_(estRaw)) ? readSeals_(siteKey) : { rows: [] };
+  const cfg = tracker.why ? null : tracker.value;
   const all = ['Level 2', 'Level 3', 'Level 4'];
-  const levels = all.filter(rd.has), rest = all.filter(l => !rd.has(l));
-  if (!levels.length) return { engine: null, note: 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad)' };
+  const built = cfg_ => built_(buildReadiness_(cfg_, cfg, dash, seals.rows));
+  function built_(rd) { const levels = all.filter(rd.has); return { rd: levels.length ? rd : null, levels: levels, rest: all.filter(l => !rd.has(l)) }; }
+  const sch = built(r.value), est = estRaw ? built(estRaw) : { rd: null, levels: [], rest: all };
+  const extra = (tracker.why ? ' (checklist types and status lists: LaunchPad built-in ones, ' + tracker.why + ')' : '') + (seals.note ? ' (' + seals.note + ')' : '');
   return {
-    engine: rd,
-    note: 'Open item rules for ' + levels.join(', ') + (rest.length ? '; Phase Rules LP for ' + rest.join(', ') : '') +
-      (tracker.why ? ' (checklist types and status lists: LaunchPad built-in ones, ' + tracker.why + ')' : '') +
-      (seals.note ? ' (' + seals.note + ')' : '')
+    engine: sch.rd,
+    est: est.rd,
+    note: !sch.rd ? 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad)'
+      : 'Open item rules for ' + sch.levels.join(', ') + (sch.rest.length ? '; Phase Rules LP for ' + sch.rest.join(', ') : '') + extra,
+    estNote: !est.rd ? 'Phase Rules tab (no Equipment Status Tracker phase rules in LaunchPad)'
+      : 'LaunchPad phase rules for ' + est.levels.join(', ') + (est.rest.length ? '; Phase Rules tab for ' + est.rest.join(', ') : '')
   };
 }
 
@@ -963,6 +979,8 @@ function computeEquipment_(inp) {
 
   const outputData = [outHeaders], countData = [countHeaders], lpData = [lpDataHeaders];
   const tally = { assets: 0, openChk: 0, gatingOpen: 0, nonGatingOpen: 0, L2: {}, L3: {}, L4: {} };
+  // Asset -> { L2: { color, icon }, ... } from the tracker's LaunchPad rules.
+  const tones = {};
 
   // --- Rows ---
   for (const asset in assetMap) {
@@ -971,9 +989,18 @@ function computeEquipment_(inp) {
     const rowCount = [asset, a.Area];
     let hasData = false;
 
-    const l2 = determinePhaseStatus('L2', a, '', activeRules);
-    const l3 = determinePhaseStatus('L3', a, l2.text, activeRules);
-    const l4 = determinePhaseStatus('L4', a, l3.text, activeRules);
+    // The tracker's status from LaunchPad's Equipment Status Tracker phase
+    // rules (ARC-691) for each level that has them; the Phase Rules tab
+    // otherwise. Either feeds the next level's "previous status" condition.
+    const fromEst = (name, s) => (inp.estReadiness && inp.estReadiness.status(name, asset)) || s;
+    const l2 = fromEst('Level 2', determinePhaseStatus('L2', a, '', activeRules));
+    const l3 = fromEst('Level 3', determinePhaseStatus('L3', a, l2.text, activeRules));
+    const l4 = fromEst('Level 4', determinePhaseStatus('L4', a, l3.text, activeRules));
+    if (inp.estReadiness) {
+      const t = {};
+      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.color) t[p] = x; });
+      if (Object.keys(t).length) tones[asset] = t;
+    }
     const statusMap = { L2: link(a, l2.text), L3: link(a, l3.text), L4: link(a, l4.text) };
 
     const l2LP = determinePhaseStatus('L2', a, '', activeLPRules);
@@ -1044,7 +1071,7 @@ function computeEquipment_(inp) {
   phases.forEach(p => Object.keys(tally[p]).sort().forEach(res => summary.push(['Equipment', p + ' ' + res, tally[p][res]])));
   summary.push(['Engine', 'Version', ENGINE_VERSION], ['Engine', 'Built at', new Date().toISOString()]);
 
-  return { outputData: outputData, countData: countData, lpData: lpData, summary: summary };
+  return { outputData: outputData, countData: countData, lpData: lpData, summary: summary, tones: tones };
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,6 +1095,9 @@ function computeEquipment_(inp) {
 const RD_GATE_TYPE = 'Gate (Tag)', RD_SUPPORT_TYPE = 'Support';
 const RD_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
 const RD_JOINS = { and: 'AND', xor: 'OR', or: 'AND/OR' };
+// A branch's colour and icon (SCHED_COLORS / SCHED_ICONS in LaunchPad).
+const RD_COLORS = ['success', 'inProgress', 'failure', 'partial', 'neutral'];
+const RD_ICONS = ['none', 'check', 'cross', 'progress', 'circle', 'clock', 'warn', 'info', 'flag', 'lock', 'dash'];
 const RD_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
 const RD_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 const RD_OLD_LEAVES = {
@@ -1163,7 +1193,8 @@ function rdRulesTree_(raw) {
           conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
             .map((c, i) => Object.assign({}, c, { id: c.id || rdNid('cd') }, rdLeafStatesNorm_(c), { op: c.op === 'none' ? 'none' : 'any', join: i && RD_JOINS[c.join] ? c.join : 'and' })),
           leaves: rawL.map(l => { const x = Object.assign({ id: l.id || rdNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, rdLeafStatesNorm_(l)); delete x.text; return x; })
-        }, RD_OUTS.includes(b.out) && !rawL.length ? { out: b.out } : {}, own.trim() ? { text: own } : {});
+        }, RD_OUTS.includes(b.out) && !rawL.length ? { out: b.out } : {}, own.trim() ? { text: own } : {},
+          RD_COLORS.indexOf(b.color) > -1 ? { color: b.color } : {}, RD_ICONS.indexOf(b.icon) > -1 ? { icon: b.icon } : {});
       }))
     }));
   }
@@ -1373,6 +1404,15 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
   return {
     activities: tree.map(a => a.name),
     has: phaseName => !!actFor(phaseName),
+    // The followed branch's colour and icon ({ color, icon }, either may be
+    // ''), or null when the activity has no rules or no branch is followed.
+    tone: (phaseName, asset) => {
+      const act = actFor(phaseName);
+      const rec = act ? byNorm.get(rdNorm(asset)) : null;
+      if (!act || (!rec && !seals.has(rdNorm(asset)))) return null;
+      const r = lineResult(act, rec, asset);
+      return r.branch ? { color: r.branch.color || '', icon: r.branch.icon || '' } : null;
+    },
     // { text, result, out } for an LP_Data line, or null when the activity
     // has no Open item rules (the Phase Rules LP status is kept).
     // text: what the line's Status shows; result: its summary label.
@@ -1433,7 +1473,9 @@ function cxHost_(instance) {
 // tab's displayed values ([] if the tab is missing).
 // ---------------------------------------------------------------------------
 
-function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists) {
+// tones: computeEquipment_'s colours and icons from LaunchPad's tracker
+// phase rules (ARC-691), by asset; none when it has none.
+function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists, tones) {
   const host = 'https://' + (cxHost || 'google.cxalloy.com');
   const assetData = read(matrixTab);
   if (!assetData.length) return { error: "The '" + matrixTab + "' tab is missing." };
@@ -1643,6 +1685,8 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
         if (!blank(cleanId)) actualMaxCols.iss = Math.max(actualMaxCols.iss, i);
       }
     }
+    const tn = tones && assetName ? tones[assetName] : null;
+    if (tn) Object.keys(tn).forEach(p => { if (tn[p].color) obj[p + ' Overall Status_Color'] = tn[p].color; });
     Object.keys(obj).forEach(k => { if (obj[k] === '') delete obj[k]; });
     return obj;
   });

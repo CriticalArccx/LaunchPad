@@ -56,10 +56,11 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 | Schedule phase rules (ARC-633) | Schedule config > Phase rules (no longer edited, ARC-670) | LP_Data for a level with no Open item rules | Phase Rules LP |
 | Gate / Support switches (ARC-665) | Settings > Schedule > Open item rules & checklist types > Checklist types | which Gate / Support columns the Equipment Tracker shows | Settings (L2 Gate ... L4 Support) |
 | Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
+| Equipment Status Tracker phase rules (ARC-691) | Settings > Equipment Status Tracker > Phase rules | the tracker's L2 / L3 / L4 Overall Status, for each level (Level 2/3/4) that has rules | Phase Rules |
 
-The Equipment Tracker's own Phase Rules, the checklist types (Asset
-Matrix) and the other Settings tab values are still read from the site
-Sheet. Durations need `sync/schedule_durations.sql` run once.
+The checklist types (Asset Matrix) and the other Settings tab values are
+still read from the site Sheet, and so are the Equipment Tracker's own Phase
+Rules for a level with no rules in LaunchPad. Durations need `sync/schedule_durations.sql` run once.
 
 **Schedule status from the Open item rules (ARC-680).** For each level that
 has an activity in **Settings > Schedule > Phase rules** ("Level 2",
@@ -84,6 +85,23 @@ rule has a tamper seal condition, the engine reads the project's seal log
 from LaunchPad (`<table prefix>Assets`, read only) and the Run Log says how
 many seals it read (ARC-681). The Run Log's **Data read** ends with "Schedule status: Open item
 rules for Level 2; Phase Rules LP for Level 3, Level 4" or similar.
+
+**Equipment Status Tracker status from LaunchPad (ARC-691).** The tracker's
+phase rules can be kept in LaunchPad too: the same kind of rule tree as the
+Open item rules, saved with them in `readiness_rules` (as `est.tree`, one
+activity per level: "Level 2", "Level 3", "Level 4"), and edited in
+**Settings > Equipment Status Tracker > Phase rules** (with a button that
+copies the Schedule's Level 2/3/4 rules in). For each level that has rules
+there, the engine works out the tracker's Overall Status the same way as
+LP_Data's above (same wording, same CxAlloy data, checklist types and
+status lists) instead of from the Phase Rules tab, and the next level's
+"previous status" condition reads that result. A branch's colour goes into
+the tracker data as `L2 Overall Status_Color` (Green, Yellow, Red, Blue,
+Grey), and the tracker colours the status with it. A level with no rules
+there keeps the Phase Rules tab, as before. The Run Log's **Data read**
+says which was used ("Equipment Tracker status: LaunchPad phase rules for
+Level 2; Phase Rules tab for Level 3, Level 4"). In shadow mode, the matrix
+tab then differs from the live one for those levels, as expected.
 
 **Phase status conditions (ARC-682).** An Open item rules condition can test
 another phase's result for the same asset, for example "IF Level 2 status is
