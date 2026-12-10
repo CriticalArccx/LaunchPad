@@ -1010,6 +1010,7 @@ function stOnChange(e) {
         case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
         case 'cphase': stMut(d => { chk(d).phase = v; }); break;
         case 'bout': stMut(d => { d.tree[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
+        case 'bcolor': stMut(d => { const br = d.tree[a].branches[b]; if (schedIsColor(v)) br.color = v; else delete br.color; }); break;
     }
 }
 
@@ -1338,6 +1339,7 @@ function stSchedHtml(admin) {
                     <span class="then">THEN</span>
                     <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Complete: the line's work is done. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue. Text: the line shows only the text typed next to it (open if the text shows as a red Status badge)." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['complete', 'Complete'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)'], ['text', 'Text']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
                     ${o !== 'ready' && o !== 'complete' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="${o === 'text' ? 'Text to show ({n} = count found)' : 'Optional text ({n} = count found)'}" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
+                    <span class="cap">colour</span><select class="sel st-brcol${b.color ? ' tone-' + b.color : ''}" aria-label="Colour of the Cx Status on the Schedule for lines on this branch" title="The colour the Cx Status shows on the Schedule for lines on this branch. Status badge rules: coloured by the keywords in Schedule config > Status badges, as before." data-stc="bcolor" ${bda} data-fk="bc-${b.id}"${dis}>${[['', 'Status badge rules']].concat(SCHED_COLORS).map(([v, l]) => `<option value="${v}"${(b.color || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
                     ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
@@ -1396,7 +1398,7 @@ function stSchedHtml(admin) {
           <span class="cap">${path}</span>
           ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
             : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
-            : (pv.ready ? `<span class="ready">${pv.complete ? 'Complete' : 'Ready'}</span>` : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+            : (pv.ready ? `<span class="ready">${pv.complete ? 'Complete' : 'Ready'}</span>` : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.branch && schedIsColor(pv.branch.color) ? `<span class="cap"><b>Cx Status colour:</b> <span class="st-tone tone-${pv.branch.color}">${stEsc(SCHED_COLORS.find(c => c[0] === pv.branch.color)[1])}</span></span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">
