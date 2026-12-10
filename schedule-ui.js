@@ -413,6 +413,114 @@ function schedPinHeader() {
 }
 
 // Refresh once the page has finished its own start-up.
+// ---- Move activities (ARC-685) ----------------------------------------
+// The redesign hid the tick boxes and the bulk bar that held "Move to"
+// (ARC-532), so the move had no way in. This picker lists the lines drawn
+// in the current view (what the filters show), lets the user tick one or
+// more, then hands them to the existing Move to Date step
+// (openBulkDateModal('move') in index.html). That step keeps doing the
+// Included Days check, the Bridge cascade preview, the slot check (ARC-550)
+// and keeps the old line as "moved" (ADR 0004).
+let schedMovePicked = new Set();
+
+function schedMoveLines() {
+    const val = (row, c) => {
+        const el = row.querySelector(`[data-col-index="${c}"]`);
+        return el ? String(el.value || '').trim() : '';
+    };
+    return Array.from(document.querySelectorAll('#main-content-area .rows-container .cell-row'))
+        .filter(r => r.id && r.style.display !== 'none' && lpRowIsLine(r))
+        .map(r => {
+            const rows = r.closest('.rows-container');
+            return {
+                id: r.id,
+                day: rows ? rows.id.replace(/^rows-/, '') : '',
+                time: val(r, 1), place: val(r, 2), activity: val(r, 3), asset: val(r, 4)
+            };
+        });
+}
+
+// "2026-12-09" -> "Wed 9 Dec 2026"; anything else is shown as-is.
+function schedMoveDayName(key) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+    if (!m) return key || '';
+    const d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function schedMoveOpen() {
+    schedMovePicked = new Set();
+    if (schedSelectedRowId && document.getElementById(schedSelectedRowId)) schedMovePicked.add(schedSelectedRowId);
+    document.getElementById('sched-move-search').value = '';
+    document.getElementById('sched-move-modal').hidden = false;
+    schedMoveRender();
+    setTimeout(() => document.getElementById('sched-move-search').focus({ preventScroll: true }), 30);
+}
+
+function schedMoveClose() {
+    document.getElementById('sched-move-modal').hidden = true;
+}
+
+function schedMoveRender() {
+    const list = document.getElementById('sched-move-list');
+    const q = document.getElementById('sched-move-search').value.trim().toLowerCase();
+    const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    const lines = schedMoveLines().filter(l => !q ||
+        [l.day, l.time, l.place, l.activity, l.asset].join(' ').toLowerCase().includes(q));
+    if (!lines.length) {
+        list.innerHTML = `<p class="lp-muted sched-move-empty">${q ? 'No lines match this search.' : 'No lines in this view. Change the view or filters to show the lines to move.'}</p>`;
+    } else {
+        let html = '', day = null;
+        lines.forEach(l => {
+            if (l.day !== day) {
+                day = l.day;
+                html += `<div class="sched-move-day">${esc(schedMoveDayName(day))}</div>`;
+            }
+            const what = [l.activity, l.asset].filter(Boolean).join(' \u00b7 ');
+            const where = [l.time, l.place].filter(Boolean).join(' \u00b7 ');
+            html += `<label class="sched-move-row"><input type="checkbox" value="${esc(l.id)}"${schedMovePicked.has(l.id) ? ' checked' : ''} onchange="schedMoveTick(this)"><span><strong>${esc(what)}</strong>${where ? `<small>${esc(where)}</small>` : ''}</span></label>`;
+        });
+        list.innerHTML = html;
+    }
+    schedMoveCount();
+}
+
+function schedMoveTick(cb) {
+    if (cb.checked) schedMovePicked.add(cb.value); else schedMovePicked.delete(cb.value);
+    schedMoveCount();
+}
+
+function schedMoveAll(on) {
+    document.querySelectorAll('#sched-move-list input[type="checkbox"]').forEach(cb => {
+        cb.checked = on;
+        if (on) schedMovePicked.add(cb.value); else schedMovePicked.delete(cb.value);
+    });
+    schedMoveCount();
+}
+
+function schedMoveCount() {
+    // Only count lines still on the page (a filter or reload may drop one).
+    const n = Array.from(schedMovePicked).filter(id => document.getElementById(id)).length;
+    document.getElementById('sched-move-count').textContent = n ? `${n} selected` : '';
+    document.getElementById('sched-move-next').disabled = !n;
+}
+
+function schedMoveNext() {
+    const ids = Array.from(schedMovePicked).filter(id => document.getElementById(id));
+    if (!ids.length) return;
+    schedMoveClose();
+    uncheckAll();
+    ids.forEach(id => selectedRowIds.add(id));
+    openBulkDateModal('move');
+    const t = document.getElementById('bulk-modal-title');
+    if (t) t.innerText = ids.length === 1 ? 'Move 1 activity to' : `Move ${ids.length} activities to`;
+}
+
+document.addEventListener('keydown', e => {
+    const m = document.getElementById('sched-move-modal');
+    if (e.key === 'Escape' && m && !m.hidden) schedMoveClose();
+});
+
 window.addEventListener('load', () => {
     setTimeout(schedRefreshTop, 0);
     const dock = document.getElementById('sched-dock');
