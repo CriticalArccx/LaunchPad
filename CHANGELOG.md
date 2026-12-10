@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.46.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.45.0...v1.46.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-690:** one Schedule &gt; General section in Settings ([af910c3](https://github.com/CriticalArccx/LaunchPad/commit/af910c3c9307ee636bb5867b0594071fbd588adb))
+* **ARC-690:** one Schedule &gt; General section in Settings ([36d341c](https://github.com/CriticalArccx/LaunchPad/commit/36d341c627ea0a6f5716181fc01c93cdb775bc03))
+* **ARC-691:** Equipment Status Tracker phase rules edited like the Schedule's, with copy from Schedule ([759e496](https://github.com/CriticalArccx/LaunchPad/commit/759e4962173b6156c1ae4e63574f423ee7dff137))
+
 ## [1.45.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.44.0...v1.45.0) (2026-12-10)
 
 
