@@ -96,7 +96,7 @@ function schedOpenLine(row) {
     const asset = v(4);
     const fields = [['Date', schedFmtLineDate(date)]].concat([[1, v(1)], [2, v(2)], [4, asset], [6, v(6)], [7, v(7)], [9, v(9)], [10, v(10)]]
         .filter(([c]) => !schedColHidden(c)).map(([c, val]) => [schedColName(c), val]));
-    if (row.querySelector('[data-col-index="11"]') && !schedColHidden(11)) fields.push([schedColName(11), v(11)]);
+    if (row.querySelector('[data-col-index="11"]') && !schedColHidden(11)) fields.push([schedColName(11), typeof lpPeopleText === 'function' ? lpPeopleText(v(11)) : v(11)]); // names (ARC-695)
     // The Status the site Sheet looked up (the Status column shows readiness).
     const statusCell = row.querySelector('.status-cell[data-col-index="5"]');
     const synced = typeof schedSheetStatus === 'function' ? schedSheetStatus(v(3), asset) : null;

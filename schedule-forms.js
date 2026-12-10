@@ -32,6 +32,8 @@ function schedExportValue(r, key) {
     if (key === 'state') return SCHED_STATE_LABELS[schedStateFrom(r.result, schedLineStatus(r))];
     // Status is saved as the site Sheet's HTML (a link); export its text.
     if (key === 'status') return schedStoredStatus(schedLineStatus(r)).text;
+    // People by name (ARC-695); saved as emails.
+    if (key === 'people' && typeof lpPeopleText === 'function') return lpPeopleText(r.people);
     return r[key] == null ? '' : String(r[key]);
 }
 

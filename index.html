@@ -4290,7 +4290,8 @@ function openSearchableSingleSelect(cellElement, colIndex) {
         
         // Listen for clicks outside the menu to close it
         document.addEventListener('mousedown', (e) => {
-            if (menu.style.display === 'flex' && !menu.contains(e.target) && e.target !== menu._currentCell) {
+            const box = menu._currentCell && menu._currentCell._lpView;
+            if (menu.style.display === 'flex' && !menu.contains(e.target) && e.target !== menu._currentCell && !(box && box.contains(e.target))) {
                 menu.style.display = 'none';
             }
         });
@@ -4370,7 +4371,7 @@ function openSearchableSingleSelect(cellElement, colIndex) {
     // Live update as the user types
     searchInput.oninput = (e) => renderOptions(e.target.value);
 
-    placeMenuNearCell(menu, cellElement);
+    placeMenuNearCell(menu, cellElement._lpView && cellElement._lpView.isConnected ? cellElement._lpView : cellElement);
 
     // Auto-focus the search bar immediately
     setTimeout(() => searchInput.focus({ preventScroll: true }), 50);
@@ -6842,11 +6843,67 @@ async function loadPeopleNames() {
     if (error) return;
     window.lpNames = {};
     (data || []).forEach(r => { window.lpNames[String(r.email).toLowerCase()] = r.full_name; });
+    document.querySelectorAll('select.lp-multi-src[data-col-index="11"]').forEach(lpMultiView);
 }
 
 function lpDisplayName(email) {
     return (email && window.lpNames[String(email).toLowerCase()]) || email || '';
 }
+
+// ===== MULTI-PICK CELLS (ARC-695) =====
+// Trade Partners (col 6) and People (col 11) keep their picks in the
+// select's data-selected (People as emails, which stay the saved value). A
+// select shows one line, so it cut the picks off: it is hidden, and a box
+// after it lists every pick, wrapping onto more lines as needed, People by
+// the names saved in LaunchPad (lpDisplayName; the email when none). The
+// box is redrawn whenever data-selected changes, wherever that happens.
+function lpPeopleText(value) {
+    return splitMultiValue(value, []).map(e => lpDisplayName(e)).join(', ');
+}
+function lpMultiPicks(col, value) {
+    const items = splitMultiValue(value, col === 6 ? ((window.dropdownData && window.dropdownData.col6) || []) : []);
+    return col === 11 ? items.map(e => lpDisplayName(e)) : items;
+}
+function lpMultiView(sel) {
+    if (!sel || sel.tagName !== 'SELECT' || !sel.parentNode) return null;
+    const col = parseInt(sel.getAttribute('data-col-index'), 10);
+    if (col !== 6 && col !== 11) return null;
+    let v = sel._lpView;
+    if (!v) {
+        v = document.createElement('div');
+        v.className = 'lp-multi-view';
+        v.setAttribute('data-multi-view', String(col));
+        v.setAttribute('role', 'button');
+        v.setAttribute('aria-haspopup', 'listbox');
+        v.tabIndex = 0;
+        const open = e => {
+            e.preventDefault();
+            if (sel.disabled) return;
+            const m = /^(.+)-r([^-]+)-c\d+$/.exec(sel.id || '');
+            if (m) openMultiSelectMenu(sel, m[2], m[1]);
+        };
+        v.addEventListener('mousedown', e => { if (e.button === 0) open(e); });
+        v.addEventListener('touchstart', open, { passive: false });
+        v.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') open(e); });
+        // Right-click: the cell's edit history, as on the other cells.
+        v.addEventListener('contextmenu', e => { e.preventDefault(); sel.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY })); });
+        sel._lpView = v;
+        sel.classList.add('lp-multi-src');
+        sel.tabIndex = -1;
+        sel.setAttribute('aria-hidden', 'true');
+    }
+    if (sel.nextSibling !== v) sel.after(v);
+    const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const picks = lpMultiPicks(col, sel.getAttribute('data-selected') || '');
+    v.classList.toggle('has', picks.length > 0);
+    v.innerHTML = picks.length ? picks.map(p => `<span class="lp-multi-pick">${esc(p)}</span>`).join('') : '<span class="lp-multi-add">+ Add</span>';
+    v.setAttribute('aria-label', (col === 11 ? 'People' : 'Trade partners') + ': ' + (picks.join(', ') || 'none picked'));
+    v.title = picks.join(', ');
+    return v;
+}
+new MutationObserver(list => {
+    list.forEach(m => { const t = m.target; if (t.tagName === 'SELECT' && t.hasAttribute('data-col-index')) lpMultiView(t); });
+}).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-selected'] });
 
 // "Jane Smith" over "jane@acme.com" for lists; just the email when no name is known.
 function lpPersonHtml(email, knownName) {
@@ -9889,6 +9946,7 @@ function addRowsToContainer(container, dayLabel, anchorBtn = null, startIdx = 0,
                 };
                 element.addEventListener('mousedown', openMenu);
                 element.addEventListener('touchstart', openMenu, {passive: false});
+                requestAnimationFrame(() => lpMultiView(element));
             }
             else if ([1, 2, 3, 4, 7].includes(col)) {
                 element = document.createElement('select');
@@ -10063,7 +10121,7 @@ function applyColumnWidths() {
             // This forces the columns to perfectly distribute ONLY the remaining space 
             // after the gaps/spacers are accounted for, preventing right-edge overflow!
             css += `
-                [data-col-index="${col.id}"] { 
+                [data-col-index="${col.id}"], [data-multi-view="${col.id}"] { 
                     flex: ${col.width} 1 0% !important; 
                     width: auto !important; 
                     max-width: none !important;
@@ -11439,7 +11497,7 @@ function createCalEvent(item, isPast) {
         when || (row.duration ? `No time · ${row.duration}` : 'No time'),
         row.place && `Place: ${row.place}`,
         row.trade_partners && `Trade Partners: ${row.trade_partners}`,
-        row.people && `People: ${row.people}`,
+        row.people && `People: ${lpPeopleText(row.people)}`,
         row.notes && `Notes: ${row.notes}`
     ].filter(Boolean).join('\n');
     ev.setAttribute('data-row-id', row.id);
@@ -12002,7 +12060,8 @@ async function openMultiSelectMenu(cellElement, rowNum, dayLabel) {
         
         // Listen for clicks outside the menu to close it
         document.addEventListener('mousedown', (e) => {
-            if (menu.style.display === 'flex' && !menu.contains(e.target) && e.target !== menu._currentCell) {
+            const box = menu._currentCell && menu._currentCell._lpView;
+            if (menu.style.display === 'flex' && !menu.contains(e.target) && e.target !== menu._currentCell && !(box && box.contains(e.target))) {
                 menu.style.display = 'none';
             }
         });
@@ -12030,7 +12089,8 @@ async function openMultiSelectMenu(cellElement, rowNum, dayLabel) {
         const people = await loadProjectPeople();
         const tradeCell = document.getElementById(`${dayLabel}-r${rowNum}-c6`);
         const companies = splitMultiValue(tradeCell?.getAttribute('data-selected'), window.dropdownData?.col6).map(c => c.toLowerCase());
-        opts = people.filter(p => companies.includes(p.company.toLowerCase())).map(p => p.email);
+        opts = people.filter(p => companies.includes(p.company.toLowerCase())).map(p => p.email)
+            .sort((a, b) => lpDisplayName(a).localeCompare(lpDisplayName(b)));
         if (!tradeCell) emptyMessage = 'Turn on the Trade Partners column to pick people.';
         else if (!companies.length) emptyMessage = 'Pick Trade Partners first.';
         else if (!opts.length) emptyMessage = 'No members from the selected Trade Partners.';
@@ -12055,7 +12115,8 @@ async function openMultiSelectMenu(cellElement, rowNum, dayLabel) {
 
         // Generate Checkboxes
         opts.forEach(opt => {
-            if (filterText && !opt.toLowerCase().includes(filterText.toLowerCase())) return;
+            const shown = colNum === 11 ? lpDisplayName(opt) : opt;
+            if (filterText && !(shown + ' ' + opt).toLowerCase().includes(filterText.toLowerCase())) return;
             hasMatches = true;
 
             const label = document.createElement('label');
@@ -12091,7 +12152,20 @@ async function openMultiSelectMenu(cellElement, rowNum, dayLabel) {
             label.onmouseleave = () => label.style.backgroundColor = "transparent";
             
             label.appendChild(cb);
-            label.appendChild(document.createTextNode(opt));
+            if (shown !== opt) {
+                // People (ARC-695): the name, with the email under it.
+                const who = document.createElement('span');
+                who.style.cssText = 'display: flex; flex-direction: column; min-width: 0;';
+                const nm = document.createElement('span');
+                nm.textContent = shown;
+                const em = document.createElement('span');
+                em.textContent = opt;
+                em.style.cssText = 'font-size: 11px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); overflow-wrap: anywhere;';
+                who.append(nm, em);
+                label.appendChild(who);
+            } else {
+                label.appendChild(document.createTextNode(shown));
+            }
             listContainer.appendChild(label);
         });
 
@@ -12103,7 +12177,7 @@ async function openMultiSelectMenu(cellElement, rowNum, dayLabel) {
     renderMultiOptions();
     searchInput.oninput = (e) => renderMultiOptions(e.target.value);
     
-    placeMenuNearCell(menu, cellElement);
+    placeMenuNearCell(menu, cellElement._lpView && cellElement._lpView.isConnected ? cellElement._lpView : cellElement);
 
     // Auto-focus the search bar immediately
     setTimeout(() => searchInput.focus({ preventScroll: true }), 50);

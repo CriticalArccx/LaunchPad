@@ -26,7 +26,7 @@ function schedFilteredLines(useWindow) {
         if (schedStatusFilter && schedStateFrom(r.result, schedLineStatus(r)) !== schedStatusFilter) return false;
         if (typeof isMyActivitiesActive !== 'undefined' && isMyActivitiesActive && !lc(r.trade_partners).includes(company)) return false;
         if (typeof isCriticalPathFilterActive !== 'undefined' && isCriticalPathFilterActive && !crit.has(String(r.id))) return false;
-        if (q && ![r.time, r.place, r.activity, r.asset, r.status, r.trade_partners, r.result, r.notes, r.people].some(v => lc(v).includes(q))) return false;
+        if (q && ![r.time, r.place, r.activity, r.asset, r.status, r.trade_partners, r.result, r.notes, r.people, typeof lpPeopleText === 'function' ? lpPeopleText(r.people) : ''].some(v => lc(v).includes(q))) return false;
         return true;
     }).sort((a, b) => String(a.day_label).localeCompare(String(b.day_label)) || schedTimeKey(a.time) - schedTimeKey(b.time));
 }
