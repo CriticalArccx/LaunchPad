@@ -200,14 +200,17 @@ const schedNid = p => p + Date.now().toString(36) + (++_schedNid);
 // it counts as open is up to the words: open when the text shows as a red
 // (failure) Status badge, the way engine mode reads a status.
 const SCHED_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
-// A branch can set the colour of the Cx Status on the Schedule (ARC-687),
-// instead of the Status badge rules' keyword match. Values are badge tones.
-const SCHED_COLORS = [['success', 'Green'], ['inProgress', 'Yellow'], ['failure', 'Red'], ['partial', 'Blue'], ['neutral', 'Grey']];
-const schedIsColor = v => SCHED_COLORS.some(c => c[0] === v);
-// And its icon (ARC-689), drawn in the status's colour (css/launchpad-schedule.css).
-// 'none' hides the badge rules' icon; no icon set keeps it.
-const SCHED_ICONS = [['none', 'No icon'], ['check', '✓ Tick'], ['cross', '✕ Cross'], ['progress', '◐ In progress'], ['circle', '○ Circle'], ['clock', '⏱ Clock'], ['warn', '⚠ Warning'], ['info', 'ⓘ Info'], ['flag', '⚑ Flag'], ['lock', '🔒 Lock'], ['dash', '— Dash']];
-const schedIsIcon = v => SCHED_ICONS.some(c => c[0] === v);
+// A branch's status badge (ARC-693): one of the design system's StatusBadge
+// states, each with its own colour and icon (ArcLab, arclab-components.js).
+// It sets the Cx Status badge on the Schedule, and the level's status badge
+// in the Equipment Status Tracker, instead of the Status badge rules'
+// keyword match. Rules saved with a colour (ARC-687) read as the nearest
+// state; a separate icon (ARC-689) is no longer used, as each badge has its own.
+const SCHED_BADGES = [['draft', 'Draft'], ['notStarted', 'Not started'], ['inProgress', 'In progress'], ['partial', 'Partial'], ['success', 'Success'], ['failure', 'Failure'], ['closed', 'Closed'], ['removed', 'Removed']];
+const schedIsBadge = v => SCHED_BADGES.some(c => c[0] === v);
+const SCHED_COLOR_BADGE = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', neutral: 'notStarted' };
+const schedBranchBadge = b => !b ? '' : schedIsBadge(b.badge) ? b.badge : (SCHED_COLOR_BADGE[b.color] || '');
+const schedBadgeLabel = v => (SCHED_BADGES.find(c => c[0] === v) || [, ''])[1];
 // Branches saved before ARC-677 ended in checks, each with its own outcome.
 // Each becomes branches that hold when the IF's conditions AND one of
 // those checks find something, most serious outcome first, then one with
@@ -275,7 +278,7 @@ function schedTreeToV2(list) {
                         conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
                             .map((c, i) => Object.assign({}, c, { id: c.id || schedNid('cd') }, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
-                    }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedIsColor(b.color) ? { color: b.color } : {}, schedIsIcon(b.icon) ? { icon: b.icon } : {});
+                    }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedBranchBadge(b) ? { badge: schedBranchBadge(b) } : {});
                 }))
             }));
 }
@@ -747,9 +750,9 @@ function schedLineIsComplete(res) {
     return !!schedReady.loaded && !!(res && res.complete);
 }
 
-// The colour the open item rules set for a line's Cx Status (ARC-687): the
-// colour on the branch the line follows, or '' to use the Status badge
-// rules. Read from the rules in either status source, since the engine
+// The status badge the open item rules set for a line's Cx Status (ARC-687,
+// ARC-693): the badge on the branch the line follows, or '' to use the
+// Status badge rules. Read from the rules in either status source, since the engine
 // writes the status from these same rules.
 function schedRuleBranch(activity, asset, res) {
     if (!schedReady.loaded) return null;
@@ -762,7 +765,7 @@ function schedRuleBranch(activity, asset, res) {
 }
 function schedRuleTone(activity, asset, res) {
     const branch = schedRuleBranch(activity, asset, res);
-    return branch && schedIsColor(branch.color) ? branch.color : '';
+    return schedBranchBadge(branch);
 }
 
 function schedReadinessForRow(row) {
@@ -865,8 +868,8 @@ function schedPaintReadiness() {
         if (!schedReady.loaded) { cell.removeAttribute('data-lp-rules'); cell.removeAttribute('title'); return; }
         const res = schedReadinessForRow(row);
         const rb = schedRuleBranch(schedCellValue(row, 3), schedCellValue(row, 4), res);
-        schedApplyRuleTone(cell, rb && schedIsColor(rb.color) ? rb.color : '');
-        schedApplyRuleIcon(cell, rb && schedIsIcon(rb.icon) ? rb.icon : '');
+        schedApplyRuleTone(cell, schedBranchBadge(rb));
+        cell.removeAttribute('data-lp-icon');
         const w = (res && res.warnings) || [];
         const open = res && !res.noMatch && !res.ready;
         cell.setAttribute('data-lp-rules', open ? 'open' : res && res.complete ? 'complete' : 'ready');
@@ -890,16 +893,17 @@ function schedPaintReadiness() {
     });
 }
 
-// Colour the Status cell from its rule (ARC-687). The synced status is drawn
-// with data-lp-tone; a status saved on the line uses data-badge. Grey is no
-// tone. With no rule colour, a cell this changed goes back to its badge rule.
+// The Status cell's badge from its rule (ARC-687, ARC-693): a design system
+// StatusBadge state. The synced status is drawn with data-lp-tone; a status
+// saved on the line uses data-badge (css/launchpad-ds.css). With no rule
+// badge, a cell this changed goes back to its Status badge rule.
 function schedApplyRuleTone(cell, tone) {
     const sheet = cell.getAttribute('data-lp-ready') === 'sheet';
     if (tone) {
         cell.setAttribute('data-lp-rtone', tone);
         const attr = sheet ? 'data-lp-tone' : 'data-badge';
         if (!sheet && !cell.textContent.trim()) return;
-        if (tone === 'neutral') cell.removeAttribute(attr); else cell.setAttribute(attr, tone);
+        cell.setAttribute(attr, tone);
         return;
     }
     if (!cell.hasAttribute('data-lp-rtone')) return;
@@ -910,12 +914,6 @@ function schedApplyRuleTone(cell, tone) {
     }
 }
 
-// The rule's icon on the Status cell (ARC-689): data-lp-icon, drawn by CSS
-// in the cell's colour. Only on a cell that shows a status.
-function schedApplyRuleIcon(cell, icon) {
-    const shows = cell.getAttribute('data-lp-ready') === 'sheet' || !!cell.textContent.trim();
-    if (icon && shows) cell.setAttribute('data-lp-icon', icon); else cell.removeAttribute('data-lp-icon');
-}
 
 // A notice above the Schedule when readiness couldn't be loaded, with Retry.
 function schedReadyNotice() {

@@ -351,3 +351,6 @@ body.dark-mode .eq-ds .eq-mf-foot { border-color: #3a3f42; }
 @keyframes eq-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .eq-ds .eq-spin { animation: none; } }
 .eq-ds .eq-more { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; padding: 12px 0; }
+/* A level's status in the Checklists view as its design system badge (ARC-693). */
+.eq-ds .ck-sum.ck-badge { padding: 2px; }
+.eq-ds .ck-sum.ck-badge .al-status { white-space: normal; text-align: left; max-width: 100%; }

@@ -1100,10 +1100,13 @@ export class EquipmentTrackerView extends HTMLElement {
     }
 
     // A level's overall status coloured by LaunchPad's Equipment Status
-    // Tracker phase rules (ARC-691): the engine sends the branch's colour
-    // as "L2 Overall Status_Color". Else the usual colours.
+    // Tracker phase rules (ARC-691): the engine sends the branch's badge as
+    // "L2 Overall Status_Badge" (ARC-693; "_Color" before), drawn here in
+    // the badge's design system fill. Else the usual colours.
     levelStyle(row, l, type) {
-        const hex = { success: '#81c784', inProgress: '#fff9c4', failure: '#ffcdd2', partial: '#bbdefb', neutral: '#e0e0e0' }[row[l + ' Overall Status_Color']];
+        const fills = { draft: '#ffffff', notStarted: '#e6e9ec', inProgress: '#fdf0cc', partial: '#e1eafb', success: '#e2f3e8', failure: '#fce4e4', closed: '#ffffff', removed: '#ffffff' };
+        const fromColor = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', neutral: 'notStarted' };
+        const hex = fills[row[l + ' Overall Status_Badge']] || fills[fromColor[row[l + ' Overall Status_Color']]];
         const v = row[l + ' Overall Status'];
         if (hex && v && String(v).trim() !== 'N/A') return `background-color:${hex}; color:${getContrastYIQ(hex)};`;
         return this.getDynamicStyle(v, type, true);

@@ -96,9 +96,13 @@ copies the Schedule's Level 2/3/4 rules in). For each level that has rules
 there, the engine works out the tracker's Overall Status the same way as
 LP_Data's above (same wording, same CxAlloy data, checklist types and
 status lists) instead of from the Phase Rules tab, and the next level's
-"previous status" condition reads that result. A branch's colour goes into
-the tracker data as `L2 Overall Status_Color` (Green, Yellow, Red, Blue,
-Grey), and the tracker colours the status with it. A level with no rules
+"previous status" condition reads that result. A branch's status badge
+(ARC-693: one of the design system's StatusBadge states, Draft, Not started,
+In progress, Partial, Success, Failure, Closed or Removed) goes into the
+tracker data as `L2 Overall Status_Badge`, and the tracker shows the status
+as that badge. Rules saved with a colour (ARC-687) send the nearest badge;
+engine 3.11/3.12 data with `L2 Overall Status_Color` still reads the same
+way. A level with no rules
 there keeps the Phase Rules tab, as before. The Run Log's **Data read**
 says which was used ("Equipment Tracker status: LaunchPad phase rules for
 Level 2; Phase Rules tab for Level 3, Level 4"). In shadow mode, the matrix

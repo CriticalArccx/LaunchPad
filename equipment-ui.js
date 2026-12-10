@@ -161,20 +161,28 @@ function eqTone(value, type, overall) {
     return 'info';
 }
 const eqToneState = { ok: 'success', warn: 'inProgress', bad: 'failure', info: 'partial', none: 'notStarted' };
-// A level's overall status tone. When LaunchPad's Equipment Status Tracker
-// phase rules gave the status (ARC-691), the engine sends the branch's
-// colour as "L2 Overall Status_Color" and that colour is used.
-const EQ_RULE_TONE = { success: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', neutral: 'none' };
-function eqLvTone(row, l) {
-    const c = row && EQ_RULE_TONE[row[`${l} Overall Status_Color`]];
+// A level's overall status as a design system StatusBadge state. When
+// LaunchPad's Equipment Status Tracker phase rules gave the status
+// (ARC-691), the engine sends the branch's badge as "L2 Overall
+// Status_Badge" (ARC-693; "_Color" from engine 3.11/3.12 reads as the
+// nearest badge) and that badge is used. Else the status lists decide.
+const EQ_BADGES = ['draft', 'notStarted', 'inProgress', 'partial', 'success', 'failure', 'closed', 'removed'];
+const EQ_COLOR_BADGE = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', neutral: 'notStarted' };
+const EQ_BADGE_TONE = { success: 'ok', closed: 'ok', inProgress: 'warn', failure: 'bad', partial: 'info', notStarted: 'none', draft: 'none', removed: 'none' };
+function eqLvState(row, l) {
     const v = row ? row[`${l} Overall Status`] : '';
-    if (c && v && String(v).trim() !== 'N/A') return c;
-    return eqTone(v, l === 'L4' ? 'test' : 'checklist', true);
+    if (v && String(v).trim() !== 'N/A') {
+        const b = row[`${l} Overall Status_Badge`];
+        if (EQ_BADGES.includes(b)) return b;
+        if (EQ_COLOR_BADGE[row[`${l} Overall Status_Color`]]) return EQ_COLOR_BADGE[row[`${l} Overall Status_Color`]];
+    }
+    return eqToneState[eqTone(v, l === 'L4' ? 'test' : 'checklist', true)];
 }
+const eqLvTone = (row, l) => EQ_BADGE_TONE[eqLvState(row, l)] || 'none';
 function eqLvBadgeRow(row, l) {
     const text = row ? row[`${l} Overall Status`] : '';
     if (!text || String(text).trim() === 'N/A') return '<span class="eq-na">N/A</span>';
-    return eqBadge(eqToneState[eqLvTone(row, l)], String(text));
+    return eqBadge(eqLvState(row, l), String(text));
 }
 
 // A CxAlloy equipment status as a state. The Dashboard uses this too, so an
@@ -492,7 +500,8 @@ function eqViewHtml(list) {
     const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
     const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
     const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}"><span class="ck-id">${eqEsc(c.id || '—')}</span><span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
-    const sum = (row, l) => `<span class="ck-sum ck-${eqLvTone(row, l)}">${eqEsc(row[`${l} Overall Status`] || '–')}</span>`;
+    // The level's status as its design system badge (ARC-693).
+    const sum = (row, l) => `<span class="ck-sum ck-badge">${row[`${l} Overall Status`] ? eqLvBadgeRow(row, l) : '–'}</span>`;
     const expBtn = l => eqShowSupp(l) ? `<button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>` : '';
     const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">${eqEsc(eqAreaHead())}</span>
       ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};">${expBtn(l)}${eqEsc(eqLvName(l))}</span>`).join('')}
