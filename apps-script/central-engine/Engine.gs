@@ -63,8 +63,9 @@
  * Phase rules (readiness_rules.est.tree, the same kind of tree as the Open
  * item rules), the tracker's L2/L3/L4 Overall Status comes from those rules,
  * worked out the same way (buildReadiness_). A level with none keeps the
- * site Sheet's Phase Rules tab. Each branch's colour goes into the tracker
- * data as "L2 Overall Status_Color".
+ * site Sheet's Phase Rules tab. Each branch's status badge (a design system
+ * StatusBadge state, ARC-693) goes into the tracker data as
+ * "L2 Overall Status_Badge".
  *
  * Durations (ARC-658): the hours each asset type takes per phase, which go
  * on each asset's LP_Data rows, are kept in LaunchPad too (Settings >
@@ -72,7 +73,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.12.0';
+const ENGINE_VERSION = '3.13.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -979,7 +980,7 @@ function computeEquipment_(inp) {
 
   const outputData = [outHeaders], countData = [countHeaders], lpData = [lpDataHeaders];
   const tally = { assets: 0, openChk: 0, gatingOpen: 0, nonGatingOpen: 0, L2: {}, L3: {}, L4: {} };
-  // Asset -> { L2: { color, icon }, ... } from the tracker's LaunchPad rules.
+  // Asset -> { L2: { badge }, ... } from the tracker's LaunchPad rules.
   const tones = {};
 
   // --- Rows ---
@@ -998,7 +999,7 @@ function computeEquipment_(inp) {
     const l4 = fromEst('Level 4', determinePhaseStatus('L4', a, l3.text, activeRules));
     if (inp.estReadiness) {
       const t = {};
-      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.color) t[p] = x; });
+      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.badge) t[p] = x; });
       if (Object.keys(t).length) tones[asset] = t;
     }
     const statusMap = { L2: link(a, l2.text), L3: link(a, l3.text), L4: link(a, l4.text) };
@@ -1095,9 +1096,11 @@ function computeEquipment_(inp) {
 const RD_GATE_TYPE = 'Gate (Tag)', RD_SUPPORT_TYPE = 'Support';
 const RD_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
 const RD_JOINS = { and: 'AND', xor: 'OR', or: 'AND/OR' };
-// A branch's colour and icon (SCHED_COLORS / SCHED_ICONS in LaunchPad).
-const RD_COLORS = ['success', 'inProgress', 'failure', 'partial', 'neutral'];
-const RD_ICONS = ['none', 'check', 'cross', 'progress', 'circle', 'clock', 'warn', 'info', 'flag', 'lock', 'dash'];
+// A branch's status badge (SCHED_BADGES in LaunchPad, ARC-693); a colour
+// saved before (ARC-687) reads as the nearest badge.
+const RD_BADGES = ['draft', 'notStarted', 'inProgress', 'partial', 'success', 'failure', 'closed', 'removed'];
+const RD_COLOR_BADGE = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', neutral: 'notStarted' };
+const rdBadge_ = b => !b ? '' : RD_BADGES.indexOf(b.badge) > -1 ? b.badge : (RD_COLOR_BADGE[b.color] || '');
 const RD_CL_STATE = { 'Open': 'Open', 'Not closed': 'Open', 'Ready to walk': 'Closed', 'Closed': 'Cx complete' };
 const RD_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'], 'Area': ['space', 'area', 'location'] };
 const RD_OLD_LEAVES = {
@@ -1194,7 +1197,7 @@ function rdRulesTree_(raw) {
             .map((c, i) => Object.assign({}, c, { id: c.id || rdNid('cd') }, rdLeafStatesNorm_(c), { op: c.op === 'none' ? 'none' : 'any', join: i && RD_JOINS[c.join] ? c.join : 'and' })),
           leaves: rawL.map(l => { const x = Object.assign({ id: l.id || rdNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, rdLeafStatesNorm_(l)); delete x.text; return x; })
         }, RD_OUTS.includes(b.out) && !rawL.length ? { out: b.out } : {}, own.trim() ? { text: own } : {},
-          RD_COLORS.indexOf(b.color) > -1 ? { color: b.color } : {}, RD_ICONS.indexOf(b.icon) > -1 ? { icon: b.icon } : {});
+          rdBadge_(b) ? { badge: rdBadge_(b) } : {});
       }))
     }));
   }
@@ -1404,14 +1407,14 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
   return {
     activities: tree.map(a => a.name),
     has: phaseName => !!actFor(phaseName),
-    // The followed branch's colour and icon ({ color, icon }, either may be
-    // ''), or null when the activity has no rules or no branch is followed.
+    // The followed branch's status badge ({ badge }, may be ''), or null
+    // when the activity has no rules or no branch is followed.
     tone: (phaseName, asset) => {
       const act = actFor(phaseName);
       const rec = act ? byNorm.get(rdNorm(asset)) : null;
       if (!act || (!rec && !seals.has(rdNorm(asset)))) return null;
       const r = lineResult(act, rec, asset);
-      return r.branch ? { color: r.branch.color || '', icon: r.branch.icon || '' } : null;
+      return r.branch ? { badge: r.branch.badge || '' } : null;
     },
     // { text, result, out } for an LP_Data line, or null when the activity
     // has no Open item rules (the Phase Rules LP status is kept).
@@ -1473,8 +1476,8 @@ function cxHost_(instance) {
 // tab's displayed values ([] if the tab is missing).
 // ---------------------------------------------------------------------------
 
-// tones: computeEquipment_'s colours and icons from LaunchPad's tracker
-// phase rules (ARC-691), by asset; none when it has none.
+// tones: computeEquipment_'s status badges from LaunchPad's tracker phase
+// rules (ARC-691, ARC-693), by asset; none when it has none.
 function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists, tones) {
   const host = 'https://' + (cxHost || 'google.cxalloy.com');
   const assetData = read(matrixTab);
@@ -1686,7 +1689,7 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
       }
     }
     const tn = tones && assetName ? tones[assetName] : null;
-    if (tn) Object.keys(tn).forEach(p => { if (tn[p].color) obj[p + ' Overall Status_Color'] = tn[p].color; });
+    if (tn) Object.keys(tn).forEach(p => { if (tn[p].badge) obj[p + ' Overall Status_Badge'] = tn[p].badge; });
     Object.keys(obj).forEach(k => { if (obj[k] === '') delete obj[k]; });
     return obj;
   });
