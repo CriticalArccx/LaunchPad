@@ -388,9 +388,26 @@ function schedPickRow(row) {
     if (row) row.classList.add('lp-sel');
     if (row && typeof schedOpenLine === 'function') schedOpenLine(row);
 }
+// Only a click on the line itself, outside its cells, opens the card
+// (ARC-696). Not when the click closes a dropdown menu that was open (the
+// menus close on the press), and not when the press started on a cell and
+// was let go over the line: the browser then reports a click on the line.
+const SCHED_CELL_SEL = 'select, input, textarea, button, a, label, [data-col-index], [data-multi-view], [role="button"]';
+const SCHED_MENU_IDS = ['single-select-menu', 'multi-select-menu'];
+let schedRowPress = null;
+function schedLineSpot(t) {
+    const row = t && t.closest && t.closest('#main-content-area .cell-row');
+    return row && !t.closest(SCHED_CELL_SEL) ? row : null;
+}
+document.addEventListener('pointerdown', e => {
+    const menuOpen = SCHED_MENU_IDS.some(id => { const m = document.getElementById(id); return m && m.style.display !== 'none' && m.style.display !== '' && !m.contains(e.target); });
+    schedRowPress = menuOpen ? null : schedLineSpot(e.target);
+}, true);
 document.addEventListener('click', e => {
-    const row = e.target.closest && e.target.closest('#main-content-area .cell-row');
-    if (!row || e.target.closest('select, input, textarea, button, a, label, [data-col-index]')) return;
+    const row = schedLineSpot(e.target);
+    const pressed = schedRowPress;
+    schedRowPress = null;
+    if (!row || pressed !== row) return;
     if (!lpRowIsLine(row)) return;
     schedPickRow(row);
 });
