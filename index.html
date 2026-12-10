@@ -1906,6 +1906,20 @@ body.help-docked #loading-overlay {
     </div>
 </div>
 
+<!-- Move activities (ARC-685): pick lines here, then the Move to Date step (bulk-date-modal). -->
+<div id="sched-move-modal" class="sched-move-back lp-ds" hidden>
+    <div class="ds-modal sched-move" role="dialog" aria-modal="true" aria-labelledby="sched-move-title">
+        <h3 class="ds-modal-title" id="sched-move-title">Move activities</h3>
+        <p class="sched-move-help">Pick the lines to move. Next, you choose the day they move to.</p>
+        <input type="search" id="sched-move-search" class="ds-input" placeholder="Search activity, asset, place or day" aria-label="Search lines" oninput="schedMoveRender()">
+        <div class="sched-move-tools"><button type="button" class="fb-link" onclick="schedMoveAll(true)">Select all shown</button><button type="button" class="fb-link" onclick="schedMoveAll(false)">Clear</button><span class="lp-muted" id="sched-move-count"></span></div>
+        <div id="sched-move-list" class="sched-move-list" role="group" aria-label="Lines"></div>
+        <div class="sched-move-foot">
+            <button type="button" class="btn btn-outline" onclick="schedMoveClose()">Cancel</button>
+            <button type="button" class="btn btn-primary" id="sched-move-next" onclick="schedMoveNext()" disabled>Next: pick a day</button>
+        </div>
+    </div>
+</div>
 <div id="reschedule-modal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 10000; align-items: center; justify-content: center;">
     <div class="ds-modal" style="width: 420px; max-width: 95%;">
         <h3 class="ds-modal-title">Reschedule activity</h3>
@@ -2142,6 +2156,7 @@ body.help-docked #loading-overlay {
                         <span class="lp-muted" id="sched-window-text"></span>
                     </div>
                     <button type="button" class="btn btn-outline" onclick="schedOpenPresent()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="8.5" rx="1.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 11v2.5M5.5 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Present</button>
+                    <button type="button" class="btn btn-outline" id="sched-move-btn" onclick="schedMoveOpen()" title="Pick one or more lines and move them to another day"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M1.75 6h12.5M5 1.5v2.5M11 1.5v2.5M6 10h4.5m0 0-1.5-1.5M10.5 10 9 11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Move activities</button>
                     <span style="position: relative; display: inline-flex;">
                         <button type="button" class="btn btn-primary" id="sched-add-btn" aria-haspopup="menu" aria-expanded="false" onclick="schedAddToggle()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Add line</button>
                         <button type="button" class="dd-back" id="sched-add-back" aria-label="Close menu" onclick="schedAddToggle(false)" hidden></button>
@@ -8139,6 +8154,7 @@ function enableViewerGate() {
     const style = document.createElement('style');
     style.innerHTML = `
         body.viewer-mode #batch-add-btn,
+        body.viewer-mode #sched-move-btn,
         body.viewer-mode .add-rows-btn,
         body.viewer-mode .row-checkbox {
             display: none !important;
@@ -12205,6 +12221,8 @@ async function moveOrCopyToDay(targetDate, targetRowsDiv) {
     for (const wrapperId of selectedRowIds) {
         const rowDiv = document.getElementById(wrapperId);
         if (!rowDiv) continue;
+        // A Move to the day the line is already on changes nothing (ARC-685).
+        if (currentBulkAction === 'move' && rowDiv.closest(`#rows-${targetDate}`)) continue;
 
         const rowData = {
             col1: rowDiv.querySelector(`[data-col-index="1"]`)?.value || "",
