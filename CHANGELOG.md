@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.49.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.48.0...v1.49.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-698:** Level 4 is tests: phase rules check CxAlloy tests, test status groups in Settings ([903f5c9](https://github.com/CriticalArccx/LaunchPad/commit/903f5c923d867e83a6402e3d35b063385b21ea7b))
+* **ARC-698:** Level 4 is tests: phase rules check CxAlloy tests, with test status groups in Settings ([396d9c4](https://github.com/CriticalArccx/LaunchPad/commit/396d9c41085a7d780abefbe4addd485fe5877d6c))
+
+
+### Bug Fixes
+
+* **ARC-696:** Schedule line drawer opens only on a click on the line, not while using a dropdown ([b8f64c9](https://github.com/CriticalArccx/LaunchPad/commit/b8f64c94d1696348525bfd5e301683a0d3b020ac))
+* **ARC-696:** Schedule line drawer opens only on a click on the line, not while using a dropdown ([4cdd1cd](https://github.com/CriticalArccx/LaunchPad/commit/4cdd1cd3d327bf99a8377afa89c42ce1d4ebbb22))
+
 ## [1.48.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.47.0...v1.48.0) (2026-12-10)
 
 
