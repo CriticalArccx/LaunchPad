@@ -68,7 +68,15 @@ const ST_MODULES = [
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance' };
+const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance',
+    cols: 'Schedule columns', dd: 'Dropdown lists', equiv: 'Equivalent activity statuses', resched: 'Reschedule trigger results', days: 'Included days and blackout dates', refresh: 'Status refresh schedule' };
+// Sections moved here from the Schedule's config popup (ARC-688), admins
+// only. Each shows the popup's own blocks (index.html, data-st-part), moved
+// into the page while shown and back into the (hidden) popup otherwise, so
+// the popup's fill and save code keeps working. Saved together by
+// saveScheduleSetup() (index.html).
+const ST_PARTS = { cols: ['layout'], dd: ['dropdowns'], equiv: ['equiv'], resched: ['resched'], days: ['days'], refresh: ['refresh'] };
+const ST_PART_NAV = [['cols', 'Columns'], ['dd', 'Dropdown lists'], ['equiv', 'Equivalent activities'], ['resched', 'Reschedule triggers'], ['days', 'Included &amp; blackout days'], ['refresh', 'Status refresh']];
 // The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
 // Checklist type groups (ARC-665), as the Sheet's Settings tab has them:
 // [key, label, the switch that turns the column on in the tracker config].
@@ -140,8 +148,15 @@ function stEnsureMount() {
 // opts.activity opens that activity's rule.
 function lpOpenSettings(section, opts) {
     stEnsureMount();
+    // After Save in a moved section reloads LaunchPad, come back to it (ARC-688).
+    if (!section) {
+        let back = null;
+        try { back = sessionStorage.getItem('launchpad_settings_sec'); sessionStorage.removeItem('launchpad_settings_sec'); } catch (e) { /* storage blocked */ }
+        if (back && ST_TITLES[back]) section = back;
+    }
     if (section && ST_TITLES[section]) stUI.sec = section;
     if (!stIsAdmin() && stUI.sec === 'phase' && !section) stUI.sec = 'app';
+    if (!stIsAdmin() && ST_PARTS[stUI.sec]) stUI.sec = 'app';
     if (!stIsAdmin() && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
     if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
     const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
@@ -850,7 +865,7 @@ function stAction(a) {
     } else if (a === 'attributes') {
         const b = stNavBtn('attributes');
         if (b && typeof switchMainView === 'function') switchMainView('attributes', b);
-    } else if (a === 'dropdowns') stOpenConfigAt('#settings-container');
+    } else if (a === 'dropdowns') stGo('dd');
     else if (a === 'modules') stOpenConfigAt('#cfg-nav-schedule');
     else if (a.startsWith('mod:')) stOpenModule(a.slice(4));
 }
@@ -882,6 +897,9 @@ function stOnClick(e) {
     const act = t.dataset.st;
     switch (act) {
         case 'go': stGo(t.dataset.sec); break;
+        case 'setupSave': stSetupSave(); break;
+        case 'setupDiscard': stSetupFill(true); stUI.setupStatus = 'Changes discarded'; stRender(); break;
+        case 'setupWidths': stSetupWidths(); break;
         case 'nav': stAction(t.dataset.v); break;
         case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stSave(); break;
         case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stDiscard(); break;
@@ -1148,6 +1166,8 @@ function stRender() {
     const fk = fa && box.contains(fa) ? fa.getAttribute('data-fk') : null;
     const admin = stIsAdmin();
     if (!admin && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
+    if (!admin && ST_PARTS[stUI.sec]) stUI.sec = 'app';
+    stParkParts();
     if (!admin && stUI.sec === 'sched' && !stUI.sched.draft && !stUI.sched.loading && !stUI.sched.loaded && !stUI.sched.err) { /* read-only view still loads */ }
     const S = stUI.sched;
     const sec = stUI.sec;
@@ -1157,7 +1177,9 @@ function stRender() {
     const P = stUI.phase;
     if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? (/copied from the Sheet/.test(P.status) ? P.status : 'Unsaved changes') : P.status));
     status = sec === 'dur' ? stDurStatus(admin) : status;
-    const actions = sec === 'dur' ? stDurActions(admin)
+    if (ST_PARTS[sec]) status = stUI.setupStatus || '';
+    const actions = ST_PARTS[sec] ? `<button type="button" class="btn btn-outline" data-st="setupDiscard" data-fk="setupdiscard"${stUI.setupSaving ? ' disabled' : ''}>Discard changes</button><button type="button" class="btn btn-primary" data-st="setupSave" data-fk="setupsave"${stUI.setupSaving ? ' disabled' : ''}>Save schedule settings</button>`
+        : sec === 'dur' ? stDurActions(admin)
         : sec === 'sched' && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
@@ -1171,9 +1193,10 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
+          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml() : stAppHtml()}
         </div>
       </div>`;
+    if (ST_PARTS[sec]) stMountParts(sec);
     if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
 }
 
@@ -1211,20 +1234,69 @@ function stNavHtml(admin) {
     const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
-        <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}
+        <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}${admin ? ST_PART_NAV.map(([k, l]) => b(k, l)).join('') : ''}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
-        ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('dropdowns', 'Dropdown lists', 'opens window') + link('modules', 'Modules', 'opens window') : ''}
+        ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('modules', 'Modules', 'opens window') : ''}
         ${admin && mods.length ? `<span class="grp">Module settings</span>${mods.map(m => link('mod:' + m[0], m[1], 'opens in module')).join('')}` : ''}
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
-        <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}</optgroup>
+        <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}${admin ? ST_PART_NAV.map(([k, l]) => opt('sec:' + k, l)).join('') : ''}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
-        <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('dropdowns', 'Dropdown lists ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
+        <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
       </select></label>`;
     return side + sel;
+}
+
+// ---------- Sections moved from the Schedule's config popup (ARC-688) ----------
+function stPartsHtml(sec) {
+    const widths = sec === 'cols' ? `<div class="st-row"><span class="cap" style="flex: 1;">Column widths are set on the Schedule itself, by dragging each column's edge.</span><button type="button" class="btn btn-outline" data-st="setupWidths" data-fk="setupwidths">Change column widths</button></div>` : '';
+    return stBanner('Save schedule settings saves all of these together: columns, the dropdown table, equivalent activities, reschedule triggers, included and blackout days, and the status refresh schedule. LaunchPad then reloads to use them.')
+        + `<section class="card st-moved" aria-label="${stEsc(ST_TITLES[sec])}">${widths}</section>`;
+}
+// Fill the moved blocks from the loaded config once per visit (or again on
+// Discard), so moving between these sections keeps unsaved edits.
+function stSetupFill(force) {
+    if (typeof fillScheduleConfig !== 'function') return;
+    if (stUI.setupFilled && !force) return;
+    fillScheduleConfig();
+    stUI.setupFilled = true;
+}
+function stMountParts(sec) {
+    const host = document.querySelector('#st-ds .st-moved');
+    if (!host) return;
+    stSetupFill();
+    ST_PARTS[sec].forEach(p => document.querySelectorAll(`[data-st-part="${p}"]`).forEach(n => {
+        if (!n.__stMark) { n.__stMark = document.createComment('st-part ' + p); n.parentNode.insertBefore(n.__stMark, n); }
+        host.appendChild(n);
+    }));
+}
+function stParkParts() {
+    document.querySelectorAll('#st-ds [data-st-part]').forEach(n => {
+        if (n.__stMark && n.__stMark.parentNode) n.__stMark.parentNode.insertBefore(n, n.__stMark.nextSibling);
+    });
+}
+async function stSetupSave() {
+    if (typeof saveScheduleSetup !== 'function' || stUI.setupSaving) return;
+    stSetupFill();
+    stUI.setupSaving = true;
+    stUI.setupStatus = 'Saving…';
+    stRender();
+    try { sessionStorage.setItem('launchpad_settings_sec', stUI.sec); } catch (e) { /* storage blocked */ }
+    const ok = await saveScheduleSetup();
+    if (ok) return; // LaunchPad reloads
+    try { sessionStorage.removeItem('launchpad_settings_sec'); } catch (e) { /* ignore */ }
+    stUI.setupSaving = false;
+    stUI.setupStatus = 'Not saved: check your connection and try again.';
+    stRender();
+}
+// Column widths are dragged on the Schedule (the popup's "Change column widths").
+function stSetupWidths() {
+    const b = stNavBtn('schedule');
+    if (b) b.click();
+    setTimeout(() => { if (typeof enterLayoutEditMode === 'function') enterLayoutEditMode(); }, 80);
 }
 
 function stBanner(text, tone) {
