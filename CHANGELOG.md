@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.50.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.49.0...v1.50.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-701:** L4 Gate / Support tests by keywords in the test title ([dd9fed6](https://github.com/CriticalArccx/LaunchPad/commit/dd9fed621005123b4a80f1c4e79899adbbda479b))
+* **ARC-701:** L4 Gate / Support tests by title keywords ([9a30d57](https://github.com/CriticalArccx/LaunchPad/commit/9a30d574936e5cf7221b30032dbdfcaab87f303e))
+
 ## [1.49.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.48.0...v1.49.0) (2026-12-10)
 
 
