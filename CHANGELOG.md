@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.48.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.47.0...v1.48.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-695:** Schedule People column shows names and every pick ([ab6b91c](https://github.com/CriticalArccx/LaunchPad/commit/ab6b91c5bdfff871d6368bb3f44be2a464d3e184))
+* **ARC-695:** Schedule People column shows names and every pick ([80e6691](https://github.com/CriticalArccx/LaunchPad/commit/80e669182717ad24db42e2f34ebb387f80e1abd6))
+
 ## [1.47.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.46.0...v1.47.0) (2026-12-10)
 
 
