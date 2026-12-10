@@ -260,6 +260,20 @@ body.dark-mode .st-ds .tdel { color: #f4b4a6; } body.dark-mode .st-ds .tdel:hove
 .st-progress > span { display: block; height: 100%; background: #4ebd4f; transition: width .2s; }
 body.dark-mode .st-progress { background: #2a2e31; }
 
+/* Cx Status colour on a rule's THEN (ARC-687): the picker and the preview chip
+   take the Schedule badge colours. */
+.st-ds .st-brcol { width: auto; }
+.st-ds .st-brcol.tone-success, .st-ds .st-tone.tone-success { background: #e2f3e8; color: #22663b; }
+.st-ds .st-brcol.tone-inProgress, .st-ds .st-tone.tone-inProgress { background: #fdf1dc; color: #6b4a07; }
+.st-ds .st-brcol.tone-failure, .st-ds .st-tone.tone-failure { background: #fce4e4; color: #a32a2a; }
+.st-ds .st-brcol.tone-partial, .st-ds .st-tone.tone-partial { background: #e3eefb; color: #1f4f8a; }
+.st-ds .st-brcol.tone-neutral, .st-ds .st-tone.tone-neutral { background: #eeece7; color: #4e4c46; }
+.st-ds .st-tone { display: inline-flex; padding: 1px 8px; border-radius: 9999px; font-weight: 600; }
+body.dark-mode .st-ds .st-brcol.tone-success, body.dark-mode .st-ds .st-tone.tone-success { background: #1e3a28; color: #9fd8b1; }
+body.dark-mode .st-ds .st-brcol.tone-inProgress, body.dark-mode .st-ds .st-tone.tone-inProgress { background: #3a3220; color: #f2c66d; }
+body.dark-mode .st-ds .st-brcol.tone-failure, body.dark-mode .st-ds .st-tone.tone-failure { background: #43201f; color: #f2a5a1; }
+body.dark-mode .st-ds .st-brcol.tone-partial, body.dark-mode .st-ds .st-tone.tone-partial { background: #1d2c40; color: #a8c7f0; }
+body.dark-mode .st-ds .st-brcol.tone-neutral, body.dark-mode .st-ds .st-tone.tone-neutral { background: #2a2e31; color: #d8d5ce; }
 /* Schedule config sections shown in Settings (ARC-688). In the Schedule's
    popup they stay in the page (the popup's save still reads them) but hidden. */
 #schedule-config-modal [data-st-part], #schedule-config-modal [data-st-wrap] { display: none !important; }
