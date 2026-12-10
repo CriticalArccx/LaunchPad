@@ -26,6 +26,10 @@
 //                             L2/L3/L4 Overall Status; a level with none keeps
 //                             the project Sheet's Phase Rules tab, still shown
 //                             read-only below them.
+//                             Status source (ARC-692): Live (the Sheet's own
+//                             tracker data, default) or Engine (the data the
+//                             central engine built), per project, in
+//                             launchpad_schedule_config.equipment_source.
 //   Project                   Appearance (light / dark header), plus links
 //                             to Manage access, Asset attributes, Dropdown
 //                             lists and Modules (existing screens, admins).
@@ -116,6 +120,9 @@ const stUI = {
     // Schedule status source (ARC-659): 'live' or 'engine', and the setup
     // checks shown before switching.
     src: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', hasRules: null, hasDur: null },
+    // Equipment Status Tracker status source (ARC-692): 'live' or 'engine',
+    // and when the engine's output last synced.
+    esrc: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', syncedAt: null, builtBy: '' },
     dur: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', paste: '', pasteOpen: false, pasteMsg: '', newType: '' },
     appStatus: ''
 };
@@ -208,7 +215,11 @@ function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
     if (stUI.sec === 'phase') stLoadPhase();
     if (stUI.sec === 'dur') stLoadDur();
-    if (stUI.sec === 'eq' && stIsAdmin()) { stLoadSched(); stLoadEq(); }
+    if (stUI.sec === 'eq' && stIsAdmin()) {
+        stLoadSched(); stLoadEq();
+        const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+        if (key && stUI.esrc.key !== key) stLoadEqSource(key);
+    }
 }
 
 async function stLoadSched(force) {
@@ -468,6 +479,70 @@ async function stSetSource(v) {
         C.saving = false;
         stRender();
     }
+}
+
+// ---------- Equipment Status Tracker status source (ARC-692) ----------
+async function stLoadEqSource(key) {
+    const C = stUI.esrc;
+    C.key = key; C.msg = ''; C.colMissing = false; C.failed = false; C.syncedAt = null; C.builtBy = '';
+    const one = (t, col) => Promise.resolve(_supabase.from(t).select(col).eq('project_key', key).maybeSingle()).catch(e => ({ error: e }));
+    const [s, d] = await Promise.all([one('launchpad_schedule_config', 'equipment_source'), one('launchpad_equipment_tracker_data', 'engine_synced_at, engine_built_by')]);
+    if (C.key !== key) return;
+    if (s.error) { C.colMissing = s.error.code === '42703'; C.failed = !C.colMissing; C.value = 'live'; }
+    else C.value = s.data && s.data.equipment_source === 'engine' ? 'engine' : 'live';
+    if (!d.error && d.data) { C.syncedAt = d.data.engine_synced_at || null; C.builtBy = d.data.engine_built_by || ''; }
+    stRender();
+}
+
+async function stSetEqSource(v) {
+    const C = stUI.esrc;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!stIsAdmin() || C.saving || C.colMissing || C.failed || !key || (v !== 'live' && v !== 'engine') || v === C.value) return;
+    C.saving = true; C.msg = 'Saving…';
+    stRender();
+    try {
+        const { error } = await _supabase.from('launchpad_schedule_config')
+            .upsert({ project_key: key, equipment_source: v, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) {
+            if (error.code === '42703') { C.colMissing = true; C.msg = ''; }
+            else C.msg = 'Not saved: ' + (error.message || 'try again');
+            return;
+        }
+        C.value = v;
+        C.msg = v === 'engine'
+            ? (C.syncedAt ? 'Saved. The Equipment Status Tracker now shows the engine\'s output.' : 'Saved. The engine\'s output is fetched from the next sync (within 30 minutes); until then the tracker shows the Sheet\'s own data.')
+            : 'Saved. The Equipment Status Tracker is back on the Sheet\'s own data.';
+        if (typeof eqUI !== 'undefined' && eqUI.key === key && typeof eqLoad === 'function') eqLoad(true);
+    } catch (e) {
+        C.msg = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        C.saving = false;
+        stRender();
+    }
+}
+
+function stEqSourceHtml(admin) {
+    const C = stUI.esrc;
+    const dis = !admin || C.colMissing || C.failed || C.saving ? ' disabled' : '';
+    const opt = (v, title, text) => `<label class="st-srcopt${C.value === v ? ' on' : ''}"><input type="radio" name="st-esrc" value="${v}" data-stc="esource" data-fk="esrc-${v}"${C.value === v ? ' checked' : ''}${dis}><span class="st-col" style="gap: 2px;"><b>${title}</b><span class="cap">${text}</span></span></label>`;
+    const when = C.syncedAt ? new Date(C.syncedAt).toLocaleString() : '';
+    return `<section class="card" aria-labelledby="st-esrc-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-esrc-h" class="h2">Status source</h2>
+          <p class="cap">Which data the Equipment Status Tracker shows: the checklists, issues and each level's Overall Status. Keep this on <b>Live</b> until the engine is set up and checked for this project; you can switch back at any time.</p></div>
+        ${C.colMissing ? stBanner('This can\'t be switched yet: run <code>sync/equipment_engine_data.sql</code> in Supabase once. Until then the tracker stays on Live.', 'warn') : ''}
+        ${C.failed ? stBanner('The current setting couldn\'t be read, so it can\'t be changed now. The tracker stays on Live. Reload to try again.', 'warn') : ''}
+        <div class="st-srcopts" role="radiogroup" aria-label="Equipment Status Tracker status source">
+          ${opt('live', 'Live: the Sheet (current)', 'The tracker data the project\'s Google Sheet builds with its own scripts and Phase Rules tab, as now.')}
+          ${opt('engine', 'Engine: central engine output', 'The tracker data the central engine builds for the site: each level\'s Overall Status from the phase rules below for a level that has them, else from the Sheet\'s Phase Rules tab. Until it has synced, the Sheet\'s own data is shown.')}
+        </div>
+        ${C.msg ? `<p class="cap${/^Not saved/.test(C.msg) ? ' st-err' : ''}" role="status">${stEsc(C.msg)}</p>` : ''}
+        <div class="st-col" style="gap: 4px;"><span class="cap"><b>Before switching to Engine</b></span>
+          <ul class="st-checks">
+            <li class="unk"><span aria-hidden="true">•</span> The site is in <b>shadow</b> or <b>live</b> mode on the Engine Sheet's Sites tab, and the engine has run for it</li>
+            <li class="unk"><span aria-hidden="true">•</span> <code>SiteReader.gs</code> is in the site's Apps Script with the <code>lpEngineServe_</code> line at the top of <code>doGet</code>, and the web app is redeployed (engine README, step 5.2 and 5.4)</li>
+            <li class="${C.syncedAt ? 'ok' : 'unk'}"><span aria-hidden="true">${C.syncedAt ? '✓' : '•'}</span> ${C.syncedAt ? `Engine output synced ${stEsc(when)}${C.builtBy ? ' (' + stEsc(C.builtBy) + ')' : ''}` : 'Engine output synced to LaunchPad: the sync fetches it only once this is set to Engine, within 30 minutes'}</li>
+          </ul></div>
+      </section>`;
 }
 
 function stSourceHtml(admin) {
@@ -1110,6 +1185,7 @@ function stOnChange(e) {
         case 'phshow': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.shows[t.dataset.k] = t.checked; stUI.phase.status = ''; stRender(); } break;
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
+        case 'esource': stSetEqSource(v); break;
         case 'cop': stMut(d => { const x = chk(d); if (x) x.op = v === 'none' ? 'none' : 'any'; }); break;
         case 'clist': stMut(d => { const x = chk(d); if (x) { if (t.checked) delete x.list; else x.list = false; } }); break;
         case 'cjoin': stMut(d => { const x = chk(d); if (x) x.join = SCHED_JOINS[v] ? v : 'and'; }); break;
@@ -1470,7 +1546,7 @@ function stSchedHtml(admin) {
     const notes = (!est && schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
         + (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
-        + (est ? stBanner('The central engine uses these rules for the Equipment Status Tracker\'s L2, L3 and L4 Overall Status, for each level that has rules here, on its next run. A level with no rules here keeps the project Sheet\'s Phase Rules tab (shown at the bottom). Sites the engine doesn\'t run yet keep the Sheet\'s rules.') : '')
+        + (est ? stBanner('The central engine uses these rules for the Equipment Status Tracker\'s L2, L3 and L4 Overall Status, for each level that has rules here, on its next run. A level with no rules here keeps the project Sheet\'s Phase Rules tab (shown at the bottom). The tracker shows the engine\'s results when its Status source (above) is Engine; on Live it shows the Sheet\'s own.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
 
     // Checklist types card.
@@ -1654,7 +1730,7 @@ function stRuleForStatus(rules, status) {
 function stEqHtml(admin) {
     const E = stUI.eq;
     const sheet = !E.err && !E.loaded ? `<div class="lp-empty">${E.loading ? 'Loading the Sheet\'s phase rules…' : 'Open a project to see its phase rules.'}</div>` : stEqSheetHtml();
-    return stSchedHtml(admin) + `<section class="card" aria-labelledby="st-eqs-h">
+    return (admin ? stEqSourceHtml(admin) : '') + stSchedHtml(admin) + `<section class="card" aria-labelledby="st-eqs-h">
         <button type="button" class="sec-head" aria-expanded="${E.sheetOpen}" aria-controls="st-eqs-body" data-st="eqSheet" data-fk="eqSheet"><span class="caret${E.sheetOpen ? ' open' : ''}">${stCaret}</span><span id="st-eqs-h" class="h2">The Sheet's Phase Rules tab</span><span class="cap">read-only · used for a level with no rules above</span></button>
         ${E.sheetOpen ? `<div id="st-eqs-body">${sheet}</div>` : ''}
       </section>`;

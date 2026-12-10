@@ -11,14 +11,32 @@
 //
 // The old tracker element stays mounted for System config (its settings),
 // shown only while that is open.
+//
+// Status source (ARC-692): a project set to Engine in Settings >
+// Equipment Status Tracker (launchpad_schedule_config.equipment_source)
+// shows the tracker data the central engine built (the engine_* columns,
+// filled by the sync job) instead of the site's own. Until that has synced,
+// the live data is shown with a note. Live (the default) is unchanged.
 
 const EQ_STATE_LABELS = { notStarted: 'Not delivered', partial: 'Delivered', inProgress: 'Installation in progress', success: 'Released', failure: 'On hold' };
 const EQ_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure'];
 const EQ_TONE_LABEL = { ok: 'Complete / closed', warn: 'Open', bad: 'Failed or blocking', info: 'Other status', none: 'None' };
-const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, view: 'checklists', q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
+const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, source: 'live', sourceNote: '', view: 'checklists', q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
 
 const eqNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
 const eqEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// The engine's tracker data when the project is set to Engine (ARC-692):
+// null on Live (or before sync/equipment_engine_data.sql is run), { missing }
+// when none has synced yet.
+async function eqEngineData(key) {
+    const one = (t, c) => Promise.resolve(_supabase.from(t).select(c).eq('project_key', key).maybeSingle()).catch(e => ({ error: e }));
+    const s = await one('launchpad_schedule_config', 'equipment_source');
+    if (s.error || !s.data || s.data.equipment_source !== 'engine') return null;
+    const d = await one('launchpad_equipment_tracker_data', 'engine_data, engine_phase_rules, engine_checklist_types_by_phase, engine_synced_at');
+    if (d.error || !d.data || !Array.isArray(d.data.engine_data)) return { missing: true };
+    return d.data;
+}
 
 async function eqLoad(force) {
     const key = window.LP_CONFIG && LP_CONFIG.projectKey;
@@ -27,17 +45,22 @@ async function eqLoad(force) {
     eqUI.key = key;
     eqUI.error = '';
     try {
-        const [dataRes, cfgRes, dashRes] = await Promise.all([
+        const [dataRes, cfgRes, dashRes, engRes] = await Promise.all([
             _supabase.from('launchpad_equipment_tracker_data').select('data, phase_rules, checklist_types_by_phase, synced_at').eq('project_key', key).maybeSingle(),
             _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle(),
-            _supabase.from('launchpad_dashboard_data').select('data').eq('project_key', key).maybeSingle()
+            _supabase.from('launchpad_dashboard_data').select('data').eq('project_key', key).maybeSingle(),
+            eqEngineData(key)
         ]);
         if (dataRes.error) throw dataRes.error;
-        eqUI.rows = (dataRes.data && dataRes.data.data) || [];
-        eqUI.syncedAt = dataRes.data && dataRes.data.synced_at;
+        const eng = engRes && !engRes.missing ? engRes : null;
+        const src = eng ? { data: eng.engine_data, phase_rules: eng.engine_phase_rules, checklist_types_by_phase: eng.engine_checklist_types_by_phase, synced_at: eng.engine_synced_at } : (dataRes.data || {});
+        eqUI.source = eng ? 'engine' : 'live';
+        eqUI.sourceNote = engRes && engRes.missing ? 'This project is set to show the engine’s output, but none has synced yet, so the Sheet’s own data is shown. It syncs within 30 minutes once the site serves it (see Settings > Equipment Status Tracker).' : '';
+        eqUI.rows = src.data || [];
+        eqUI.syncedAt = src.synced_at;
         eqUI.cfg = Object.assign({}, (cfgRes.data && cfgRes.data.config) || {}, {
-            phaseRules: (dataRes.data && dataRes.data.phase_rules) || [],
-            checklistTypesByPhase: (dataRes.data && dataRes.data.checklist_types_by_phase) || {}
+            phaseRules: src.phase_rules || [],
+            checklistTypesByPhase: src.checklist_types_by_phase || {}
         });
         eqDeriveLabels(eqUI.cfg);
         eqResetCaches();
@@ -378,9 +401,9 @@ function eqRenderInner(box) {
     const by = {}; all.forEach(r => { by[r.state] = (by[r.state] || 0) + 1; });
     const n = k => by[k] || 0;
     const stats = [['Assets tracked', all.length, ''], ['Released', n('success'), ''], ['Installation in progress', n('inProgress'), ''], ['On hold', n('failure'), 'Blocked by Gating Issues']];
-    const synced = eqUI.syncedAt ? `Synced ${schedFmtDate(new Date(eqUI.syncedAt))}, ${new Date(eqUI.syncedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
+    const synced = (eqUI.source === 'engine' ? 'Engine output · ' : '') + (eqUI.syncedAt ? `Synced ${schedFmtDate(new Date(eqUI.syncedAt))}, ${new Date(eqUI.syncedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '');
     const views = [['list', 'List'], ['card', 'Cards'], ['checklists', 'Checklists'], ['matrix', 'Matrix']];
-    box.innerHTML = `
+    box.innerHTML = `${eqUI.sourceNote ? `<div class="ds-banner" role="status">${eqEsc(eqUI.sourceNote)}</div>` : ''}
       <div class="stats-grid">${stats.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${eqEsc(s[0])}</div><div class="al-stat__value">${s[1]}</div>${s[2] ? `<div class="al-stat__source">${eqEsc(s[2])}</div>` : ''}</div>`).join('')}</div>
       <div class="lp-dist">
         <div class="lp-dist-bar" role="img" aria-label="Status breakdown">${EQ_STATE_ORDER.filter(k => n(k)).map(k => `<span class="tone-${k}" style="width: ${(n(k) / Math.max(1, all.length) * 100).toFixed(2)}%;" title="${EQ_STATE_LABELS[k]}: ${n(k)}"></span>`).join('')}</div>
