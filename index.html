@@ -1757,16 +1757,21 @@ body.help-docked #loading-overlay {
     
 <div class="modal-overlay" id="schedule-config-modal" style="display: none; position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
     <div class="ds-modal" style="width: 1100px; max-width: 95vw; max-height: 90vh; overflow-y: auto;"> 
+        <!-- ARC-688: the sections marked data-st-part are shown in Settings > Schedule, not here. -->
+        <div class="ds-banner" role="note" style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <span style="flex: 1; min-width: 240px;">Columns, dropdown lists, equivalent activity statuses, reschedule triggers, included and blackout days and the status refresh schedule are now in <b>Settings &gt; Schedule</b>.</span>
+            <button type="button" class="tool-btn" onclick="schedConfigToSettings()">Open Settings</button>
+        </div>
         
-        <div style="display: flex; gap: 30px; margin-bottom: 30px;">
-            <div style="flex: 1;">
+        <div style="display: flex; gap: 30px; margin-bottom: 30px;" data-st-wrap>
+            <div style="flex: 1;" data-st-part="layout">
                 <h2 class="ds-section-title">Schedule layout</h2>
                 <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Drag to reorder, check to show/hide, or click a name to edit.</p>
                 <div id="schedule-col-list" style="display: flex; flex-direction: column; gap: 8px;">
                     </div>
             </div>
 
-            <div style="flex: 1.2; border-left: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-left: 30px;">
+            <div style="flex: 1.2; border-left: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-left: 30px;" data-st-part="dropdowns">
                 <h2 class="ds-section-title">System data</h2>
                 <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Manage dropdown options and categories across the system.</p>
                 <div id="settings-container"></div>
@@ -1802,7 +1807,7 @@ body.help-docked #loading-overlay {
         <!-- Copy Settings (ARC-307): filled in by project-setup.js, platform owner only. -->
         <div id="owner-copy-settings" style="display: none; border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;"></div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="equiv">
             <h2 class="ds-section-title">Equivalent activity statuses</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Select which Activity Types apply to each Phase.</p>
             
@@ -1822,19 +1827,19 @@ body.help-docked #loading-overlay {
             </div>
         </div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="resched">
             <h2 class="ds-section-title">Reschedule trigger results</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">When a user picks one of these Results on a Schedule row, they'll be prompted to create that activity again on a new date (the original row is left as-is).</p>
             <div id="reschedule-trigger-list" style="display: flex; flex-wrap: wrap; gap: 10px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); max-height: 150px; overflow-y: auto;"></div>
         </div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="days">
             <h2 class="ds-section-title">Included days</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Which days of the week are active schedule days for this project. Unchecked days are greyed out and unselectable in The Bridge, can't be picked when moving/rescheduling an activity in Schedule, and are skipped by Bridge's automatic downstream-move cascade.</p>
             <div id="included-days-list" style="display: flex; gap: 14px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); flex-wrap: wrap;"></div>
         </div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="days">
             <h2 class="ds-section-title">Blackout dates</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Specific one-off dates that aren't active schedule days — holidays, planned shutdowns, etc. — on top of the recurring Included Days pattern above.</p>
             <div style="display:flex; gap:10px; margin-bottom:12px;">
@@ -1844,7 +1849,7 @@ body.help-docked #loading-overlay {
             <div id="blackout-dates-list" style="display: flex; flex-wrap: wrap; gap: 10px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); min-height: 20px;"></div>
         </div>
 
-        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;">
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="refresh">
             <h2 class="ds-section-title">Status refresh schedule</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Times of day (in the chosen time zone) at which every occupied row's Status column is fully repopulated, not just the rolling 7-day window already kept current in the background. Requires at least one browser tab with this project open at that time — there is no server-side schedule behind this.</p>
             <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
@@ -8874,7 +8879,20 @@ function openSettingsForCurrentView() {
     alert("There are no settings for this view yet.");
 }
 
+// The popup's fields are filled from the loaded config by fillScheduleConfig();
+// Settings > Schedule fills them too, for the sections shown there (ARC-688).
 function openScheduleConfigModal() {
+    fillScheduleConfig();
+    document.getElementById('schedule-config-modal').style.display = 'flex';
+}
+
+// Settings > Schedule, from the popup's note (ARC-688).
+function schedConfigToSettings() {
+    document.getElementById('schedule-config-modal').style.display = 'none';
+    if (typeof lpOpenSettings === 'function') lpOpenSettings('cols');
+}
+
+function renderScheduleColList() {
     const list = document.getElementById('schedule-col-list');
     list.innerHTML = '';
     
@@ -8918,8 +8936,8 @@ function openScheduleConfigModal() {
             
             const draggedItem = scheduleColConfig.splice(draggedIndex, 1)[0];
             scheduleColConfig.splice(targetIndex, 0, draggedItem);
-            
-            openScheduleConfigModal(); 
+
+            renderScheduleColList(); 
         });
         
         // Build the checkbox, drag handle, and wide editable text input
@@ -8935,7 +8953,10 @@ function openScheduleConfigModal() {
         `;
         list.appendChild(item);
     });
-    
+}
+
+function fillScheduleConfig() {
+    renderScheduleColList();
     // NEW: Initialize the Admin Dropdown Settings on the right side of the modal!
     if (typeof Settings !== 'undefined' && Settings.init) {
         Settings.init();
@@ -8944,8 +8965,7 @@ function openScheduleConfigModal() {
     if (window.LPProjectSetup) LPProjectSetup.mountSettings(_supabase, document.getElementById('owner-copy-settings'), window.LP_CONFIG.projectKey);
 
     loadPhaseRules();
-    
-    document.getElementById('schedule-config-modal').style.display = 'flex';
+
     // NEW: Render the Equivalent Activities checklists
     loadEquivalentActivities();
     // Load App Navigation Config into checkboxes
@@ -9142,29 +9162,16 @@ function moveCol(index, direction) {
     const temp = scheduleColConfig[index];
     scheduleColConfig[index] = scheduleColConfig[target];
     scheduleColConfig[target] = temp;
-    openScheduleConfigModal(); // Re-render the modal list
+    renderScheduleColList(); // Re-render the column list
 }
 
 // Master Save Function: Waits for cloud saves before reloading
-async function saveAllSettings(btn) {
-    // 1. Update UI so user knows it's working
-    const originalText = btn.innerText;
-    btn.innerText = "Saving…";
-    btn.style.opacity = "0.7";
-    btn.disabled = true;
-
-    // Gather App Config
-    appConfig.sidebar.schedule = document.getElementById('cfg-nav-schedule').checked;
-    appConfig.sidebar.equipment = document.getElementById('cfg-nav-equipment').checked;
-    appConfig.sidebar.attributes = document.getElementById('cfg-nav-attributes').checked;
-    appConfig.sidebar.dashboard = document.getElementById('cfg-nav-dashboard').checked;
-    appConfig.sidebar.bridge = document.getElementById('cfg-nav-bridge').checked;
-    appConfig.sidebar.tamperSeals = document.getElementById('cfg-nav-tamperseals').checked;
-    appConfig.sidebar.sealForm = document.getElementById('cfg-nav-sealform').checked;
-    appConfig.sidebar.feedback = document.getElementById('cfg-nav-feedback').checked;
-    appConfig.sidebar.powerFlow = document.getElementById('cfg-nav-powerflow').checked;
-    appConfig.bridgeFeatures = { ...(appConfig.bridgeFeatures || {}), milestones: document.getElementById('cfg-bridge-milestones').checked };
-// Which dropdown table this project uses (ARC-238, Settings > Dropdown Management)
+// The sections shown in Settings > Schedule (ARC-688), read back from their
+// fields into the loaded config: columns, the dropdown table, equivalent
+// activities, reschedule triggers, included and blackout days, and the
+// status refresh schedule. Used by saveAllSettings() and saveScheduleSetup().
+function gatherScheduleSetupForm() {
+    // Which dropdown table this project uses (ARC-238, Settings > Dropdown Management)
     const ddShared = document.getElementById('cfg-dd-shared');
     if (ddShared) appConfig.dropdownSource = ddShared.checked ? 'shared' : 'legacy';
 
@@ -9208,6 +9215,76 @@ async function saveAllSettings(btn) {
         times: __statusRefreshTimesDraft.slice(),
         timezone: document.getElementById('status-refresh-timezone').value || 'America/New_York'
     };
+}
+
+// Settings > Schedule's Save (ARC-688): writes only those sections, so the
+// popup's phase rules and status badges (and the Sheet) aren't rewritten.
+// Returns false if it couldn't save; reloads LaunchPad when it did, as the
+// popup's save does, so every screen picks the new config up.
+async function saveScheduleSetup() {
+    const prevSource = appConfig.dropdownSource;
+    gatherScheduleSetupForm();
+    const savedBy = window.__currentUserEmail || null;
+    const key = window.LP_CONFIG.projectKey;
+    try {
+        const payload = {
+            project_key: key,
+            column_config: lpColsForSave(scheduleColConfig),
+            reschedule_trigger_results: rescheduleTriggerResults,
+            included_days: includedDays,
+            blackout_dates: blackoutDates,
+            status_refresh_schedule: statusRefreshSchedule,
+            updated_by: savedBy
+        };
+        let res = await _supabase.from('launchpad_schedule_config').upsert(payload, { onConflict: 'project_key' });
+        if (res.error && res.error.code === '42703') {
+            console.warn('included_days/blackout_dates/status_refresh_schedule column not found yet; saving the rest without them.', res.error);
+            const { included_days, blackout_dates, status_refresh_schedule, ...rest } = payload;
+            res = await _supabase.from('launchpad_schedule_config').upsert(rest, { onConflict: 'project_key' });
+        }
+        if (res.error) throw res.error;
+        const writes = [_supabase.from('launchpad_equivalent_activities').upsert({ project_key: key, activities_config: equivalentActivitiesConfig, updated_by: savedBy }, { onConflict: 'project_key' })];
+        // Unset reads as 'legacy' (Settings.savedSource()), so only a real change writes the nav config.
+        if ((appConfig.dropdownSource === 'shared') !== (prevSource === 'shared')) {
+            writes.push(_supabase.from('launchpad_nav_config').upsert({ project_key: key, sidebar_config: appConfig, updated_by: savedBy }, { onConflict: 'project_key' }));
+        }
+        const failed = (await Promise.all(writes)).find(r => r && r.error);
+        if (failed) throw failed.error;
+        LP_CACHE.set('scheduleColConfig', scheduleColConfig);
+        LP_CACHE.set('appConfig', appConfig);
+        LP_CACHE.set('equivalentActivitiesConfig', equivalentActivitiesConfig);
+        LP_CACHE.set('rescheduleTriggerResults', rescheduleTriggerResults);
+        LP_CACHE.set('includedDays', includedDays);
+        LP_CACHE.set('blackoutDates', blackoutDates);
+        LP_CACHE.set('statusRefreshSchedule', statusRefreshSchedule);
+    } catch (e) {
+        console.error('Schedule settings save error:', e);
+        return false;
+    }
+    if (key) sessionStorage.setItem('launchpad_skip_picker_once', key);
+    location.reload();
+    return true;
+}
+
+async function saveAllSettings(btn) {
+    // 1. Update UI so user knows it's working
+    const originalText = btn.innerText;
+    btn.innerText = "Saving…";
+    btn.style.opacity = "0.7";
+    btn.disabled = true;
+
+    // Gather App Config
+    appConfig.sidebar.schedule = document.getElementById('cfg-nav-schedule').checked;
+    appConfig.sidebar.equipment = document.getElementById('cfg-nav-equipment').checked;
+    appConfig.sidebar.attributes = document.getElementById('cfg-nav-attributes').checked;
+    appConfig.sidebar.dashboard = document.getElementById('cfg-nav-dashboard').checked;
+    appConfig.sidebar.bridge = document.getElementById('cfg-nav-bridge').checked;
+    appConfig.sidebar.tamperSeals = document.getElementById('cfg-nav-tamperseals').checked;
+    appConfig.sidebar.sealForm = document.getElementById('cfg-nav-sealform').checked;
+    appConfig.sidebar.feedback = document.getElementById('cfg-nav-feedback').checked;
+    appConfig.sidebar.powerFlow = document.getElementById('cfg-nav-powerflow').checked;
+    appConfig.bridgeFeatures = { ...(appConfig.bridgeFeatures || {}), milestones: document.getElementById('cfg-bridge-milestones').checked };
+    gatherScheduleSetupForm();
 
     // 3c. Gather Status Colors — reads the DOM rows back into
     // statusColorRules in whatever order they're in now (new rows always

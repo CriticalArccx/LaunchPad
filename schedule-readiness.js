@@ -2,7 +2,8 @@
 // Settings page).
 //
 // Each activity has open item rules (launchpad_schedule_config.readiness_rules,
-// sync/readiness_rules.sql), edited in Settings > Schedule > Open item rules.
+// sync/readiness_rules.sql), edited in Settings > Schedule > Phase rules
+// (the section names were swapped in ARC-686).
 // The Status column then shows "Ready" or the open items, and the line and
 // asset panels list them. Everything is worked out in the browser from data
 // LaunchPad already has:
@@ -26,7 +27,7 @@
 //       status: { "Open": [...], "Closed": [...], "Cx complete": [...] } }   checklist status buckets
 //   old (line panel "Choose checks"): { "<activity>": ["chkL2", "issGating", ...] }
 //
-// Phase rules (ARC-632, Settings > Schedule > Phase rules): which checklist
+// Phase rules (ARC-632, Settings > Schedule > Open item rules & checklist types): which checklist
 // statuses are Open / Ready to walk / Closed, which issue statuses are Open /
 // Closed and which issue priorities are Gating / Non-gating. They are the
 // status lists in launchpad_equipment_tracker_config.config (the same lists
@@ -1000,7 +1001,7 @@ function schedRenderDrawerOpenItems(el, row) {
         box.style.borderColor = res.ready ? '#74c690' : '#ee8080';
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${res.items.length ? ' alert' : ''}">${res.items.length}</span></div>
-          <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Phase rules in Settings</button>' : ''}</span>
+          <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Open item rules &amp; checklist types in Settings</button>' : ''}</span>
           ${res.noStatus ? `<span class="lp-oi-sub">This line has no status yet, so it shows Ready.</span>`
             : res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line (${schedEsc(res.status)}).</span>`
             : res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('')}

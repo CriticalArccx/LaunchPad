@@ -50,11 +50,11 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 
 | Setting | Edited in LaunchPad | Used for | Site Sheet tab used when LaunchPad has none |
 |---|---|---|---|
-| Status lists (ARC-632) | Settings > Schedule > Phase rules | open / complete counts, gating issues | Settings |
-| Open item rules (ARC-680) | Settings > Schedule > Open item rules | LP_Data (the Schedule's Status column), for each level (Level 2/3/4) that has rules | Schedule phase rules, below |
-| Checklist types (ARC-665, ARC-680) | Settings > Schedule > Phase rules > Checklist types | which checklists are a level's Gate (Tag) or Support in the Open item rules | LaunchPad's built-in rule ("Tag" or "Gate" in the type name) |
+| Status lists (ARC-632) | Settings > Schedule > Open item rules & checklist types | open / complete counts, gating issues | Settings |
+| Open item rules (ARC-680) | Settings > Schedule > Phase rules | LP_Data (the Schedule's Status column), for each level (Level 2/3/4) that has rules | Schedule phase rules, below |
+| Checklist types (ARC-665, ARC-680) | Settings > Schedule > Open item rules & checklist types > Checklist types | which checklists are a level's Gate (Tag) or Support in the Open item rules | LaunchPad's built-in rule ("Tag" or "Gate" in the type name) |
 | Schedule phase rules (ARC-633) | Schedule config > Phase rules (no longer edited, ARC-670) | LP_Data for a level with no Open item rules | Phase Rules LP |
-| Gate / Support switches (ARC-665) | Settings > Schedule > Phase rules > Checklist types | which Gate / Support columns the Equipment Tracker shows | Settings (L2 Gate ... L4 Support) |
+| Gate / Support switches (ARC-665) | Settings > Schedule > Open item rules & checklist types > Checklist types | which Gate / Support columns the Equipment Tracker shows | Settings (L2 Gate ... L4 Support) |
 | Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
 
 The Equipment Tracker's own Phase Rules, the checklist types (Asset
@@ -62,7 +62,7 @@ Matrix) and the other Settings tab values are still read from the site
 Sheet. Durations need `sync/schedule_durations.sql` run once.
 
 **Schedule status from the Open item rules (ARC-680).** For each level that
-has an activity in **Settings > Schedule > Open item rules** ("Level 2",
+has an activity in **Settings > Schedule > Phase rules** ("Level 2",
 "Level 3" or "Level 4"), the engine follows the same branch LaunchPad
 follows, on the same CxAlloy data (the Dashboard data it builds), and
 writes LP_Data's Status from the result:
@@ -101,7 +101,7 @@ new wording against those keywords; for example a keyword "2" matches every
 **Status lists from LaunchPad (ARC-632):** which checklist statuses are
 Open / Ready to walk / Closed, which issue statuses are Open / Closed and
 which issue priorities are Gating / Non-gating are set in LaunchPad
-(**Settings > Schedule > Phase rules**). The engine reads them from Supabase
+(**Settings > Schedule > Open item rules & checklist types**). The engine reads them from Supabase
 for each site. In the Engine's Apps Script, open **Project Settings >
 Script Properties** and add:
 
@@ -188,8 +188,8 @@ Type Mapping). Its Tests tab is empty, which is fine.
      it means Cx complete.
    - Gating and Non-gating should hold STY4's own priority names.
 3. **Schedule status:** the engine uses the **Open item rules**
-   (Settings > Schedule > Open item rules) for each level that has them,
-   with the checklist types from **Phase rules > Checklist types**. Check
+   (Settings > Schedule > Phase rules) for each level that has them,
+   with the checklist types from **Open item rules & checklist types > Checklist types**. Check
    the Level 2 rules there. For levels without Open item rules, the engine
    uses the Schedule phase rules saved earlier in LaunchPad, else the
    Sheet's **Phase Rules LP** tab, so check that tab too.
