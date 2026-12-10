@@ -125,6 +125,17 @@ A site's own script doesn't make this tab, so shadow mode writes **Engine
 LP_EST_Data** and doesn't compare it. Nothing reads the tab yet: getting
 it into LaunchPad (Supabase) through the sync job is still to do.
 
+**Level 4 is tests (ARC-698).** Open item rule checks for Level 4 read the
+project's CxAlloy tests (the site's Tests tab), not checklists. A test's
+Open or Complete comes from the tracker config's `testOpenStatuses` and
+`testClosedStatuses`, edited in **Settings > Schedule > Open item rules &
+checklist types > Test statuses** (which starts from the site Sheet's Test
+Open / Complete Statuses); a status in neither list counts as Open. A test
+with no level in its name is a Level 4 test. Rules saved with an L4
+checklist check read as an L4 test check (Open as Open, Ready to walk and
+Closed as Complete). The tracker's Level 4 open counts use LaunchPad's
+Test Open list when it has one, else the Settings tab's.
+
 **Phase status conditions (ARC-682).** An Open item rules condition can test
 another phase's result for the same asset, for example "IF Level 2 status is
 Complete" on Level 3. That phase's result comes from its own Open item rules

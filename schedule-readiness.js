@@ -57,7 +57,7 @@ const SCHED_RULE_CATS = [
     ['sealReinspect', 'Seals due for re-inspection', 'Tamper seals']
 ];
 const SCHED_CAT_SHORT = {
-    chkL2: ['L2 checklists', 'open'], chkL3: ['L3 checklists', 'open'], chkL4: ['L4 checklists', 'open'],
+    chkL2: ['L2 checklists', 'open'], chkL3: ['L3 checklists', 'open'], chkL4: ['L4 tests', 'open'],
     tstL3: ['L3 tests', 'not passed'], tstL4: ['L4 tests', 'not passed'], tstFail: ['Tests', 'failed'],
     issGating: ['Gating Issues', 'open'], issNon: ['Non-Gating Issues', 'open'],
     sealBroken: ['Tamper seals', 'broken'], sealNotApplied: ['Tamper seals', 'not applied'], sealReinspect: ['Tamper seals', 're-inspection due']
@@ -66,7 +66,7 @@ const SCHED_CAT_SHORT = {
 const SCHED_OLD_LEAVES = {
     chkL2: [{ item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open' }],
     chkL3: [{ item: 'checklist', ctype: 'Any type', level: 'L3', state: 'Open' }],
-    chkL4: [{ item: 'checklist', ctype: 'Any type', level: 'L4', state: 'Open' }],
+    chkL4: [{ item: 'test', level: 'L4', state: 'Open' }], // Level 4 is tests (ARC-698)
     tstL3: [{ item: 'test', level: 'L3', state: 'Not passed' }],
     tstL4: [{ item: 'test', level: 'L4', state: 'Not passed' }],
     tstFail: [{ item: 'test', level: 'L3', state: 'Failed' }, { item: 'test', level: 'L4', state: 'Failed' }],
@@ -97,7 +97,9 @@ const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
 const SCHED_GROUPS = {
     checklist: [['open', 'Open'], ['ready', 'Ready to walk'], ['closed', 'Closed']],
     issueStatus: [['open', 'Open'], ['closed', 'Closed']],
-    issuePriority: [['gating', 'Gating'], ['nonGating', 'Non-gating']]
+    issuePriority: [['gating', 'Gating'], ['nonGating', 'Non-gating']],
+    // Level 4 is tests (ARC-698): the tracker's Test Open / Complete lists.
+    testStatus: [['open', 'Open'], ['closed', 'Complete']]
 };
 // Where each group lives in the tracker config, and the colour a new entry gets.
 const SCHED_GROUP_LISTS = {
@@ -106,7 +108,9 @@ const SCHED_GROUP_LISTS = {
     'issueStatus.open': ['issueOpenStatuses', '#fff9c4'],
     'issueStatus.closed': ['issueClosedStatuses', '#c8e6c9'],
     'issuePriority.gating': ['gatingIssues', '#ffcdd2'],
-    'issuePriority.nonGating': ['nonGatingIssues', '#ffe0b2']
+    'issuePriority.nonGating': ['nonGatingIssues', '#ffe0b2'],
+    'testStatus.open': ['testOpenStatuses', '#fff9c4'],
+    'testStatus.closed': ['testClosedStatuses', '#c8e6c9']
 };
 const schedListNames = l => {
     const seen = new Set(), out = [];
@@ -117,6 +121,9 @@ const schedListNames = l => {
     return out;
 };
 
+// CxAlloy's test statuses, for a project with no test lists saved (ARC-698).
+const SCHED_TEST_DEFAULT = { open: ['Not Started', 'In Progress', 'Failed'], closed: ['Passed', 'Complete'] };
+
 // Tracker config lists -> phase rule groups (names as written).
 function schedGroupsFromConfig(c) {
     c = c || {};
@@ -125,7 +132,8 @@ function schedGroupsFromConfig(c) {
     return {
         checklist: { open: schedListNames(c.openStatuses), ready: schedListNames(c.closedStatuses).filter(n => !cxL.has(schedLow(n))), closed: cx },
         issueStatus: { open: schedListNames(c.issueOpenStatuses), closed: schedListNames(c.issueClosedStatuses) },
-        issuePriority: { gating: schedListNames(c.gatingIssues), nonGating: schedListNames(c.nonGatingIssues) }
+        issuePriority: { gating: schedListNames(c.gatingIssues), nonGating: schedListNames(c.nonGatingIssues) },
+        testStatus: { open: schedListNames(c.testOpenStatuses), closed: schedListNames(c.testClosedStatuses) }
     };
 }
 
@@ -135,7 +143,8 @@ function schedDefaultGroups() {
     return {
         checklist: { open: SCHED_STATUS_DEFAULT['Open'].slice(), ready: SCHED_STATUS_DEFAULT['Closed'].slice(), closed: SCHED_STATUS_DEFAULT['Cx complete'].slice() },
         issueStatus: { open: ['Open', 'In progress', 'Pending review'], closed: ['Closed'] },
-        issuePriority: { gating: ['High', 'Critical', 'Gating', 'Urgent'], nonGating: [] }
+        issuePriority: { gating: ['High', 'Critical', 'Gating', 'Urgent'], nonGating: [] },
+        testStatus: { open: SCHED_TEST_DEFAULT.open.slice(), closed: SCHED_TEST_DEFAULT.closed.slice() }
     };
 }
 
@@ -381,7 +390,7 @@ function schedSetData(d, sealRows) {
         (list || []).forEach(x => { const v = String(x[f] == null ? '' : x[f]).trim(); if (v) o[v] = (o[v] || 0) + 1; });
         return o;
     };
-    schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority'), checklistType: seen(d.checklists, 'type_name') };
+    schedReady.values = { checklist: seen(d.checklists, 'status'), issueStatus: seen(d.issues, 'status'), issuePriority: seen(d.issues, 'priority'), testStatus: seen(d.tests, 'status'), checklistType: seen(d.checklists, 'type_name') };
     schedReady.clTypes = [...types].sort();
     schedReady.fieldValues = {};
     Object.keys(fv).forEach(f => { schedReady.fieldValues[f] = [...fv[f]].sort(); });
@@ -459,6 +468,13 @@ function schedIssueClosed(i) {
     const s = schedLow(i.status);
     return schedGroups().issueStatus.closed.some(x => schedLow(x) === s);
 }
+// A test's group (ARC-698): Complete when its status is in the Complete
+// list, else Open (a status in neither list counts as Open, as for checklists).
+function schedTestBucket(t) {
+    const s = schedLow(t.status);
+    return schedGroups().testStatus.closed.some(x => schedLow(x) === s) ? 'Complete' : 'Open';
+}
+
 function schedIssueOpen(i) {
     const s = schedLow(i.status);
     return schedGroups().issueStatus.open.some(x => schedLow(x) === s);
@@ -543,9 +559,17 @@ function schedLeafStates(lf) {
     return s.map(String).filter((x, i, a) => a.indexOf(x) === i);
 }
 function schedLeafStatesNorm(l) {
+    // Level 4 is tests (ARC-698): an L4 checklist check reads as an L4 test
+    // check, Open as Open, Ready to walk and Closed as Complete. A test
+    // check's "Not passed" (before then) is Open.
+    const toTest = l.item === 'checklist' && String(l.level || '').toUpperCase() === 'L4';
+    const item = toTest ? 'test' : l.item;
+    const map = x => item === 'checklist' ? (x === 'Not closed' ? 'Open' : x)
+        : item === 'test' ? (toTest ? (x === 'Ready to walk' || x === 'Closed' ? 'Complete' : 'Open') : (x === 'Not passed' ? 'Open' : x))
+        : x;
     // "Not closed" counted the same checklists as Open (ARC-669).
-    const s = schedLeafStates(l).map(x => l.item === 'checklist' && x === 'Not closed' ? 'Open' : x).filter((x, i, a) => a.indexOf(x) === i);
-    return { states: s, state: s[0] };
+    const s = schedLeafStates(l).map(map).filter((x, i, a) => a.indexOf(x) === i);
+    return toTest ? { item: 'test', ctype: undefined, states: s, state: s[0] } : { states: s, state: s[0] };
 }
 
 // What one check finds on an asset: everything in any of its states.
@@ -569,7 +593,10 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
         })());
     }
     if (lf.item === 'test') {
-        return ts.filter(t => (schedLevelOf(t) || '3') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : schedLow(t.status) !== 'passed'));
+        // Open / Complete by the Phase rules test status lists (ARC-698); a
+        // test with no level in its name is a Level 4 test.
+        const want = state === 'Complete' ? 'Complete' : 'Open';
+        return ts.filter(t => (schedLevelOf(t) || '4') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : schedTestBucket(t) === want));
     }
     if (lf.item === 'issue') {
         // Open or Closed by the Phase rules issue status lists (ARC-675).
@@ -596,7 +623,7 @@ function schedLeafLabel(lf, n) {
         const w = schedLeafStates(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
         return `${lf.level} ${t}checklists: ${n} ${w}`;
     }
-    if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ')}`;
+    if (lf.item === 'test') return `${lf.level} tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ')}`;
     if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'phase') return `${lf.phase || 'Phase'} status ${n === 'none' ? 'is not' : 'is'} ${schedLeafStates(lf).join(' or ')}`;

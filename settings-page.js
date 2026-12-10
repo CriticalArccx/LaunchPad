@@ -52,7 +52,7 @@ const ST_KIND_KEY = { 'Checklist': 'checklist', 'Test': 'test', 'Gating Issues':
 const ST_KIND_SEV = { 'Gating Issues': 'Gating', 'Non-Gating Issues': 'Non-gating', 'All issues': 'Any' };
 const ST_KIND_NAME = { checklist: 'Checklist', test: 'Test', issue: 'Gating Issues', seal: 'Tamper seal', phase: 'Phase status' };
 const stKindName = lf => lf.item !== 'issue' ? ST_KIND_NAME[lf.item] : lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'All issues';
-const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Not passed', 'Failed'], issue: ['Open', 'Closed'], seal: ['Broken', 'Not applied', 'Re-inspection due'], phase: Object.keys(SCHED_PHASE_STATES) };
+const ST_STATES = { checklist: ['Open', 'Ready to walk', 'Closed'], test: ['Open', 'Complete', 'Failed'], issue: ['Open', 'Closed'], seal: ['Broken', 'Not applied', 'Re-inspection due'], phase: Object.keys(SCHED_PHASE_STATES) };
 // The phases a Phase status condition can read (ARC-682): Level 2 to 4 and
 // any other activity with rules, not the condition's own activity. The
 // previous level is the default.
@@ -105,18 +105,19 @@ const ST_TYPE_GROUPS = [
 ];
 const ST_SHOW_KEYS = ST_TYPE_GROUPS.filter(x => x[2]).map(x => x[2]);
 // The colour a status gets when it has none: its group's (the tracker's defaults).
-const ST_GROUP_COLOR = { 'checklist.open': '#fff9c4', 'checklist.ready': '#c8e6c9', 'checklist.closed': '#81c784', 'issueStatus.open': '#fff9c4', 'issueStatus.closed': '#c8e6c9', 'issuePriority.gating': '#ffcdd2', 'issuePriority.nonGating': '#ffe0b2' };
+const ST_GROUP_COLOR = { 'checklist.open': '#fff9c4', 'checklist.ready': '#c8e6c9', 'checklist.closed': '#81c784', 'issueStatus.open': '#fff9c4', 'issueStatus.closed': '#c8e6c9', 'issuePriority.gating': '#ffcdd2', 'issuePriority.nonGating': '#ffe0b2', 'testStatus.open': '#fff9c4', 'testStatus.closed': '#c8e6c9' };
 const ST_GROUP_CARDS = [
     ['checklist', 'Checklist statuses', 'Checklist status', 'A checklist whose status is in no group counts as Open. A verified checklist counts as Closed.', 'Not assigned (counts as Open)'],
     ['issueStatus', 'Issue statuses', 'Issue status', 'Only issues whose status is in Open count as open items.', 'Not assigned (not open)'],
-    ['issuePriority', 'Issue priority', 'Priority', 'A priority is Gating when it is, or contains, a Gating entry (so “High” also covers “1 - High”), unless it is listed as Non-gating itself. Any other priority counts as Non-gating on the Schedule.', 'Not assigned (Non-gating on the Schedule)']
+    ['issuePriority', 'Issue priority', 'Priority', 'A priority is Gating when it is, or contains, a Gating entry (so “High” also covers “1 - High”), unless it is listed as Non-gating itself. Any other priority counts as Non-gating on the Schedule.', 'Not assigned (Non-gating on the Schedule)'],
+    ['testStatus', 'Test statuses', 'Test status', 'Level 4 is tests: its checks use these groups. The statuses are the ones in the project’s CxAlloy tests (the API Sheet’s Tests tab). A test whose status is in no group counts as Open.', 'Not assigned (counts as Open)']
 ];
 
 const stUI = {
     sec: 'phase',
     sched: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', open: {}, typesOpen: false, newType: '', newAct: '', pv: 0 },
     eq: { key: null, loading: false, loaded: false, err: '', rules: [], rows: [], syncedAt: null, closed: {}, pv: 0, sheetOpen: false },
-    phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [] }, newVal: {} },
+    phase: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', source: '', saving: false, status: '', added: { checklist: [], issueStatus: [], issuePriority: [], testStatus: [] }, newVal: {} },
     // Schedule status source (ARC-659): 'live' or 'engine', and the setup
     // checks shown before switching.
     src: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', hasRules: null, hasDur: null },
@@ -317,10 +318,20 @@ async function stLoadPhase(force) {
             if (sheet) { g = schedGroupsFromConfig(sheet); P.source = 'sheet'; from = sheet; }
         }
         if (!g || !Object.values(g.checklist).some(l => l.length)) { P.source = 'default'; from = saved; }
+        // Test statuses (ARC-698): saved lists from before then have none,
+        // so they start from the Sheet's Settings tab (Test Open / Complete
+        // Statuses), unsaved until an admin saves them.
+        let testSheet = null;
+        if (g && P.source === 'saved' && !Object.values(g.testStatus || {}).some(l => l.length)) {
+            const sheet = await stSheetLists();
+            const tg = sheet ? schedGroupsFromConfig(sheet).testStatus : null;
+            if (tg && Object.values(tg).some(l => l.length)) { g.testStatus = tg; testSheet = sheet; }
+        }
         const draft = schedGroupsOrDefault(g);
         // Colours, checklist type groups and the Gate / Support switches
         // (ARC-665), from the same place as the lists.
         draft.colors = stColorsFrom(from);
+        if (testSheet) { const tc = stColorsFrom(testSheet); Object.keys(tc).filter(k => /^testStatus\|/.test(k)).forEach(k => { draft.colors[k] = tc[k]; }); }
         draft.shows = {};
         ST_SHOW_KEYS.forEach(k => { draft.shows[k] = !(from && from[k] === false); });
         const savedTypes = saved && saved.checklistTypeGroups && typeof saved.checklistTypeGroups === 'object' ? saved.checklistTypeGroups : null;
@@ -329,8 +340,9 @@ async function stLoadPhase(force) {
         P.draft = draft;
         // A start from the Sheet or the built-in lists is unsaved until an
         // admin saves it; so are suggested checklist type groups.
-        P.base = P.source === 'saved' && savedTypes ? JSON.stringify(draft) : '';
-        P.added = { checklist: [], issueStatus: [], issuePriority: [], ctype: [] };
+        P.base = P.source === 'saved' && savedTypes && !testSheet ? JSON.stringify(draft) : '';
+        if (testSheet) P.status = 'Test statuses copied from the Sheet. Check and save.';
+        P.added = { checklist: [], issueStatus: [], issuePriority: [], testStatus: [], ctype: [] };
         P.loaded = true;
     } catch (e) {
         console.warn('Schedule phase rules could not be loaded', e);
@@ -353,6 +365,7 @@ function stColorsFrom(cfg) {
     put('checklist', cfg.openStatuses); put('checklist', cfg.closedStatuses); put('checklist', cfg.cxCompleteStatuses);
     put('issueStatus', cfg.issueOpenStatuses); put('issueStatus', cfg.issueClosedStatuses);
     put('issuePriority', cfg.gatingIssues); put('issuePriority', cfg.nonGatingIssues);
+    put('testStatus', cfg.testOpenStatuses); put('testStatus', cfg.testClosedStatuses);
     return out;
 }
 const stColorOf = (P, part, v) => (P.draft.colors || {})[part + '|' + schedLow(v)] || ST_GROUP_COLOR[part + '.' + (stGroupOf(P.draft, part, v) || SCHED_GROUPS[part][0][0])] || '#e0e0e0';
@@ -617,7 +630,7 @@ async function stSavePhase() {
         if (cur.error) throw cur.error;
         const config = schedGroupsToConfig(P.draft, (cur.data && cur.data.config) || {});
         // Colours as set here (ARC-665): each list entry takes its status's colour.
-        const colorKey = { openStatuses: 'checklist', closedStatuses: 'checklist', cxCompleteStatuses: 'checklist', issueOpenStatuses: 'issueStatus', issueClosedStatuses: 'issueStatus', gatingIssues: 'issuePriority', nonGatingIssues: 'issuePriority' };
+        const colorKey = { openStatuses: 'checklist', closedStatuses: 'checklist', cxCompleteStatuses: 'checklist', issueOpenStatuses: 'issueStatus', issueClosedStatuses: 'issueStatus', gatingIssues: 'issuePriority', nonGatingIssues: 'issuePriority', testOpenStatuses: 'testStatus', testClosedStatuses: 'testStatus' };
         Object.keys(colorKey).forEach(k => (config[k] || []).forEach(x => { const c = (P.draft.colors || {})[colorKey[k] + '|' + schedLow(x.name)]; if (c) x.color = c; }));
         config.checklistTypeGroups = stTypesClean(P.draft.types);
         ST_SHOW_KEYS.forEach(k => { config[k] = P.draft.shows[k] !== false; });
@@ -1192,13 +1205,14 @@ function stOnChange(e) {
         case 'kind': stMut(d => {
             const x = chk(d);
             x.item = ST_KIND_KEY[v]; x.state = ST_STATES[x.item][0]; x.states = [x.state];
-            if (x.item === 'test') { x.level = x.level === 'L4' ? 'L4' : 'L3'; delete x.ctype; delete x.sev; }
+            // Level 4 is tests, Levels 2 and 3 checklists (ARC-698).
+            if (x.item === 'test') { x.level = x.level === 'L3' ? 'L3' : 'L4'; delete x.ctype; delete x.sev; }
             if (x.item === 'issue') { x.sev = ST_KIND_SEV[v] || 'Gating'; delete x.level; delete x.ctype; }
             if (x.item === 'seal') { delete x.level; delete x.ctype; delete x.sev; }
             // Phase status (ARC-682): decides, isn't listed by default.
             if (x.item === 'phase') { x.phase = x.phase || stPrevPhase(stTree(d), stTree(d)[a].name); x.list = false; delete x.level; delete x.ctype; delete x.sev; }
             else delete x.phase;
-            if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level || 'L2'; delete x.sev; }
+            if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level === 'L3' ? 'L3' : 'L2'; delete x.sev; }
         }); break;
         case 'stateTog': stMut(d => {
             // At least one state stays ticked; kept in the list's order.
@@ -1296,6 +1310,8 @@ function stStatesHtml(lf, da, dis) {
 // A new IF's check: Gate checklists at the activity's level are Closed.
 function stNewCond(activity) {
     const lv = schedLevelOf({ name: activity }) || '2';
+    // Level 4 is tests (ARC-698): its tests are Complete.
+    if (lv === '4') return { id: schedNid('cd'), item: 'test', level: 'L4', state: 'Complete', states: ['Complete'], op: 'any' };
     return { id: schedNid('cd'), item: 'checklist', ctype: schedGateOn(lv) ? SCHED_GATE_TYPE : 'Any type', level: 'L' + lv, state: 'Closed', states: ['Closed'], op: 'any' };
 }
 
@@ -1577,7 +1593,7 @@ function stSchedHtml(admin) {
     const checkCtl = (lf, da, fk, own) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
                     ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
                     ${lf.item === 'checklist' ? `<span class="cap">type</span><select class="sel" aria-label="Checklist type" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
-                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? ['L3', 'L4'] : ['L2', 'L3', 'L4'], lf.level || 'L2')}</select>` : ''}
+                    ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? (lf.level === 'L3' ? ['L3', 'L4'] : ['L4']) : ['L2', 'L3'], lf.level || (lf.item === 'test' ? 'L4' : 'L2'))}</select>` : ''}
                     <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
     const acts = T.map((a, ai) => {
         const isOpen = !!S.open[a.id];

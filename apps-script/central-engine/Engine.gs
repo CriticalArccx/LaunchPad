@@ -75,7 +75,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.14.0';
+const ENGINE_VERSION = '3.15.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -661,7 +661,8 @@ function computeEquipment_(inp) {
   const checklistOpenStatuses = listOf('openStatuses', () => getSettingsList('Checklist Open Statuses'));
   const checklistClosedStatuses = listOf('closedStatuses', () => getSettingsList('Checklist Complete Statuses').length ? getSettingsList('Checklist Complete Statuses') : getSettingsList('Checklist Closed Statuses'));
   const checklistCxCompleteStatuses = listOf('cxCompleteStatuses', () => getSettingsList('Checklist Cx Complete Statuses').length ? getSettingsList('Checklist Cx Complete Statuses') : getSettingsList('Cx Complete Status'));
-  const testOpenStatuses = getSettingsList('Test Open Statuses');
+  // LaunchPad's Test Open list when it has one (ARC-698), else the Settings tab's.
+  const testOpenStatuses = lp && statusListNames_(lp, 'testOpenStatuses').length ? statusListNames_(lp, 'testOpenStatuses').map(n => n.toLowerCase()) : getSettingsList('Test Open Statuses');
   const issueOpenStatuses = listOf('issueOpenStatuses', () => getSettingsList('Issue Open Statuses'));
   const issueClosedStatuses = listOf('issueClosedStatuses', () => getSettingsList('Issue Closed Statuses'));
   const gatingIssueTerms = listOf('gatingIssues', () => getSettingsList('Gating Issues'));
@@ -1116,7 +1117,7 @@ const RD_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_phase'
 const RD_OLD_LEAVES = {
   chkL2: [{ item: 'checklist', ctype: 'Any type', level: 'L2', state: 'Open' }],
   chkL3: [{ item: 'checklist', ctype: 'Any type', level: 'L3', state: 'Open' }],
-  chkL4: [{ item: 'checklist', ctype: 'Any type', level: 'L4', state: 'Open' }],
+  chkL4: [{ item: 'test', level: 'L4', state: 'Open' }], // Level 4 is tests (ARC-698)
   tstL3: [{ item: 'test', level: 'L3', state: 'Not passed' }],
   tstL4: [{ item: 'test', level: 'L4', state: 'Not passed' }],
   tstFail: [{ item: 'test', level: 'L3', state: 'Failed' }, { item: 'test', level: 'L4', state: 'Failed' }],
@@ -1147,14 +1148,16 @@ function rdGroups_(c) {
   const d = {
     checklist: { open: ['Not started', 'In progress', 'Returned', 'Open'], ready: ['Checklist complete', 'Finished', 'Closed'], closed: ['Verified', 'Verified - Not Included in Sampling', 'Cx complete'] },
     issueStatus: { open: ['Open', 'In progress', 'Pending review'], closed: ['Closed'] },
-    issuePriority: { gating: ['High', 'Critical', 'Gating', 'Urgent'], nonGating: [] }
+    issuePriority: { gating: ['High', 'Critical', 'Gating', 'Urgent'], nonGating: [] },
+    testStatus: { open: ['Not Started', 'In Progress', 'Failed'], closed: ['Passed', 'Complete'] }
   };
   if (!c) return d;
   const cx = rdListNames_(c.cxCompleteStatuses), cxL = new Set(cx.map(rdLow));
   const g = {
     checklist: { open: rdListNames_(c.openStatuses), ready: rdListNames_(c.closedStatuses).filter(n => !cxL.has(rdLow(n))), closed: cx },
     issueStatus: { open: rdListNames_(c.issueOpenStatuses), closed: rdListNames_(c.issueClosedStatuses) },
-    issuePriority: { gating: rdListNames_(c.gatingIssues), nonGating: rdListNames_(c.nonGatingIssues) }
+    issuePriority: { gating: rdListNames_(c.gatingIssues), nonGating: rdListNames_(c.nonGatingIssues) },
+    testStatus: { open: rdListNames_(c.testOpenStatuses), closed: rdListNames_(c.testClosedStatuses) }
   };
   const out = {};
   Object.keys(d).forEach(k => { out[k] = Object.values(g[k]).some(l => l && l.length) ? g[k] : d[k]; });
@@ -1164,9 +1167,15 @@ function rdLeafStates_(lf) {
   const s = Array.isArray(lf && lf.states) && lf.states.length ? lf.states : [lf && lf.state != null ? lf.state : ''];
   return s.map(String).filter((x, i, a) => a.indexOf(x) === i);
 }
+// schedLeafStatesNorm: Level 4 is tests (ARC-698).
 function rdLeafStatesNorm_(l) {
-  const s = rdLeafStates_(l).map(x => l.item === 'checklist' && x === 'Not closed' ? 'Open' : x).filter((x, i, a) => a.indexOf(x) === i);
-  return { states: s, state: s[0] };
+  const toTest = l.item === 'checklist' && String(l.level || '').toUpperCase() === 'L4';
+  const item = toTest ? 'test' : l.item;
+  const map = x => item === 'checklist' ? (x === 'Not closed' ? 'Open' : x)
+    : item === 'test' ? (toTest ? (x === 'Ready to walk' || x === 'Closed' ? 'Complete' : 'Open') : (x === 'Not passed' ? 'Open' : x))
+    : x;
+  const s = rdLeafStates_(l).map(map).filter((x, i, a) => a.indexOf(x) === i);
+  return toTest ? { item: 'test', ctype: undefined, states: s, state: s[0] } : { states: s, state: s[0] };
 }
 // schedBranchesToResults.
 function rdBranchesToResults_(branches) {
@@ -1224,7 +1233,7 @@ function rdLeafLabel_(lf, n) {
     const w = rdLeafStates_(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
     return lf.level + ' ' + t + 'checklists: ' + n + ' ' + w;
   }
-  if (lf.item === 'test') return lf.level + ' tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : 'not passed').join(' or ');
+  if (lf.item === 'test') return lf.level + ' tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ');
   if (lf.item === 'issue') return (lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues') + ': ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'seal') return 'Tamper seals: ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'phase') return (lf.phase || 'Phase') + ' status ' + (n === 'none' ? 'is not' : 'is') + ' ' + rdLeafStates_(lf).join(' or ');
@@ -1298,6 +1307,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
     for (const b of ['Cx complete', 'Closed', 'Open']) if ((buckets[b] || []).some(x => rdLow(x) === s)) return b;
     return 'Open';
   };
+  const testBucket = t => { const s = rdLow(t.status); return groups.testStatus.closed.some(x => rdLow(x) === s) ? 'Complete' : 'Open'; };
   const issueIn = which => i => { const s = rdLow(i.status); return groups.issueStatus[which].some(x => rdLow(x) === s); };
   const gatingIssue = i => {
     const p = rdLow(i.priority);
@@ -1329,7 +1339,10 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
       const want = RD_CL_STATE[state] || 'Open';
       return cl.filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c) && (state === 'Not Cx complete' ? clBucket(c) !== 'Cx complete' : clBucket(c) === want));
     }
-    if (lf.item === 'test') return ts.filter(t => (rdLevelOf(t) || '3') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : rdLow(t.status) !== 'passed'));
+    if (lf.item === 'test') {
+      const want = state === 'Complete' ? 'Complete' : 'Open';
+      return ts.filter(t => (rdLevelOf(t) || '4') === lv && (state === 'Failed' ? /fail/i.test(t.status || '') : testBucket(t) === want));
+    }
     if (lf.item === 'issue') {
       const inState = issueIn(state === 'Closed' ? 'closed' : 'open');
       return is.filter(i => inState(i) && (lf.sev === 'Gating' ? gatingIssue(i) : lf.sev === 'Non-gating' ? !gatingIssue(i) : true));
