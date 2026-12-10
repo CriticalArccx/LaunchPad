@@ -10,7 +10,8 @@ data and does the computations. Every 15 minutes, for each site, it:
 
 1. **Works out the Equipment Status Tracker** into the Output, Open Counts and
    LP_Data tabs. LP_Data also feeds the Schedule's readiness lookups and Power
-   Flow's level colours.
+   Flow's level colours. The tracker's own lines go in the **LP_EST_Data** tab
+   (ARC-694), laid out like LP_Data.
 2. **Builds the data LaunchPad reads:**
    - the Equipment Tracker data, in the **LP Equipment Data** tab;
    - the Dashboard data, in the **LP Dashboard Data** tab;
@@ -102,6 +103,23 @@ there keeps the Phase Rules tab, as before. The Run Log's **Data read**
 says which was used ("Equipment Tracker status: LaunchPad phase rules for
 Level 2; Phase Rules tab for Level 3, Level 4"). In shadow mode, the matrix
 tab then differs from the live one for those levels, as expected.
+
+**Equipment Status Tracker lines (ARC-694).** The engine also writes the
+tracker's statuses as lines, the way LP_Data holds the Schedule's: the
+**LP_EST_Data** tab, one line per asset per level, for the same assets as
+LP_Data.
+
+| Column | What it holds |
+| --- | --- |
+| Phase | Level 2, Level 3 or Level 4 |
+| Asset | the asset |
+| Status | the level's Overall Status, as in the Output tab (a link to the asset in CxAlloy) |
+| Duration | the asset type's hours for the level, as in LP_Data |
+| Rules | where the status came from: "LaunchPad phase rules" or "Phase Rules tab" |
+
+A site's own script doesn't make this tab, so shadow mode writes **Engine
+LP_EST_Data** and doesn't compare it. Nothing reads the tab yet: getting
+it into LaunchPad (Supabase) through the sync job is still to do.
 
 **Phase status conditions (ARC-682).** An Open item rules condition can test
 another phase's result for the same asset, for example "IF Level 2 status is
@@ -233,6 +251,7 @@ its results to **Engine ...** tabs in the site Sheet:
 - Engine Output
 - Engine Open Counts
 - Engine LP_Data
+- Engine LP_EST_Data (not compared: the site's own script doesn't make it)
 - Engine LP Equipment Data
 - Engine LP Dashboard Data
 - Engine LP Summary
@@ -310,7 +329,7 @@ fetching CxAlloy; only its computations stop.
    4. Save.
 3. **Switch the site to live** on the Engine's Sites tab, then click
    **Run selected site now**. The engine now writes Output, Open Counts,
-   LP_Data, LP Equipment Data, LP Dashboard Data and LP Summary.
+   LP_Data, LP_EST_Data, LP Equipment Data, LP Dashboard Data and LP Summary.
 4. **Redeploy the site's web app.** Go to **Deploy > Manage deployments >
    Edit (pencil) > Version: New version > Deploy**. Keep the same deployment,
    so the URL LaunchPad uses doesn't change.

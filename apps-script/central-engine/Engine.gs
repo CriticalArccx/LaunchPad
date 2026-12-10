@@ -9,6 +9,8 @@
  *
  *   1. Equipment Status Tracker: works out Output, Open Counts and LP_Data.
  *      LP_Data also feeds the Schedule's readiness lookups and Power Flow.
+ *      LP_EST_Data (ARC-694) holds the tracker's own lines the same way: one
+ *      per asset per level, from its phase rules in LaunchPad.
  *   2. Builds the data LaunchPad reads: the Equipment Tracker data and the
  *      Dashboard data, saved as JSON in the site Sheet, plus an LP Summary
  *      tab with the numbers behind the cards.
@@ -72,7 +74,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.11.0';
+const ENGINE_VERSION = '3.14.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -90,8 +92,8 @@ const SHADOW_DIFF_TAB = 'Shadow Diff';
 const SHADOW_DIFF_HEADERS = ['Run time', 'Site key', 'Engine version', 'Tab', 'Row key', 'Column', 'Site value', 'Engine value'];
 const SHADOW_DIFF_MAX_ROWS = 2000; // per site per run; a last row says how many more
 const OUTPUT_TABS = {
-  live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
-  shadow: { matrix: 'Engine Output', counts: 'Engine Open Counts', lp: 'Engine LP_Data', summary: 'Engine LP Summary', eqJson: 'Engine LP Equipment Data', dashJson: 'Engine LP Dashboard Data' }
+  live: { matrix: 'Output', counts: 'Open Counts', lp: 'LP_Data', est: 'LP_EST_Data', summary: 'LP Summary', eqJson: 'LP Equipment Data', dashJson: 'LP Dashboard Data' },
+  shadow: { matrix: 'Engine Output', counts: 'Engine Open Counts', lp: 'Engine LP_Data', est: 'Engine LP_EST_Data', summary: 'Engine LP Summary', eqJson: 'Engine LP Equipment Data', dashJson: 'Engine LP Dashboard Data' }
 };
 // Apps Script stops a run at 6 minutes. No new site is started after 4
 // minutes; the rest carry on in the next run.
@@ -271,6 +273,7 @@ function runSite_(site, opts) {
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
+    writeTab_(ss, tabs.est, out.estData);
     SpreadsheetApp.flush();
     assets = out.outputData.length - 1;
 
@@ -965,6 +968,9 @@ function computeEquipment_(inp) {
   const outHeaders = ['Asset', 'Area'];
   const countHeaders = ['Asset', 'Area'];
   const lpDataHeaders = ['Phase', 'Asset', 'Status', 'Duration'];
+  // The Equipment Status Tracker's lines (ARC-694), laid out as LP_Data's,
+  // with the rules each status came from.
+  const estDataHeaders = ['Phase', 'Asset', 'Status', 'Duration', 'Rules'];
   phases.forEach(phase => {
     const cats = activeCategories.filter(c => c.phase === phase);
     cats.forEach(cat => {
@@ -977,7 +983,7 @@ function computeEquipment_(inp) {
   countHeaders.push('Gating Issues Open', 'Gating Issues Closed', 'Non-Gating Issues Open', 'Non-Gating Issues Closed');
   countHeaders.push('L2 Overall Status', 'L3 Overall Status', 'L4 Overall Status');
 
-  const outputData = [outHeaders], countData = [countHeaders], lpData = [lpDataHeaders];
+  const outputData = [outHeaders], countData = [countHeaders], lpData = [lpDataHeaders], estData = [estDataHeaders];
   const tally = { assets: 0, openChk: 0, gatingOpen: 0, nonGatingOpen: 0, L2: {}, L3: {}, L4: {} };
   // Asset -> { L2: { color, icon }, ... } from the tracker's LaunchPad rules.
   const tones = {};
@@ -992,7 +998,8 @@ function computeEquipment_(inp) {
     // The tracker's status from LaunchPad's Equipment Status Tracker phase
     // rules (ARC-691) for each level that has them; the Phase Rules tab
     // otherwise. Either feeds the next level's "previous status" condition.
-    const fromEst = (name, s) => (inp.estReadiness && inp.estReadiness.status(name, asset)) || s;
+    const estSrc = {};
+    const fromEst = (name, s) => { const r = inp.estReadiness && inp.estReadiness.status(name, asset); estSrc[name] = r ? 'LaunchPad phase rules' : 'Phase Rules tab'; return r || s; };
     const l2 = fromEst('Level 2', determinePhaseStatus('L2', a, '', activeRules));
     const l3 = fromEst('Level 3', determinePhaseStatus('L3', a, l2.text, activeRules));
     const l4 = fromEst('Level 4', determinePhaseStatus('L4', a, l3.text, activeRules));
@@ -1048,6 +1055,9 @@ function computeEquipment_(inp) {
       lpData.push(['Level 2', asset, link(a, s2.text), dur('L2')]);
       lpData.push(['Level 3', asset, link(a, s3.text), dur('L3')]);
       lpData.push(['Level 4', asset, link(a, s4.text), dur('L4')]);
+      estData.push(['Level 2', asset, statusMap.L2, dur('L2'), estSrc['Level 2']]);
+      estData.push(['Level 3', asset, statusMap.L3, dur('L3'), estSrc['Level 3']]);
+      estData.push(['Level 4', asset, statusMap.L4, dur('L4'), estSrc['Level 4']]);
 
       tally.assets++;
       tally.openChk += openChk;
@@ -1071,7 +1081,7 @@ function computeEquipment_(inp) {
   phases.forEach(p => Object.keys(tally[p]).sort().forEach(res => summary.push(['Equipment', p + ' ' + res, tally[p][res]])));
   summary.push(['Engine', 'Version', ENGINE_VERSION], ['Engine', 'Built at', new Date().toISOString()]);
 
-  return { outputData: outputData, countData: countData, lpData: lpData, summary: summary, tones: tones };
+  return { outputData: outputData, countData: countData, lpData: lpData, estData: estData, summary: summary, tones: tones };
 }
 
 // ---------------------------------------------------------------------------
