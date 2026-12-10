@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.44.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.43.0...v1.44.0) (2026-12-10)
+
+
+### Features
+
+* **ARC-685:** Move activities button on the Schedule ([d034421](https://github.com/CriticalArccx/LaunchPad/commit/d0344211054623af1c86b3afe698598baeda7333))
+* **ARC-685:** Move activities button on the Schedule ([29bcb67](https://github.com/CriticalArccx/LaunchPad/commit/29bcb67eb39a10e9175bafddea46c59ed8c193d5))
+
 ## [1.43.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.42.0...v1.43.0) (2026-12-09)
 
 
