@@ -4036,6 +4036,8 @@ function openFeedbackModal(editId) {
     const f = __editingFeedback || {};
     const set = (id, v) => { document.getElementById(id).value = v || ''; };
     set('feedback-type', f.type);
+    const areaSel = document.getElementById('feedback-area');
+    if (f.area && areaSel && !Array.from(areaSel.options).some(o => o.value === f.area)) areaSel.add(new Option(f.area, f.area));
     set('feedback-area', f.area);
     set('feedback-title', f.title);
     set('feedback-details', f.details);
@@ -4081,6 +4083,9 @@ async function saveFeedback() {
     if (!row.type) return showFeedbackError('Pick a type: bug, idea, question or other.');
     if (!row.title) return showFeedbackError('Give it a short title.');
     if (old) row.supersedes_id = old.id;
+    // An edit keeps the fields this form doesn't show (Cx phase, asset,
+    // impact note, recommendation from the redesigned Feedback screen).
+    if (old) ['cx_phase', 'asset', 'impact_note', 'recommendation'].forEach(k => { if (old[k] != null && old[k] !== '') row[k] = old[k]; });
 
     const btn = document.getElementById('feedback-save-btn');
     btn.disabled = true;
