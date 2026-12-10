@@ -200,6 +200,10 @@ const SCHED_OUTS = ['ready', 'complete', 'open', 'warn', 'info', 'text'];
 // instead of the Status badge rules' keyword match. Values are badge tones.
 const SCHED_COLORS = [['success', 'Green'], ['inProgress', 'Yellow'], ['failure', 'Red'], ['partial', 'Blue'], ['neutral', 'Grey']];
 const schedIsColor = v => SCHED_COLORS.some(c => c[0] === v);
+// And its icon (ARC-689), drawn in the status's colour (css/launchpad-schedule.css).
+// 'none' hides the badge rules' icon; no icon set keeps it.
+const SCHED_ICONS = [['none', 'No icon'], ['check', '✓ Tick'], ['cross', '✕ Cross'], ['progress', '◐ In progress'], ['circle', '○ Circle'], ['clock', '⏱ Clock'], ['warn', '⚠ Warning'], ['info', 'ⓘ Info'], ['flag', '⚑ Flag'], ['lock', '🔒 Lock'], ['dash', '— Dash']];
+const schedIsIcon = v => SCHED_ICONS.some(c => c[0] === v);
 // Branches saved before ARC-677 ended in checks, each with its own outcome.
 // Each becomes branches that hold when the IF's conditions AND one of
 // those checks find something, most serious outcome first, then one with
@@ -249,7 +253,7 @@ function schedRulesToV2(raw) {
                         conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
                             .map((c, i) => Object.assign({}, c, { id: c.id || schedNid('cd') }, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
-                    }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedIsColor(b.color) ? { color: b.color } : {});
+                    }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedIsColor(b.color) ? { color: b.color } : {}, schedIsIcon(b.icon) ? { icon: b.icon } : {});
                 }))
             })),
             types: Array.isArray(r.types) ? r.types.map(String) : null,
@@ -735,16 +739,17 @@ function schedLineIsComplete(res) {
 // colour on the branch the line follows, or '' to use the Status badge
 // rules. Read from the rules in either status source, since the engine
 // writes the status from these same rules.
+function schedRuleBranch(activity, asset, res) {
+    if (!schedReady.loaded) return null;
+    if (res && !res.engine && res.branch) return res.branch;
+    const act = schedRuleFor(activity);
+    if (!act) return null;
+    const rec = schedReady.byNorm.get(schedNorm(asset));
+    if (!rec && !schedReady.seals.has(schedNorm(asset))) return null;
+    return schedEvalActivity(act, rec, asset).branch || null;
+}
 function schedRuleTone(activity, asset, res) {
-    if (!schedReady.loaded) return '';
-    let branch = res && !res.engine ? res.branch : null;
-    if (!branch) {
-        const act = schedRuleFor(activity);
-        if (!act) return '';
-        const rec = schedReady.byNorm.get(schedNorm(asset));
-        if (!rec && !schedReady.seals.has(schedNorm(asset))) return '';
-        branch = schedEvalActivity(act, rec, asset).branch;
-    }
+    const branch = schedRuleBranch(activity, asset, res);
     return branch && schedIsColor(branch.color) ? branch.color : '';
 }
 
@@ -847,7 +852,9 @@ function schedPaintReadiness() {
         }
         if (!schedReady.loaded) { cell.removeAttribute('data-lp-rules'); cell.removeAttribute('title'); return; }
         const res = schedReadinessForRow(row);
-        schedApplyRuleTone(cell, schedRuleTone(schedCellValue(row, 3), schedCellValue(row, 4), res));
+        const rb = schedRuleBranch(schedCellValue(row, 3), schedCellValue(row, 4), res);
+        schedApplyRuleTone(cell, rb && schedIsColor(rb.color) ? rb.color : '');
+        schedApplyRuleIcon(cell, rb && schedIsIcon(rb.icon) ? rb.icon : '');
         const w = (res && res.warnings) || [];
         const open = res && !res.noMatch && !res.ready;
         cell.setAttribute('data-lp-rules', open ? 'open' : res && res.complete ? 'complete' : 'ready');
@@ -889,6 +896,13 @@ function schedApplyRuleTone(cell, tone) {
         const b = scheduleValueBadge(cell.textContent.trim());
         if (b) cell.setAttribute('data-badge', b); else cell.removeAttribute('data-badge');
     }
+}
+
+// The rule's icon on the Status cell (ARC-689): data-lp-icon, drawn by CSS
+// in the cell's colour. Only on a cell that shows a status.
+function schedApplyRuleIcon(cell, icon) {
+    const shows = cell.getAttribute('data-lp-ready') === 'sheet' || !!cell.textContent.trim();
+    if (icon && shows) cell.setAttribute('data-lp-icon', icon); else cell.removeAttribute('data-lp-icon');
 }
 
 // A notice above the Schedule when readiness couldn't be loaded, with Retry.
