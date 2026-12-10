@@ -278,6 +278,32 @@ are expected to differ: the Shadow Diff tab lists them side by side
 comparison to review before going live. Output and Open Counts should
 still match.
 
+**Show the engine's tracker output in LaunchPad (ARC-692).** A project's
+Equipment Status Tracker can show the engine's results while the site is
+still in shadow mode (or once it is live), per project, without changing
+what the site serves:
+
+1. Run `sync/equipment_engine_data.sql` in Supabase once (all projects).
+2. In the site's Apps Script, add [`SiteReader.gs`](SiteReader.gs) and the
+   `lpEngineServe_` line at the top of `doGet`, then redeploy the web app
+   with a new version (step 5, parts 2 and 4). In shadow mode this changes
+   nothing the site already serves: there is no "LP Equipment Data" tab
+   yet, so the site's own code still answers. It only adds
+   `?action=getEngineEquipmentData`, which serves the newer of
+   **Engine LP Equipment Data** and **LP Equipment Data**.
+3. In LaunchPad, **Settings > Equipment Status Tracker > Status source**:
+   pick **Engine**. From the next sync (every 30 minutes), the sync job also
+   reads that action for this project into `launchpad_equipment_tracker_data`
+   (`engine_*` columns, beside the live data, never replacing it), and the
+   tracker shows it, marked "Engine output". Until it has synced, the
+   tracker shows the Sheet's own data with a note. Pick **Live** to switch
+   back at any time.
+
+The sync job's log says "engine output: synced N row(s)" for the project, or
+why not (for example, the site didn't return engine data because the
+`lpEngineServe_` line is missing). That doesn't fail the run. The Dashboard
+and Power Flow still read the live data.
+
 ## 4. Turn on the schedule (once)
 
 Click **LaunchPad Engine > Turn on schedule**.
