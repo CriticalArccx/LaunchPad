@@ -288,3 +288,13 @@ body.dark-mode .st-ds .st-moved [style*="color"]:not(button):not(.btn):not(input
 .st-kwadd .st-typein { flex: 1 1 auto; min-width: 0; }
 body.dark-mode .st-tgcol ul.st-kws li.st-kw { background: #23332a; color: #dcefdc; }
 body.dark-mode .st-kwx { color: #d8d5ce; }
+
+/* Equipment Status Tracker setup (ARC-702). */
+.st-ds .st-esettable td, .st-ds .st-esettable th { vertical-align: middle; }
+.st-ds .st-esettable table { table-layout: fixed; width: 100%; min-width: 720px; }
+.st-ds .st-esettable thead td:first-child { width: 180px; }
+.st-ds .st-esettable td .input { width: 100%; min-width: 0; box-sizing: border-box; }
+.st-ds .st-esettog { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.st-ds .st-esetgen { gap: 24px; align-items: flex-end; flex-wrap: wrap; }
+.st-ds .st-esetgen .input { width: 240px; }
+.st-ds .st-esetcolor { width: 44px; height: 32px; padding: 0; border: 1px solid #b2aea4; border-radius: 4px; cursor: pointer; background: none; }

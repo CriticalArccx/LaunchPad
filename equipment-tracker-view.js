@@ -1065,7 +1065,8 @@ export class EquipmentTrackerView extends HTMLElement {
 
     // Public alias matching the other views' openSettings() API — the
     // shell calls this instead of posting an OPEN_SETTINGS message now.
-    openSettings() { this.openSettingsModal(); }
+    // ARC-702: the tracker's setup is in Settings now, not this old popup.
+    openSettings() { if (typeof window.lpOpenSettings === 'function') window.lpOpenSettings('eqset'); else this.openSettingsModal(); }
 
     async loadSiteName() {
         try {
