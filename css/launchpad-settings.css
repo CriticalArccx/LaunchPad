@@ -260,20 +260,12 @@ body.dark-mode .st-ds .tdel { color: #f4b4a6; } body.dark-mode .st-ds .tdel:hove
 .st-progress > span { display: block; height: 100%; background: #4ebd4f; transition: width .2s; }
 body.dark-mode .st-progress { background: #2a2e31; }
 
-/* Cx Status colour on a rule's THEN (ARC-687): the picker and the preview chip
-   take the Schedule badge colours. */
-.st-ds .st-brcol { width: auto; }
-.st-ds .st-brcol.tone-success, .st-ds .st-tone.tone-success { background: #e2f3e8; color: #22663b; }
-.st-ds .st-brcol.tone-inProgress, .st-ds .st-tone.tone-inProgress { background: #fdf1dc; color: #6b4a07; }
-.st-ds .st-brcol.tone-failure, .st-ds .st-tone.tone-failure { background: #fce4e4; color: #a32a2a; }
-.st-ds .st-brcol.tone-partial, .st-ds .st-tone.tone-partial { background: #e3eefb; color: #1f4f8a; }
-.st-ds .st-brcol.tone-neutral, .st-ds .st-tone.tone-neutral { background: #eeece7; color: #4e4c46; }
-.st-ds .st-tone { display: inline-flex; padding: 1px 8px; border-radius: 9999px; font-weight: 600; }
-body.dark-mode .st-ds .st-brcol.tone-success, body.dark-mode .st-ds .st-tone.tone-success { background: #1e3a28; color: #9fd8b1; }
-body.dark-mode .st-ds .st-brcol.tone-inProgress, body.dark-mode .st-ds .st-tone.tone-inProgress { background: #3a3220; color: #f2c66d; }
-body.dark-mode .st-ds .st-brcol.tone-failure, body.dark-mode .st-ds .st-tone.tone-failure { background: #43201f; color: #f2a5a1; }
-body.dark-mode .st-ds .st-brcol.tone-partial, body.dark-mode .st-ds .st-tone.tone-partial { background: #1d2c40; color: #a8c7f0; }
-body.dark-mode .st-ds .st-brcol.tone-neutral, body.dark-mode .st-ds .st-tone.tone-neutral { background: #2a2e31; color: #d8d5ce; }
+/* A rule's status badge on its THEN and in the previews (ARC-693): the
+   design system StatusBadge (css/arclab-components.css). */
+.st-ds .st-brbadge { width: auto; }
+.st-ds .st-result .al-status, .st-ds .epv-row .al-status, .st-ds .st-pvbadge .al-status { white-space: normal; text-align: left; max-width: 100%; }
+.st-ds .st-pvbadge { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.st-ds .st-plain { font-weight: 600; }
 /* Schedule config sections shown in Settings (ARC-688). In the Schedule's
    popup they stay in the page (the popup's save still reads them) but hidden. */
 #schedule-config-modal [data-st-part], #schedule-config-modal [data-st-wrap] { display: none !important; }
@@ -284,25 +276,3 @@ body.dark-mode .st-ds .st-moved [data-st-part] + [data-st-part] { border-color: 
 /* The moved blocks carry the popup's inline light colours; in dark mode use the page's. */
 body.dark-mode .st-ds .st-moved [style*="background"]:not(button):not(.btn) { background: var(--lp-dark-page, #141718) !important; border-color: var(--lp-dark-border, #35342f) !important; }
 body.dark-mode .st-ds .st-moved [style*="color"]:not(button):not(.btn):not(input):not(select) { color: var(--lp-dark-text, #f3f2ee) !important; }
-
-/* Rule icon chip next to the THEN colour and in the preview (ARC-689). */
-.st-ds .st-bricon { width: auto; }
-.st-ds .st-ico { display: inline-block; width: 14px; height: 14px; flex: none; vertical-align: -2px; margin-right: 4px;
-  -webkit-mask: var(--lp-icon-m) center / contain no-repeat; mask: var(--lp-icon-m) center / contain no-repeat; background-color: currentColor; }
-.st-ds .st-result > .st-ico { width: 18px; height: 18px; padding: 0; margin: 0; }
-.st-ds .st-result > .st-ico.tone-success { color: #22663b; } .st-ds .st-result > .st-ico.tone-inProgress { color: #6b4a07; }
-.st-ds .st-result > .st-ico.tone-failure { color: #a32a2a; } .st-ds .st-result > .st-ico.tone-partial { color: #1f4f8a; } .st-ds .st-result > .st-ico.tone-neutral { color: #4e4c46; }
-.st-ds .st-result > .st-ico[class*="tone-"] { background: currentColor !important; }
-body.dark-mode .st-ds .st-result > .st-ico.tone-success { color: #9fd8b1; } body.dark-mode .st-ds .st-result > .st-ico.tone-inProgress { color: #f2c66d; }
-body.dark-mode .st-ds .st-result > .st-ico.tone-failure { color: #f2a5a1; } body.dark-mode .st-ds .st-result > .st-ico.tone-partial { color: #a8c7f0; } body.dark-mode .st-ds .st-result > .st-ico.tone-neutral { color: #d8d5ce; }
-.st-ds .st-tone .st-ico { background: currentColor !important; }
-.st-ds .st-ico[data-lp-icon="check"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="cross"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 4l8 8M12 4l-8 8' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="progress"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 2.5a5.5 5.5 0 0 0 0 11z' fill='black'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="circle"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="clock"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.75' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 4.75V8l2.25 1.5' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="warn"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 2.25L14.25 13.5H1.75z' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 6.5v3' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='8' cy='11.4' r='0.9' fill='black'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="info"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5.75' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M8 7.4v4' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='8' cy='5' r='0.9' fill='black'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="flag"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 14V2.5M4 3h7.5l-1.75 2.75L11.5 8.5H4' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="lock"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3.5' y='7' width='9' height='6.5' rx='1.25' fill='black'/%3E%3Cpath d='M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7' fill='none' stroke='black' stroke-width='1.75'/%3E%3C/svg%3E"); }
-.st-ds .st-ico[data-lp-icon="dash"] { --lp-icon-m: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8h9' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }

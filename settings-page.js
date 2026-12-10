@@ -123,6 +123,8 @@ const stUI = {
 const stEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const stIsAdmin = () => window.userRole === 'admin';
 const stClone = x => JSON.parse(JSON.stringify(x));
+// A design system StatusBadge (ARC-693), as HTML; plain text without ArcLab.
+const stBadge = (state, label) => window.ArcLab && ArcLab.createStatusBadge ? ArcLab.createStatusBadge(state, { label: String(label || ''), size: 'compact' }).outerHTML : `<span>${stEsc(label)}</span>`;
 // Which tree the rule editor works on (ARC-691): on Equipment Status Tracker
 // > Phase rules the tracker's own (draft.est.tree), else the Schedule's.
 const stEstScope = () => stUI.sec === 'eq';
@@ -1135,8 +1137,7 @@ function stOnChange(e) {
         case 'ctype': case 'level': case 'sev': stMut(d => { chk(d)[t.dataset.stc] = v; }); break;
         case 'cphase': stMut(d => { chk(d).phase = v; }); break;
         case 'bout': stMut(d => { stTree(d)[a].branches[b].out = SCHED_OUTS.includes(v) ? v : 'open'; }); break;
-        case 'bcolor': stMut(d => { const br = stTree(d)[a].branches[b]; if (schedIsColor(v)) br.color = v; else delete br.color; }); break;
-        case 'bicon': stMut(d => { const br = stTree(d)[a].branches[b]; if (schedIsIcon(v)) br.icon = v; else delete br.icon; }); break;
+        case 'bbadge': stMut(d => { const br = stTree(d)[a].branches[b]; delete br.color; delete br.icon; if (schedIsBadge(v)) br.badge = v; else delete br.badge; }); break;
     }
 }
 
@@ -1530,8 +1531,7 @@ function stSchedHtml(admin) {
                     <span class="then">THEN</span>
                     <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Complete: the line's work is done. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue. Text: the line shows only the text typed next to it (open if the text shows as a red Status badge)." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['complete', 'Complete'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)'], ['text', 'Text']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
                     ${o !== 'ready' && o !== 'complete' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="${o === 'text' ? 'Text to show ({n} = count found)' : 'Optional text ({n} = count found)'}" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
-                    <span class="cap">colour</span><select class="sel st-brcol${b.color ? ' tone-' + b.color : ''}" aria-label="${est ? 'Colour of the status in the Equipment Status Tracker for assets on this branch' : 'Colour of the Cx Status on the Schedule for lines on this branch'}" title="${est ? 'The colour the level\'s Overall Status shows in the Equipment Status Tracker for assets on this branch. Tracker colours: coloured by the status lists, as before.' : 'The colour the Cx Status shows on the Schedule for lines on this branch. Status badge rules: coloured by the keywords in Schedule config > Status badges, as before.'}" data-stc="bcolor" ${bda} data-fk="bc-${b.id}"${dis}>${[['', est ? 'Tracker colours' : 'Status badge rules']].concat(SCHED_COLORS).map(([v, l]) => `<option value="${v}"${(b.color || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
-                    ${est ? '' : `<span class="cap">icon</span>`}${est ? '' : `<select class="sel st-bricon" aria-label="Icon of the Cx Status on the Schedule for lines on this branch" title="The icon the Cx Status shows on the Schedule for lines on this branch, in its colour. Status badge rules: the badge's own icon, as before." data-stc="bicon" ${bda} data-fk="bi-${b.id}"${dis}>${[['', 'Status badge rules']].concat(SCHED_ICONS).map(([v, l]) => `<option value="${v}"${(b.icon || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.icon && b.icon !== 'none' ? `<span class="st-ico tone-${b.color || 'neutral'}" data-lp-icon="${b.icon}" aria-hidden="true"></span>` : ''}`}
+                    <span class="cap">badge</span><select class="sel st-brbadge" aria-label="${est ? 'Status badge in the Equipment Status Tracker for assets on this branch' : 'Cx Status badge on the Schedule for lines on this branch'}" title="${est ? 'The design system status badge the level\'s Overall Status shows in the Equipment Status Tracker for assets on this branch. Tracker colours: as before, from the status lists.' : 'The design system status badge the Cx Status shows on the Schedule for lines on this branch. Status badge rules: from the keywords in Schedule config > Status badges, as before.'}" data-stc="bbadge" ${bda} data-fk="bb-${b.id}"${dis}>${[['', est ? 'Tracker colours' : 'Status badge rules']].concat(SCHED_BADGES).map(([v, l]) => `<option value="${v}"${(b.badge || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.badge ? stBadge(b.badge, schedBadgeLabel(b.badge)) : ''}
                     ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
@@ -1592,7 +1592,7 @@ function stSchedHtml(admin) {
           <span class="cap">${path}</span>
           ${pv.noRule ? '<span class="cap">No rule for this activity, so the line shows Ready.</span>'
             : pv.noMatch ? '<span class="cap">This asset isn\'t in the project\'s CxAlloy data, so nothing can be checked and the line shows Ready.</span>'
-            : (pv.ready ? `<span class="ready">${pv.complete ? 'Complete' : 'Ready'}</span>` : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.branch && (schedIsColor(pv.branch.color) || schedIsIcon(pv.branch.icon)) ? `<span class="cap"><b>Cx Status:</b> <span class="st-tone tone-${pv.branch.color || 'neutral'}">${pv.branch.icon && pv.branch.icon !== 'none' ? `<span class="st-ico" data-lp-icon="${pv.branch.icon}" aria-hidden="true"></span>` : ''}${stEsc(schedIsColor(pv.branch.color) ? SCHED_COLORS.find(c => c[0] === pv.branch.color)[1] : 'Badge rules colour')}${schedIsIcon(pv.branch.icon) ? ' · ' + stEsc(SCHED_ICONS.find(c => c[0] === pv.branch.icon)[1]) : ''}</span></span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
+            : (pv.ready ? `<span class="ready">${pv.complete ? 'Complete' : 'Ready'}</span>` : '') + (pv.text ? `<span class="cap"><b>Shown on the Schedule:</b> ${stEsc(pv.text)}</span>` : '') + (pv.branch && schedBranchBadge(pv.branch) ? `<span class="cap st-pvbadge"><b>Cx Status:</b> ${stBadge(schedBranchBadge(pv.branch), pv.text || (pv.complete ? 'Complete' : pv.ready ? 'Ready' : schedBadgeLabel(schedBranchBadge(pv.branch))))}</span>` : '') + (pv.hits.length ? `<ul class="st-open-list">${pv.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${h.warn ? '<span class="lp-sr">Warning: </span>' : h.info ? '<span class="lp-sr">Info: </span>' : ''}${stEsc(h.text)}</li>`).join('')}</ul>` : '')}
         </div>`;
     }
     const preview = `<aside class="card preview" aria-labelledby="st-pv-h">
@@ -1611,8 +1611,8 @@ function stEstPreviewHtml(pv) {
     const rows = pv.levels.map(l => {
         if (!l.act) return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="cap">No rules here: the Sheet's Phase Rules give “${stEsc(l.sheet || '—')}”</span></div>`;
         if (l.noMatch) return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="cap">This asset isn't in the project's CxAlloy data, so no branch is followed (No Rule Matched / N/A).</span></div>`;
-        const c = l.branch && schedIsColor(l.branch.color) ? l.branch.color : '';
-        return `<div class="epv-row"><span class="mono">${l.ph}</span><span class="st-tone tone-${c || 'neutral'}">${stEsc(stEstWord(l))}</span><span class="cap">${l.branch ? stEsc(schedBranchText(l.branch)) : 'No branch matched'}${c ? '' : ' · tracker colours'}</span></div>`
+        const c = schedBranchBadge(l.branch);
+        return `<div class="epv-row"><span class="mono">${l.ph}</span>${c ? stBadge(c, stEstWord(l)) : `<span class="st-plain">${stEsc(stEstWord(l))}</span>`}<span class="cap">${l.branch ? stEsc(schedBranchText(l.branch)) : 'No branch matched'}${c ? '' : ' · tracker colours'}</span></div>`
             + (l.hits.length ? `<ul class="st-open-list">${l.hits.map(h => `<li class="${h.warn ? 'warn' : h.info ? 'info' : ''}">${stEsc(h.text)}</li>`).join('')}</ul>` : '');
     }).join('');
     return list + `<div class="pv-out" aria-live="polite">${rows}</div>`;
