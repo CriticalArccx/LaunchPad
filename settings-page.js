@@ -69,14 +69,21 @@ const ST_MODULES = [
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
 const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance',
-    cols: 'Schedule columns', dd: 'Dropdown lists', equiv: 'Equivalent activity statuses', resched: 'Reschedule trigger results', days: 'Included days and blackout dates', refresh: 'Status refresh schedule' };
-// Sections moved here from the Schedule's config popup (ARC-688), admins
-// only. Each shows the popup's own blocks (index.html, data-st-part), moved
-// into the page while shown and back into the (hidden) popup otherwise, so
-// the popup's fill and save code keeps working. Saved together by
-// saveScheduleSetup() (index.html).
-const ST_PARTS = { cols: ['layout'], dd: ['dropdowns'], equiv: ['equiv'], resched: ['resched'], days: ['days'], refresh: ['refresh'] };
-const ST_PART_NAV = [['cols', 'Columns'], ['dd', 'Dropdown lists'], ['equiv', 'Equivalent activities'], ['resched', 'Reschedule triggers'], ['days', 'Included &amp; blackout days'], ['refresh', 'Status refresh']];
+    gen: 'Schedule general settings' };
+// Schedule > General (ARC-690): the blocks moved here from the Schedule's
+// config popup (ARC-688), admins only, one card each on one page. They are
+// the popup's own blocks (index.html, data-st-part), moved into the page
+// while shown and back into the (hidden) popup otherwise, so the popup's
+// fill and save code keeps working. Saved together by saveScheduleSetup().
+const ST_PARTS = { gen: ['layout', 'dropdowns', 'equiv', 'resched', 'days', 'refresh'] };
+const ST_PART_LABELS = { layout: 'Columns', dropdowns: 'Dropdown lists', equiv: 'Equivalent activity statuses', resched: 'Reschedule trigger results', days: 'Included days and blackout dates', refresh: 'Status refresh schedule' };
+// The separate sections ARC-688 had: they open General at that card.
+const ST_PART_ALIAS = { cols: 'layout', dd: 'dropdowns', equiv: 'equiv', resched: 'resched', days: 'days', refresh: 'refresh' };
+function stSecAlias(sec) {
+    if (!ST_PART_ALIAS[sec]) return sec;
+    stUI.genFocus = ST_PART_ALIAS[sec];
+    return 'gen';
+}
 // The three phase rule cards (ARC-632): the group keys are SCHED_GROUPS'.
 // Checklist type groups (ARC-665), as the Sheet's Settings tab has them:
 // [key, label, the switch that turns the column on in the tracker config].
@@ -152,8 +159,9 @@ function lpOpenSettings(section, opts) {
     if (!section) {
         let back = null;
         try { back = sessionStorage.getItem('launchpad_settings_sec'); sessionStorage.removeItem('launchpad_settings_sec'); } catch (e) { /* storage blocked */ }
-        if (back && ST_TITLES[back]) section = back;
+        if (back) section = back;
     }
+    if (section) section = stSecAlias(section);
     if (section && ST_TITLES[section]) stUI.sec = section;
     if (!stIsAdmin() && stUI.sec === 'phase' && !section) stUI.sec = 'app';
     if (!stIsAdmin() && ST_PARTS[stUI.sec]) stUI.sec = 'app';
@@ -871,6 +879,7 @@ function stAction(a) {
 }
 
 function stGo(sec) {
+    sec = stSecAlias(sec);
     if (!ST_TITLES[sec]) return;
     stUI.sec = sec;
     stRender();
@@ -1235,7 +1244,7 @@ function stNavHtml(admin) {
     const link = (v, label, hint) => `<button type="button" class="st-link" data-st="nav" data-v="${v}" data-fk="nav-${v}">${label}<small>${hint}</small></button>`;
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
-        <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}${admin ? ST_PART_NAV.map(([k, l]) => b(k, l)).join('') : ''}
+        <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}${admin ? b('gen', 'General') : ''}
         ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('modules', 'Modules', 'opens window') : ''}
@@ -1243,7 +1252,7 @@ function stNavHtml(admin) {
       </nav>`;
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
-        <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}${admin ? ST_PART_NAV.map(([k, l]) => opt('sec:' + k, l)).join('') : ''}</optgroup>
+        <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}${admin ? opt('sec:gen', 'General') : ''}</optgroup>
         ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
@@ -1253,9 +1262,9 @@ function stNavHtml(admin) {
 
 // ---------- Sections moved from the Schedule's config popup (ARC-688) ----------
 function stPartsHtml(sec) {
-    const widths = sec === 'cols' ? `<div class="st-row"><span class="cap" style="flex: 1;">Column widths are set on the Schedule itself, by dragging each column's edge.</span><button type="button" class="btn btn-outline" data-st="setupWidths" data-fk="setupwidths">Change column widths</button></div>` : '';
-    return stBanner('Save schedule settings saves all of these together: columns, the dropdown table, equivalent activities, reschedule triggers, included and blackout days, and the status refresh schedule. LaunchPad then reloads to use them.')
-        + `<section class="card st-moved" aria-label="${stEsc(ST_TITLES[sec])}">${widths}</section>`;
+    const widths = `<div class="st-row"><span class="cap" style="flex: 1;">Column widths are set on the Schedule itself, by dragging each column's edge.</span><button type="button" class="btn btn-outline" data-st="setupWidths" data-fk="setupwidths">Change column widths</button></div>`;
+    return stBanner('Save schedule settings saves everything on this page together. LaunchPad then reloads to use it.')
+        + ST_PARTS[sec].map(p => `<section class="card st-moved" data-host="${p}" aria-label="${stEsc(ST_PART_LABELS[p])}">${p === 'layout' ? widths : ''}</section>`).join('');
 }
 // Fill the moved blocks from the loaded config once per visit (or again on
 // Discard), so moving between these sections keeps unsaved edits.
@@ -1266,13 +1275,20 @@ function stSetupFill(force) {
     stUI.setupFilled = true;
 }
 function stMountParts(sec) {
-    const host = document.querySelector('#st-ds .st-moved');
-    if (!host) return;
     stSetupFill();
-    ST_PARTS[sec].forEach(p => document.querySelectorAll(`[data-st-part="${p}"]`).forEach(n => {
-        if (!n.__stMark) { n.__stMark = document.createComment('st-part ' + p); n.parentNode.insertBefore(n.__stMark, n); }
-        host.appendChild(n);
-    }));
+    ST_PARTS[sec].forEach(p => {
+        const host = document.querySelector(`#st-ds .st-moved[data-host="${p}"]`);
+        if (!host) return;
+        document.querySelectorAll(`[data-st-part="${p}"]`).forEach(n => {
+            if (!n.__stMark) { n.__stMark = document.createComment('st-part ' + p); n.parentNode.insertBefore(n.__stMark, n); }
+            host.appendChild(n);
+        });
+    });
+    // Opened for one block (an old section link): show that card.
+    const f = stUI.genFocus;
+    stUI.genFocus = null;
+    const card = f && document.querySelector(`#st-ds .st-moved[data-host="${f}"]`);
+    if (card) setTimeout(() => card.scrollIntoView({ block: 'start' }), 0);
 }
 function stParkParts() {
     document.querySelectorAll('#st-ds [data-st-part]').forEach(n => {
