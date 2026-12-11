@@ -43,6 +43,13 @@
 .st-ds .tdel:hover { background: #fbe9e5; }
 .st-ds .t-acthead > .tdel, .st-ds .t-brhead > .tdel, .st-ds .t-leaf > .tdel { margin-left: auto; }
 .st-ds .tdel:focus-visible { outline: 2px solid #4ebd4f; }
+/* Move an IF branch up / down (ARC-718). */
+.st-ds .t-brhead > .st-mv { margin-left: auto; display: inline-flex; flex-direction: column; gap: 2px; flex: none; }
+.st-ds .t-brhead > .st-mv + .tdel { margin-left: 0; }
+.st-ds .st-mvb { all: unset; cursor: pointer; width: 22px; height: 14px; font-size: 9px; line-height: 14px; text-align: center; border-radius: 4px; color: #4e4c46; }
+.st-ds .st-mvb:hover { background: #e7e5df; }
+.st-ds .st-mvb:disabled { opacity: .3; cursor: default; background: none; }
+.st-ds .st-mvb:focus-visible { outline: 2px solid #4ebd4f; }
 .st-ds .st-typein { flex: 1 1 240px; width: auto; max-width: 420px; }
 .st-ds .stbuckets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 8px; }
 .st-ds .bk { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid #e7e5df; border-radius: 8px; background: #fbfaf8; }
@@ -253,6 +260,7 @@ body.dark-mode .st-ds .andtag { color: #9cc5e8; }
 body.dark-mode .st-ds .hitn { color: #f4b4a6; }
 body.dark-mode .st-ds .pill.when { background: #f3f2ee; color: #141718; }
 body.dark-mode .st-ds .st-banner.warn { background: #3a3220; color: #f2d58a; }
+body.dark-mode .st-ds .st-mvb { color: #d6d3cb; } body.dark-mode .st-ds .st-mvb:hover { background: #3a3833; }
 body.dark-mode .st-ds .tdel { color: #f4b4a6; } body.dark-mode .st-ds .tdel:hover { background: #3a2220; }
 
 /* Settings: resync progress. */
