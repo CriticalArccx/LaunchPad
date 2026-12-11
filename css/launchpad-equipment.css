@@ -33,7 +33,7 @@
 .eq-ds .ck-frz2{position:sticky;left:130px;z-index:2;justify-content:flex-start;background:inherit;border-right:1px solid #d6d3cb}
 .eq-ds .ck-headrow .ck-frz,.eq-ds .ck-headrow .ck-frz2{background:#1c1f21}
 .eq-ds .ck-subrow .ck-frz,.eq-ds .ck-subrow .ck-frz2{background:#f3f2ee}
-.eq-ds .ck-row{background:#fff;cursor:default}
+.eq-ds .ck-row{background:#fff;cursor:pointer}
 .eq-ds .ck-row:hover,.eq-ds .ck-row:hover .ck-frz,.eq-ds .ck-row:hover .ck-frz2{background:#f5faf5}
 .eq-ds .ck-row.sel,.eq-ds .ck-row.sel .ck-frz,.eq-ds .ck-row.sel .ck-frz2{background:#eaf6ea}
 .eq-ds .ck-row .ck-frz,.eq-ds .ck-row .ck-frz2{background:#fff}

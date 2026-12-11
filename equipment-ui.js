@@ -536,7 +536,7 @@ function eqViewHtml(list) {
         }).join('');
         const iss = eqIssues(r.row);
         const issCells = eqUI.groups.ISS ? `<span class="ck-c ck-gap"><span class="ck-sum ck-${r.gating + r.nonGating ? 'bad' : 'ok'}">${r.gating + r.nonGating}</span></span>` + Array.from({ length: maxI }, (_, i) => `<span class="ck-c">${tile(iss[i], 'issue')}</span>`).join('') : '';
-        return `<div class="ck-line ck-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};"><span class="ck-c ck-frz"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</span><span class="ck-c ck-frz2 ck-area">${eqEsc(r.area)}</span>${cells}${issCells}</div>`;
+        return `<div class="ck-line ck-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}"><span class="ck-c ck-frz"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</span><span class="ck-c ck-frz2 ck-area">${eqEsc(r.area)}</span>${cells}${issCells}</div>`;
     }).join('');
     return `${eqGroupToggles(true)}<div class="view-box eq-ck-box"><div class="ck" role="table" aria-label="Checklists by asset">${head}${sub}${rows}</div></div>
       <span class="lp-muted">Each level shows its gate checklist and overall status; press + on a level to open its support checklists (or issues), and − to close it. Pick an asset to see it on the right.</span>`;
