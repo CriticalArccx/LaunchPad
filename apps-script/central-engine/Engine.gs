@@ -88,9 +88,20 @@
  * when its type is one of LaunchPad's Gate checklist types (else has "Tag"
  * or "Gate" in it) and the level's Gate switch is on, and Support otherwise.
  * Tests are Level 4, Gate or Support by the L4 test keywords (ARC-701).
+ *
+ * Equivalent activities (ARC-717): a project whose Schedule activities aren't
+ * named Level 2/3/4 keeps its Open item rules under its own names
+ * ("Installation Verification"). For Level N the engine uses the rules'
+ * activity named "Level N", else the first one listed as equivalent to
+ * Level N in Settings > Schedule > Equivalent activities
+ * (launchpad_equivalent_activities), as the Schedule page maps activities to
+ * LP_Data's Level lines. The same for the tracker's phase rules. The
+ * "Phase Rules LP" and "Phase Rules" tabs are no longer required: a level
+ * with no rules anywhere gets "No Rule Matched / N/A" (LaunchPad shows
+ * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.19.0';
+const ENGINE_VERSION = '3.20.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -286,6 +297,9 @@ function runSite_(site, opts) {
 
     // 1. Equipment Status Tracker results.
     const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table, duration: durations.table });
+    // Levels with no rules anywhere (ARC-717).
+    const noRules = (tab, has, rest) => !has && rest.length ? '. No ' + tab + ' tab: ' + rest.join(', ') + ' show No Rule Matched' : '';
+    readNote += noRules('Phase Rules LP', inputs.phaseRulesLP, readiness.rest) + noRules('Phase Rules', inputs.phaseRules, readiness.estRest);
     const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, trackerCfg: tracker.why ? null : tracker.value, readiness: readiness.engine, estReadiness: readiness.est }));
     // Nothing is written from a partial read (ARC-707): STY4's first live
     // run read about half its Checklists tab while the site's fetch wrote it.
@@ -397,22 +411,31 @@ function readStatusLists_(tracker) {
 // none for Level 2, 3 or 4, so every level keeps the Phase Rules LP status.
 function readOpenItemRules_(siteKey, tracker, dash) {
   const r = readLaunchPadSetting_('launchpad_schedule_config', 'readiness_rules', siteKey);
-  if (r.why) return { engine: null, est: null, note: 'Phase Rules LP (' + r.why + ')', estNote: 'Phase Rules tab (' + r.why + ')' };
+  if (r.why) return { engine: null, est: null, rest: ['Level 2', 'Level 3', 'Level 4'], estRest: ['Level 2', 'Level 3', 'Level 4'], note: 'Phase Rules LP (' + r.why + ')', estNote: 'Phase Rules tab (' + r.why + ')' };
   // The Equipment Status Tracker's own tree (ARC-691), kept beside the
   // Schedule's in the same value.
   const estRaw = r.value && r.value.est && Array.isArray(r.value.est.tree) ? { version: 2, tree: r.value.est.tree } : null;
   // Tamper seals, only when a rule asks about them (ARC-681).
   const seals = rdRulesUseSeals_(r.value) || (estRaw && rdRulesUseSeals_(estRaw)) ? readSeals_(siteKey) : { rows: [] };
   const cfg = tracker.why ? null : tracker.value;
+  // Activities listed as equivalent to each level (ARC-717).
+  const eqRead = readLaunchPadSetting_('launchpad_equivalent_activities', 'activities_config', siteKey);
+  const equivalents = eqRead.why ? null : eqRead.value;
   const all = ['Level 2', 'Level 3', 'Level 4'];
-  const built = cfg_ => built_(buildReadiness_(cfg_, cfg, dash, seals.rows));
-  function built_(rd) { const levels = all.filter(rd.has); return { rd: levels.length ? rd : null, levels: levels, rest: all.filter(l => !rd.has(l)) }; }
+  const built = cfg_ => built_(buildReadiness_(cfg_, cfg, dash, seals.rows, { equivalents: equivalents }));
+  function built_(rd) {
+    const levels = all.filter(rd.has);
+    const named = l => { const a = rd.activityFor(l); return a && rdLow(a) !== rdLow(l) ? l + ' (as ' + a + ')' : l; };
+    return { rd: levels.length ? rd : null, levels: levels.map(named), rest: all.filter(l => !rd.has(l)) };
+  }
   const sch = built(r.value), est = estRaw ? built(estRaw) : { rd: null, levels: [], rest: all };
   const extra = (tracker.why ? ' (checklist types and status lists: LaunchPad built-in ones, ' + tracker.why + ')' : '') + (seals.note ? ' (' + seals.note + ')' : '');
   return {
     engine: sch.rd,
     est: est.rd,
-    note: !sch.rd ? 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad)'
+    rest: sch.rest,
+    estRest: est.rest,
+    note: !sch.rd ? 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad, nor for their equivalent activities' + (eqRead.why ? ': ' + eqRead.why : '') + ')'
       : 'Open item rules for ' + sch.levels.join(', ') + (sch.rest.length ? '; Phase Rules LP for ' + sch.rest.join(', ') : '') + extra,
     estNote: !est.rd ? 'Phase Rules tab (no Equipment Status Tracker phase rules in LaunchPad)'
       : 'LaunchPad phase rules for ' + est.levels.join(', ') + (est.rest.length ? '; Phase Rules tab for ' + est.rest.join(', ') : '')
@@ -622,8 +645,8 @@ function readSiteInputs_(ss, opts) {
   const missing = [];
   if (!inputs.settings) missing.push("'Settings'");
   if (!inputs.checklists) missing.push("'Checklists'");
-  if (!inputs.phaseRules) missing.push("'Phase Rules'");
-  if (!inputs.phaseRulesLP) missing.push("'Phase Rules LP'");
+  // No Phase Rules / Phase Rules LP tab is fine (ARC-717): a level with no
+  // rules in LaunchPad either gets "No Rule Matched / N/A".
   // No Asset Matrix tab is fine (ARC-711): Gate / Support by checklist type.
   if (missing.length) throw new Error('Site Sheet is missing tab(s): ' + missing.join(', '));
   return inputs;
@@ -1397,7 +1420,9 @@ const RD_PHASE_STATES = { 'Ready': 'ready', 'Complete': 'complete', 'Open item':
 const RD_LIST_KINDS = [['checklist', 'Checklists'], ['test', 'Tests'], ['issue', 'Issues'], ['seal', 'Tamper seals']];
 const rdRef_ = (item, x) => String((item === 'checklist' ? x.number || x.name : item === 'seal' ? x.seal_number : x.name || x.number) || '').trim();
 
-function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
+// opts.equivalents: { L2: [activity, ...], L3, L4 } from Settings > Schedule
+// > Equivalent activities (ARC-717).
+function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
   const tree = rdRulesTree_(rulesRaw);
   const groups = rdGroups_(trackerCfg);
   const buckets = { 'Open': groups.checklist.open, 'Closed': groups.checklist.ready, 'Cx complete': groups.checklist.closed };
@@ -1575,10 +1600,20 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
     return { branch: branch, out: out, shown: shown, text: text, bullets: bullets };
   };
 
-  const actFor = phaseName => tree.find(a => rdLow(a.name) === rdLow(phaseName)) || null;
+  // "Level N": the activity of that name, else the first listed as
+  // equivalent to Level N (ARC-717).
+  const eqv = (opts && opts.equivalents && typeof opts.equivalents === 'object') ? opts.equivalents : {};
+  const actFor = phaseName => {
+    const exact = tree.find(a => rdLow(a.name) === rdLow(phaseName));
+    if (exact) return exact;
+    const lv = /^level\s*([234])$/i.exec(String(phaseName || '').trim());
+    const names = lv && Array.isArray(eqv['L' + lv[1]]) ? eqv['L' + lv[1]].map(rdLow).filter(Boolean) : [];
+    return names.length ? tree.find(a => names.includes(rdLow(a.name))) || null : null;
+  };
   return {
     activities: tree.map(a => a.name),
     has: phaseName => !!actFor(phaseName),
+    activityFor: phaseName => { const a = actFor(phaseName); return a ? a.name : null; },
     // The followed branch's status badge ({ badge }, may be ''), or null
     // when the activity has no rules or no branch is followed.
     tone: (phaseName, asset) => {

@@ -63,6 +63,16 @@ The checklist types (Asset Matrix, when the Sheet has one: see section 2) and th
 still read from the site Sheet, and so are the Equipment Tracker's own Phase
 Rules for a level with no rules in LaunchPad. Durations need `sync/schedule_durations.sql` run once.
 
+**Activities not named Level 2/3/4 (ARC-717).** A project whose Schedule
+activities have their own names (for example "Installation Verification"
+and "Functional Performance Test") keeps its Open item rules under those
+names. For Level N the engine uses the rules' activity named "Level N",
+else the first one listed as equivalent to Level N in Settings > Schedule >
+Equivalent activities. The Schedule page reads LP_Data's Level lines for
+those activities through the same list. The Run Log shows which was used:
+"Open item rules for Level 2 (as Installation Verification), ...". The
+tracker's phase rules are matched the same way.
+
 **Schedule status from the Open item rules (ARC-680).** For each level that
 has an activity in **Settings > Schedule > Phase rules** ("Level 2",
 "Level 3" or "Level 4"), the engine follows the same branch LaunchPad
@@ -228,11 +238,12 @@ from what LaunchPad shows).
 
 The engine needs these tabs in the site Sheet:
 
-- **Required:** Settings (or Setup Page), Checklists and Phase Rules, plus
-  Phase Rules LP unless the site's Schedule phase rules are saved in
-  LaunchPad.
+- **Required:** Settings (or Setup Page) and Checklists.
 - **Read when present:** Equipment, Tests, Issues, Attributes, Projects,
-  Duration, Asset Matrix and Checklist Type Mapping.
+  Duration, Asset Matrix, Checklist Type Mapping, Phase Rules and Phase
+  Rules LP. Without the Phase Rules tabs (ARC-717), a level with no rules
+  gets "No Rule Matched / N/A" (LaunchPad shows Ready), and
+  the Run Log's "Data read" names those levels.
 
 **Without an Asset Matrix (ARC-711).** With an Asset Matrix that lists
 assets, the tracker covers only those assets, with the matrix's checklist
