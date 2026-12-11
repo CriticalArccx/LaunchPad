@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.58.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.57.1...v1.58.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-719:** an added line is one history row that opens to what was entered ([7d716fe](https://github.com/CriticalArccx/LaunchPad/commit/7d716fed67cbeb699f7f170f928ffd8f48276829))
+
+
+### Bug Fixes
+
+* **ARC-717:** engine runs don't overlap; longer retries; summary before JSON ([1b521cc](https://github.com/CriticalArccx/LaunchPad/commit/1b521cceb48d2e3e15d4b05c9155aa7268843767))
+* **ARC-717:** engine runs don't overlap; longer retries; summary first ([202cd1a](https://github.com/CriticalArccx/LaunchPad/commit/202cd1a76df60aaa91440deb2a53e2af00fe906d))
+* **ARC-719:** one person's edits within 2 minutes are one history row ([b397f29](https://github.com/CriticalArccx/LaunchPad/commit/b397f29764fecc205ec59ddc9ada248d145f4b83))
+* **ARC-719:** reschedule runs once; cleaner Schedule line history ([7f55d7e](https://github.com/CriticalArccx/LaunchPad/commit/7f55d7efa257d5e414bf105ecc566cf27f5cb316))
+* **ARC-719:** reschedule runs once; Schedule line history shows only the line's own changes ([b3ae1a8](https://github.com/CriticalArccx/LaunchPad/commit/b3ae1a81b790fe92f061abe6209786ec8bf06a18))
+
 ## [1.57.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.57.0...v1.57.1) (2026-12-11)
 
 
