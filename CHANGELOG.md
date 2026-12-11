@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.52.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.51.0...v1.52.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-706:** Schedule reads engine status (LP_Data) synced from the Sheet ([252f612](https://github.com/CriticalArccx/LaunchPad/commit/252f6123f8d3e00cdba6a1f0686f66530277027a))
+* **ARC-706:** Schedule reads engine status (LP_Data) synced from the Sheet ([e4caea0](https://github.com/CriticalArccx/LaunchPad/commit/e4caea04f79693efea3b7d51ae3bfac1057a291e))
+
 ## [1.51.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.50.0...v1.51.0) (2026-12-11)
 
 
