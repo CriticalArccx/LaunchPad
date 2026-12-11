@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.57.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.57.0...v1.57.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-717:** build engine JSON tabs in a new tab and swap in when complete ([01d700e](https://github.com/CriticalArccx/LaunchPad/commit/01d700e409e410a9ca7c0c10132e3fc1fbb3594e))
+* **ARC-717:** build engine JSON tabs in a new tab, swap in when complete ([ac299ca](https://github.com/CriticalArccx/LaunchPad/commit/ac299ca7de7bfea3b967a8d39bb7c677b58be02a))
+
 ## [1.57.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.56.1...v1.57.0) (2026-12-11)
 
 
