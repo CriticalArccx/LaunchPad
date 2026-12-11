@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.53.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.3...v1.53.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-710:** 'none exist' rule condition for checklists and tests ([ae17565](https://github.com/CriticalArccx/LaunchPad/commit/ae175651d0a872d9318440b6e872c34c29623fba))
+* **ARC-710:** 'none exist' rule condition for checklists and tests ([eec5cea](https://github.com/CriticalArccx/LaunchPad/commit/eec5cea4b59b97589d31e7e0fde3fad651ce4188))
+
 ## [1.52.3](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.2...v1.52.3) (2026-12-11)
 
 
