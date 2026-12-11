@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.54.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.53.0...v1.54.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-711:** Asset Matrix optional in the engine ([7506fd6](https://github.com/CriticalArccx/LaunchPad/commit/7506fd66a1872daff3f6f570d98018ed72187672))
+* **ARC-711:** engine runs without an Asset Matrix, Gate/Support by checklist type ([78197f8](https://github.com/CriticalArccx/LaunchPad/commit/78197f80cbc7fc03118c51c3f59f2d765b374b5d))
+
 ## [1.53.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.3...v1.53.0) (2026-12-11)
 
 
