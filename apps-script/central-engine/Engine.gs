@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.20.2';
+const ENGINE_VERSION = '3.21.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1510,9 +1510,16 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
   const ctg = trackerCfg && trackerCfg.checklistTypeGroups;
   const gateNames = ctg && typeof ctg === 'object' ? ['l2Gate', 'l3Gate', 'l4Gate'].reduce((a, k) => a.concat(Array.isArray(ctg[k]) ? ctg[k] : []), []).map(rdLow).filter(Boolean) : [];
   const gateTypes = gateNames.length ? new Set(gateNames) : null;
+  // A checklist's level (ARC-717): the level whose Gate or Support types
+  // (Phase rules > Checklist types) list its type, else L2/L3/L4 in its
+  // type or name. SAN's types ("Pre-Functional") name no level, so its
+  // checklists were in no level and every checklist rule saw none.
+  const typeLevel = new Map();
+  if (ctg && typeof ctg === 'object') ['2', '3', '4'].forEach(lv => ['l' + lv + 'Gate', 'l' + lv + 'Supp'].forEach(k => rdListNames_(ctg[k]).forEach(n => { if (!typeLevel.has(rdLow(n))) typeLevel.set(rdLow(n), lv); })));
+  const clLevel = c => typeLevel.get(rdLow(c.type_name || c.checklist_type)) || rdLevelOf(c);
   const gateOn = lv => !(trackerCfg && trackerCfg['showL' + String(lv).replace(/^L/i, '') + 'Gate'] === false);
   const isGate = c => {
-    const lv = rdLevelOf(c);
+    const lv = clLevel(c);
     if (lv && !gateOn(lv)) return false;
     const t = rdLow(c.type_name || c.checklist_type);
     return gateTypes ? gateTypes.has(t) : /\b(tag|gate)\b/.test(t);
@@ -1528,7 +1535,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
     const lv = String(lf.level || '').replace(/\D/g, '');
     if (lf.item === 'checklist') {
       const want = RD_CL_STATE[state] || 'Open';
-      return cl.filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c) && (state === 'Not Cx complete' ? clBucket(c) !== 'Cx complete' : clBucket(c) === want));
+      return cl.filter(c => clLevel(c) === lv && typeMatch(lf.ctype, c) && (state === 'Not Cx complete' ? clBucket(c) !== 'Cx complete' : clBucket(c) === want));
     }
     if (lf.item === 'test') {
       const want = state === 'Complete' ? 'Complete' : 'Open';
@@ -1567,7 +1574,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
   // Every checklist / test of a check's level and type, any status (schedLeafAll).
   const allOf = (lf, rec) => {
     const lv = String(lf.level || '').replace(/\D/g, '');
-    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c));
+    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => clLevel(c) === lv && typeMatch(lf.ctype, c));
     if (lf.item === 'test') return ((rec && rec.tests) || []).filter(t => (rdLevelOf(t) || '4') === lv && testTypeMatch(lf.ctype, t));
     return [];
   };

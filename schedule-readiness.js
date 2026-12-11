@@ -507,11 +507,24 @@ function schedGateOn(lv) {
 // A Gate checklist: its level's Gate is on and its type is a Gate type (set
 // in Phase rules, ARC-665), else, with none set, "Tag" or "Gate" in the name.
 function schedIsGateCl(c) {
-    const lv = schedLevelOf(c);
+    const lv = schedClLevel(c);
     if (lv && !schedGateOn(lv)) return false;
     const t = schedLow(c.type_name || c.checklist_type);
     const gates = schedGateTypes();
     return gates ? gates.has(t) : /\b(tag|gate)\b/.test(t);
+}
+// A checklist's level (ARC-717): the level whose Gate or Support types
+// (Phase rules > Checklist types) list its type, else L2/L3/L4 in its type
+// or name (schedLevelOf). Types such as "Pre-Functional" name no level.
+function schedClLevel(c) {
+    const g = schedReady.groupsConfig && schedReady.groupsConfig.checklistTypeGroups;
+    const t = schedLow(c && (c.type_name || c.checklist_type));
+    if (t && g && typeof g === 'object') {
+        for (const lv of ['2', '3', '4']) {
+            if (['l' + lv + 'Gate', 'l' + lv + 'Supp'].some(k => schedListNames(g[k]).some(n => schedLow(n) === t))) return lv;
+        }
+    }
+    return schedLevelOf(c);
 }
 // The checklist type names in an L2/L3/L4 Gate group (Phase rules,
 // checklistTypeGroups in the tracker config), or null if none are set.
@@ -617,7 +630,7 @@ function schedCondOp(c) {
 // Every checklist / test of a check's level and type on an asset, any status.
 function schedLeafAll(lf, rec) {
     const lv = String(lf.level || '').replace(/\D/g, '');
-    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c));
+    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => schedClLevel(c) === lv && schedTypeMatch(lf.ctype, c));
     if (lf.item === 'test') return ((rec && rec.tests) || []).filter(t => (schedLevelOf(t) || '4') === lv && schedTestTypeMatch(lf.ctype, t));
     return [];
 }
@@ -637,7 +650,7 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
         // Open / Ready to walk / Closed are the Phase rules checklist groups
         // (ARC-669). "Not Cx complete" is only on rules saved before then.
         const want = SCHED_CL_STATE[state] || 'Open';
-        return cl.filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c) && (() => {
+        return cl.filter(c => schedClLevel(c) === lv && schedTypeMatch(lf.ctype, c) && (() => {
             const b = schedClBucket(c, status);
             return state === 'Not Cx complete' ? b !== 'Cx complete' : b === want;
         })());
@@ -803,7 +816,7 @@ function schedEngineExtras(r, text) {
     const rec = schedReady.byNorm.get(schedNorm(r.asset));
     const ref = x => x.name || x.number || x.id || '';
     const list = (label, xs) => xs.length ? `${label}: ${xs.map(ref).filter(Boolean).join(', ') || xs.length}` : '';
-    const cl = ((rec && rec.checklists) || []).filter(c => schedLevelOf(c) === rule.lv);
+    const cl = ((rec && rec.checklists) || []).filter(c => schedClLevel(c) === rule.lv);
     if (rule.ready) { const t = list('Ready to walk CHK(s)', cl.filter(c => schedClBucket(c) === 'Closed')); if (t) out.info.push(t); }
     if (rule.closed) { const t = list('Closed CHK(s)', cl.filter(c => schedClBucket(c) === 'Cx complete')); if (t) out.info.push(t); }
     if (rule.nonGating) { const t = list('Open Non-Gating Issue(s)', ((rec && rec.issues) || []).filter(i => schedIssueOpen(i) && !schedGatingIssue(i))); if (t) out.open.push(t); }
@@ -867,7 +880,7 @@ function schedOpenByCat(rec, assetText) {
     const cl = (rec && rec.checklists) || [];
     const ts = (rec && rec.tests) || [];
     const is = (rec && rec.issues) || [];
-    const clOpen = lv => cl.filter(c => schedLevelOf(c) === lv && schedClBucket(c) === 'Open');
+    const clOpen = lv => cl.filter(c => schedClLevel(c) === lv && schedClBucket(c) === 'Open');
     out.chkL2 = clOpen('2'); out.chkL3 = clOpen('3'); out.chkL4 = clOpen('4');
     const notPassed = lv => ts.filter(t => (schedLevelOf(t) || '3') === lv && String(t.status || '').toLowerCase() !== 'passed');
     out.tstL3 = notPassed('3'); out.tstL4 = notPassed('4');
