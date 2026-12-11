@@ -59,7 +59,7 @@ site Sheet's result tabs. Settings read from LaunchPad so far:
 | Durations (ARC-658) | Settings > Schedule > Durations | LP_Data (the Duration on Schedule lines, "4 hours") | Duration |
 | Equipment Status Tracker phase rules (ARC-691) | Settings > Equipment Status Tracker > Phase rules | the tracker's L2 / L3 / L4 Overall Status, for each level (Level 2/3/4) that has rules | Phase Rules |
 
-The checklist types (Asset Matrix) and the other Settings tab values are
+The checklist types (Asset Matrix, when the Sheet has one: see section 2) and the other Settings tab values are
 still read from the site Sheet, and so are the Equipment Tracker's own Phase
 Rules for a level with no rules in LaunchPad. Durations need `sync/schedule_durations.sql` run once.
 
@@ -228,11 +228,27 @@ from what LaunchPad shows).
 
 The engine needs these tabs in the site Sheet:
 
-- **Required:** Settings (or Setup Page), Checklists, Phase Rules and
-  Asset Matrix, plus Phase Rules LP unless the site's Schedule phase rules
-  are saved in LaunchPad.
+- **Required:** Settings (or Setup Page), Checklists and Phase Rules, plus
+  Phase Rules LP unless the site's Schedule phase rules are saved in
+  LaunchPad.
 - **Read when present:** Equipment, Tests, Issues, Attributes, Projects,
-  Duration and Checklist Type Mapping.
+  Duration, Asset Matrix and Checklist Type Mapping.
+
+**Without an Asset Matrix (ARC-711).** With an Asset Matrix that lists
+assets, the tracker covers only those assets, with the matrix's checklist
+types per level. With no Asset Matrix tab, or one with no assets in it,
+every asset with checklists, tests or issues is covered, and each level has
+one Gate and one Support group (`L2 Gate CL 1`, `L2 Support CL 1`, ...),
+which the tracker shows as Gate CL and Support columns:
+
+- A checklist's level comes from its type name (`L2 ...`, `Level 2 ...`),
+  else its template (`L2` / `L3` in the name; an `i2` template is skipped),
+  else its name. Only Level 2 and 3 checklists are used; Level 4 is tests.
+- It is Gate when its type is one of the Gate checklist types in LaunchPad
+  (Settings > Schedule > Open item rules & checklist types > Checklist
+  types), or, with none set there, when its type name has "Tag" or "Gate"
+  in it; and that level's Gate switch is on. Otherwise it is Support.
+- Tests are Level 4, Gate or Support by the L4 test keywords (ARC-701).
 
 ## 2b. Example: STY4 (the STY4A API Database Sheet)
 
