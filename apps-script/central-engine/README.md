@@ -387,10 +387,21 @@ fetching CxAlloy; only its computations stop.
    Edit (pencil) > Version: New version > Deploy**. Keep the same deployment,
    so the URL LaunchPad uses doesn't change.
 5. **Check LaunchPad.** Open the site's Equipment Tracker and Dashboard. They
-   update after the next GitHub sync, within 30 minutes. If a run's Result
-   says the Output tab "read back N of M rows" (ARC-707), that run kept the
-   last good Equipment Tracker data. The next run normally fixes it; to fix
-   it now, click **Run selected site now**.
+   update after the next GitHub sync, within 30 minutes.
+
+   **Run Log errors that keep the last good data (ARC-707).** These runs
+   don't rebuild LP Equipment Data or LP Dashboard Data, so GitHub keeps
+   importing the last good copies:
+   - **"The site's data tabs changed while the engine read them"**: the
+     site's CxAlloy fetch was writing at the same time. Nothing was
+     written. The next run normally works; or click **Run selected site
+     now** once the fetch has finished.
+   - **"read back N of M rows"**: a read straight after the write came back
+     short. Run the site again.
+   - **"doesn't show what the engine wrote … another script wrote it"**: the
+     site's own `generateChecklistMatrix` is still running and overwriting
+     Output, Open Counts and LP_Data, which is where the Schedule's statuses
+     come from. Remove it (part 1 above), then run the site again.
 6. **Schedule status from the engine (ARC-706).** Run `sync/schedule_status_source.sql` (if not run yet) and `sync/lp_status.sql`
    in Supabase once (all projects). Then in LaunchPad, **Settings > Schedule >
    Status source**, pick **Engine**. From the next sync, the sync job reads

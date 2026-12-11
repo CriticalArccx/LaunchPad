@@ -258,6 +258,7 @@ function runSite_(site, opts) {
     // The data LaunchPad reads (from the API data tabs only), built first:
     // the Open item rules are worked out on it, as LaunchPad does.
     const read = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : []; };
+    const countsBefore = siteDataCounts_(ss);
     // With checklist numbers for the Open item rules' lists (ARC-681); the
     // copy LaunchPad reads leaves them out.
     const dashIds = computeDashboard_(read, site.projectId, { ids: true });
@@ -271,6 +272,10 @@ function runSite_(site, opts) {
     // 1. Equipment Status Tracker results.
     const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table, duration: durations.table });
     const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, readiness: readiness.engine, estReadiness: readiness.est }));
+    // Nothing is written from a partial read (ARC-707): STY4's first live
+    // run read about half its Checklists tab while the site's fetch wrote it.
+    const countsAfter = siteDataCounts_(ss);
+    if (countsAfter !== countsBefore) throw new Error("The site's data tabs changed while the engine read them (its CxAlloy fetch was writing), so nothing was written; the next run tries again. Rows before: " + countsBefore + '. After: ' + countsAfter + '.');
     writeTab_(ss, tabs.matrix, out.outputData);
     writeTab_(ss, tabs.counts, out.countData);
     writeTab_(ss, tabs.lp, out.lpData);
@@ -279,11 +284,13 @@ function runSite_(site, opts) {
     assets = out.outputData.length - 1;
 
     // 2. The data LaunchPad reads, from what the tabs now show.
-    // Output is read back only once it holds every row just written
-    // (ARC-707): a read straight after the write once came back with a
-    // block of rows missing, and the tracker lost those assets. If it stays
-    // short, this run stops here and the last good tracker data is kept.
-    const matrixRows = readBackRows_(read, tabs.matrix, out.outputData.length - 1);
+    // Output and LP_Data are read back only once they show what was just
+    // written (ARC-707): every row, and the engine's statuses. LP_Data is
+    // where the Schedule's statuses are read from. If either doesn't, this
+    // run stops here and the last good tracker and dashboard data are kept.
+    const statusCols = out.outputData[0].map((h, i) => (i === 0 || /Overall Status$/.test(String(h))) ? i : -1).filter(i => i > -1);
+    const matrixRows = readBackRows_(read, tabs.matrix, out.outputData, statusCols);
+    readBackRows_(read, tabs.lp, out.lpData, [0, 1, 2]);
     const eqPayload = computeEquipmentPayload_(name => name === tabs.matrix ? matrixRows : read(name), tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
     writeJsonTab_(ss, tabs.eqJson, eqPayload);
     writeJsonTab_(ss, tabs.dashJson, dash);
@@ -461,20 +468,50 @@ function writeTab_(ss, name, rows, opts) {
   }
 }
 
-// A tab just written, read back once it shows at least `want` rows below the
-// header with something in the first column (ARC-707). Tries 3 times, 3
-// seconds apart; throws if it is still short, so nothing is built from a
-// partial copy.
-function readBackRows_(read, name, want, opts) {
+// What a cell the engine wrote shows: the label of its =HYPERLINK(...), else
+// the value itself. A label may come as pieces joined with & (Sheets splits
+// text over 255 characters that way).
+function shownText_(v) {
+  const s = String(v == null ? '' : v);
+  const m = /^=HYPERLINK\(\s*"(?:[^"]|"")*"\s*,\s*((?:"(?:[^"]|"")*"\s*&?\s*)+)\)$/i.exec(s);
+  if (!m) return s;
+  return (m[1].match(/"(?:[^"]|"")*"/g) || []).map(p => p.slice(1, -1).replace(/""/g, '"')).join('');
+}
+
+// A tab just written, read back (ARC-707). Returns its rows once they show
+// what the engine wrote: every row, and on the key columns (cols) the same
+// text. Tries 3 times, 3 seconds apart, then throws, so nothing is built from
+// a partial copy or from another script's copy:
+//  - short: a read straight after the write once came back with a block of
+//    rows missing;
+//  - different: the site's own generateChecklistMatrix, still running,
+//    wrote Output, Open Counts and LP_Data over the engine's.
+function readBackRows_(read, name, written, cols, opts) {
   const o = Object.assign({ tries: 3, waitMs: 3000, sleep: ms => Utilities.sleep(ms), flush: () => SpreadsheetApp.flush() }, opts || {});
-  let got = 0;
+  const want = written.length - 1;
+  let got = 0, differ = 0;
   for (let t = 1; t <= o.tries; t++) {
     if (t > 1) { o.sleep(o.waitMs); o.flush(); }
     const rows = read(name);
     got = rows.slice(1).filter(r => String(r[0] || '').trim() !== '').length;
-    if (got >= want) return rows;
+    differ = 0;
+    if (got >= want) {
+      for (let r = 1; r < written.length; r++) {
+        if (cols.some(c => shownText_(written[r][c]).trim() !== String((rows[r] || [])[c] == null ? '' : rows[r][c]).trim())) differ++;
+      }
+      if (!differ) return rows;
+    }
   }
-  throw new Error("The '" + name + "' tab read back " + got + ' of ' + want + ' rows after ' + o.tries + ' tries, so the Equipment Tracker data was not rebuilt (the last good copy is kept). Run the site again.');
+  if (got < want) throw new Error("The '" + name + "' tab read back " + got + ' of ' + want + ' rows after ' + o.tries + ' tries, so the Equipment Tracker and Dashboard data were not rebuilt (the last good copies are kept). Run the site again.');
+  throw new Error("The '" + name + "' tab doesn't show what the engine wrote (" + differ + ' of ' + want + " rows differ): another script wrote it. Is the site's own generateChecklistMatrix still running (the call at the end of fetchAndUpdateCxAlloyData, or a trigger)? Remove it, then run the site again. The Equipment Tracker and Dashboard data were not rebuilt.");
+}
+
+// The site's CxAlloy data tabs, as row counts (ARC-707). Taken before and
+// after the engine reads them: if they changed, the site's fetch was writing
+// while the engine read, and what was read may be partial.
+const SITE_DATA_TABS = ['Equipment', 'Checklists', 'Tests', 'Issues', 'Asset Matrix'];
+function siteDataCounts_(ss) {
+  return SITE_DATA_TABS.map(n => { const sh = ss.getSheetByName(n); return n + ' ' + (sh ? sh.getLastRow() : 'no tab'); }).join(', ');
 }
 
 // Number of rows that differ between the site's own tab and the engine's tab,
@@ -1889,4 +1926,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
