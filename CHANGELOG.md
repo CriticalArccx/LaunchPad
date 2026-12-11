@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.55.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.54.1...v1.55.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-713:** new logo on sign-in, project picker, project cards and PDF export; header logo a touch smaller ([bdd66f3](https://github.com/CriticalArccx/LaunchPad/commit/bdd66f363bf413b74f6a95712f1bd972fef765de))
+* **ARC-713:** new transparent CriticalArc logo across LaunchPad ([df20e54](https://github.com/CriticalArccx/LaunchPad/commit/df20e5499844257802251b05c5478b2b7a1f1b68))
+* **ARC-713:** new transparent CriticalArc logo in the header, with a dark mode version ([492763d](https://github.com/CriticalArccx/LaunchPad/commit/492763d9536398bb0aff25af9de5fe0332ed22fb))
+
 ## [1.54.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.54.0...v1.54.1) (2026-12-11)
 
 
