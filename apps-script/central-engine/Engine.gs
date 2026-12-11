@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.20.1';
+const ENGINE_VERSION = '3.20.2';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -497,12 +497,32 @@ function writeTab_(ss, name, rows, opts) {
   const o = Object.assign({ empty: 'No data found.', bold: true }, opts || {});
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
-  sh.clear();
-  if (rows.length > 1) {
-    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows.map(r => r.map(asText_)));
-    if (o.bold) sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
-  } else {
-    sh.getRange('A1').setValue(o.empty);
+  const values = rows.map(r => r.map(asText_));
+  withRetry_(() => {
+    sh.clear();
+    if (rows.length > 1) {
+      sh.getRange(1, 1, rows.length, rows[0].length).setValues(values);
+      if (o.bold) sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
+    } else {
+      sh.getRange('A1').setValue(o.empty);
+    }
+  });
+}
+
+// Runs a write again when Sheets times out or has a passing service error
+// (ARC-717): SAN's Sheet timed out writing its dashboard data once. Three
+// tries, 5 then 10 seconds apart; any other error is thrown at once. The
+// writes it wraps clear the tab first, so a second try starts clean.
+function withRetry_(fn, opts) {
+  const o = Object.assign({ tries: 3, waitMs: 5000, sleep: ms => Utilities.sleep(ms) }, opts || {});
+  for (let t = 1; ; t++) {
+    try {
+      return fn();
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      if (t >= o.tries || !/timed out|service error|try again/i.test(msg)) throw err;
+      o.sleep(o.waitMs * t);
+    }
   }
 }
 
@@ -2050,9 +2070,11 @@ function writeJsonTab_(ss, name, obj) {
   for (let i = 0; i < json.length; i += JSON_PIECE) rows.push(['|' + json.slice(i, i + JSON_PIECE)]);
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
-  sh.clear();
-  sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);
+  withRetry_(() => {
+    sh.clear();
+    sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);
+  });
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_, withRetry_ };
