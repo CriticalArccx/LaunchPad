@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.52.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.0...v1.52.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-707:** check engine inputs and outputs before LaunchPad imports them ([36ac839](https://github.com/CriticalArccx/LaunchPad/commit/36ac839b5dea46a14745775a4cc5d778fef4af67))
+* **ARC-707:** engine keeps the last good tracker data if Output reads back short ([fb8e153](https://github.com/CriticalArccx/LaunchPad/commit/fb8e153f17509b076210e1c863a62354e6ecbb64))
+* **ARC-707:** engine never publishes partial or overwritten data to LaunchPad ([80e85d1](https://github.com/CriticalArccx/LaunchPad/commit/80e85d12048deead94d004ae9308128330ea9471))
+
 ## [1.52.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.51.0...v1.52.0) (2026-12-11)
 
 
