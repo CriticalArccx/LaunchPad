@@ -37,7 +37,7 @@ body.dark-mode .lp-ds .filter-dock, body.dark-mode .lp-ds .kcol, body.dark-mode 
 body.dark-mode .lp-ds .g-head, body.dark-mode .lp-ds .lp-cal-dow, body.dark-mode .lp-ds .cal-day.out, body.dark-mode .lp-ds .cal-ev,
 body.dark-mode .lp-ds .br-tl-head, body.dark-mode .lp-ds .mx-headrow, body.dark-mode .lp-ds .ck-subrow, body.dark-mode .lp-ds .ck-subrow .ck-frz,
 body.dark-mode .lp-ds .ck-subrow .ck-frz2, body.dark-mode .lp-ds .ck-id, body.dark-mode .lp-ds .tr-grp-head, body.dark-mode .lp-ds .lp-dist-bar,
-body.dark-mode .lp-ds .br-msi-bar, body.dark-mode #sched-drawer .lp-drawer-asset, body.dark-mode #sched-drawer .fb-ro {
+body.dark-mode .lp-ds .br-msi-bar, body.dark-mode #sched-drawer .lp-drawer-asset, body.dark-mode #sched-drawer .fb-ro, body.dark-mode #sched-drawer .lp-hist-fields {
   background: var(--dk-raised) !important; border-color: var(--dk-border) !important;
 }
 body.dark-mode .lp-ds .kcol-head, body.dark-mode .lp-ds .g-row, body.dark-mode .lp-ds .eq-table td, body.dark-mode .lp-ds .tr-row,
@@ -105,3 +105,4 @@ body.dark-mode .search-nav-btn, body.dark-mode .lp-ds .search-nav-btn { backgrou
 body.dark-mode .eq-ds .ck-row .ck-frz, body.dark-mode .eq-ds .ck-row .ck-frz2, body.dark-mode .eq-ds .ck-area, body.dark-mode .eq-ds .mx-tag,
 body.dark-mode .eq-ds .mx-row .mx-cell, body.dark-mode .eq-ds .ck-c.ck-frz * { color: var(--dk-text) !important; }
 body.dark-mode .eq-ds .ck-gap, body.dark-mode .eq-ds .mx-gap { border-left-color: var(--dk-border) !important; }
+body.dark-mode #sched-drawer details.lp-hist > summary::after { border-color: var(--dk-text2); }

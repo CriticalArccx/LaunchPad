@@ -470,6 +470,16 @@ html body #schedule-view .add-rows-btn { display: none !important; }
 #sched-drawer .lp-hist { display: flex; flex-direction: column; }
 #sched-drawer .lp-hist > span:first-child { font-size: 14px; line-height: 1.5; }
 #sched-drawer .lp-hist .lp-muted { font-size: 12px; }
+/* A line being added: one row that opens to what was entered (ARC-719). */
+#sched-drawer details.lp-hist > summary { display: flex; flex-direction: column; position: relative; padding-right: 24px; list-style: none; cursor: pointer; border-radius: 4px; }
+#sched-drawer details.lp-hist > summary::-webkit-details-marker { display: none; }
+#sched-drawer details.lp-hist > summary > span:first-child { font-size: 14px; line-height: 1.5; }
+#sched-drawer details.lp-hist > summary::after { content: ''; position: absolute; right: 6px; top: 6px; width: 6px; height: 6px; border-right: 1.5px solid #6a675f; border-bottom: 1.5px solid #6a675f; transform: rotate(45deg); }
+#sched-drawer details.lp-hist[open] > summary::after { top: 10px; transform: rotate(-135deg); }
+#sched-drawer details.lp-hist > summary:focus-visible { outline: 2px solid #358537; outline-offset: 2px; }
+#sched-drawer .lp-hist-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 6px 0 2px; padding: 8px 12px; border-radius: 6px; background: #f3f2ee; }
+#sched-drawer .lp-hist-fields dt { font-size: 12px; line-height: 1.5; color: #6a675f; }
+#sched-drawer .lp-hist-fields dd { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 #sched-drawer .lp-drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 16px; border-top: 1px solid #e7e5df; margin-top: auto; }
 #sched-drawer .lp-drawer-open { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; border: 1.5px solid #d6d3cb; background: #ffffff; }
 #sched-drawer .lp-drawer-open[hidden] { display: none; }
