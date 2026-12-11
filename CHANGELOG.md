@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.51.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.50.0...v1.51.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-702:** tracker phase setup & toggles in Settings ([990a472](https://github.com/CriticalArccx/LaunchPad/commit/990a4728c8e81721c080e04911db6dab791d000e))
+* **ARC-702:** tracker phase setup & toggles in Settings, not the old tracker ([4e03897](https://github.com/CriticalArccx/LaunchPad/commit/4e038977c311a5eb6f31e1e45bc25d9c1055d37f))
+* **ARC-705:** Modules, The Bridge and Tamper Seals settings in Settings ([c33e921](https://github.com/CriticalArccx/LaunchPad/commit/c33e921b9c3215e6e4877d25a3c9160f2275e057))
+* **ARC-705:** Modules, The Bridge and Tamper Seals settings in Settings ([a0d2ac1](https://github.com/CriticalArccx/LaunchPad/commit/a0d2ac1ced1217e1bebefa3bf1a2afec2090974a))
+
 ## [1.50.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.49.0...v1.50.0) (2026-12-10)
 
 
