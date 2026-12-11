@@ -1493,7 +1493,8 @@ function stOnChange(e) {
         case 'phcolor': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.colors[t.dataset.p + '|' + schedLow(t.dataset.v)] = v; stUI.phase.status = ''; stRender(); } break;
         case 'source': stSetSource(v); break;
         case 'esource': stSetEqSource(v); break;
-        case 'cop': stMut(d => { const x = chk(d); if (x) x.op = v === 'none' ? 'none' : 'any'; }); break;
+        // any / no / none exist (ARC-710: checklists and tests only).
+        case 'cop': stMut(d => { const x = chk(d); if (x) x.op = schedCondOp(Object.assign({}, x, { op: v })); }); break;
         case 'clist': stMut(d => { const x = chk(d); if (x) { if (t.checked) delete x.list; else x.list = false; } }); break;
         case 'cjoin': stMut(d => { const x = chk(d); if (x) x.join = SCHED_JOINS[v] ? v : 'and'; }); break;
         case 'kind': stMut(d => {
@@ -1507,6 +1508,8 @@ function stOnChange(e) {
             if (x.item === 'phase') { x.phase = x.phase || stPrevPhase(stTree(d), stTree(d)[a].name); x.list = false; delete x.level; delete x.ctype; delete x.sev; }
             else delete x.phase;
             if (x.item === 'checklist') { x.ctype = x.ctype || 'Any type'; x.level = x.level === 'L3' ? 'L3' : 'L2'; delete x.sev; }
+            // "none exist" is for checklists and tests only (ARC-710).
+            if (x.op === 'empty' && !SCHED_EMPTY_ITEMS.includes(x.item)) x.op = 'none';
         }); break;
         case 'stateTog': stMut(d => {
             // At least one state stays ticked; kept in the list's order.
@@ -1908,7 +1911,7 @@ function stSchedHtml(admin) {
                     ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">type</span><select class="sel" aria-label="${lf.item === 'test' ? 'Test type (by title keyword)' : 'Checklist type'}" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? (lf.level === 'L3' ? ['L3', 'L4'] : ['L4']) : ['L2', 'L3'], lf.level || (lf.item === 'test' ? 'L4' : 'L2'))}</select>` : ''}
-                    <span class="cap">is</span>${stStatesHtml(lf, da, dis)}`;
+                    ${lf.op === 'empty' && SCHED_EMPTY_ITEMS.includes(lf.item) ? '<span class="cap" title="Holds when the asset has no checklists / tests of this type at this level, whatever their status">at all, any status</span>' : `<span class="cap">is</span>${stStatesHtml(lf, da, dis)}`}`;
     const acts = T.map((a, ai) => {
         const isOpen = !!S.open[a.id];
         const nl = a.branches.reduce((n, b) => n + ((b.conds && b.conds.length) || 0), 0);
@@ -1924,9 +1927,9 @@ function stSchedHtml(admin) {
                 : b.conds && b.conds.length ? `<span class="st-conds">${b.conds.map((c, ci) => {
                     const cda = `${bda} data-l="c${ci}"`;
                     return `<span class="st-cond">${ci ? `<select class="sel st-join" aria-label="How this condition joins the one above" title="AND: both hold. OR: only one holds, not both. AND/OR: either or both hold." data-stc="cjoin" ${cda} data-fk="cj-${ci}-${b.id}"${dis}>${Object.keys(SCHED_JOINS).map(k => `<option value="${k}"${(c.join || 'and') === k ? ' selected' : ''}>${SCHED_JOINS[k]}</option>`).join('')}</select>` : ''}`
-                        + `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${cda} data-fk="cop-${ci}-${b.id}"${dis}><option value="any"${c.op !== 'none' ? ' selected' : ''}>any</option><option value="none"${c.op === 'none' ? ' selected' : ''}>no</option></select>`
+                        + `<select class="sel" aria-label="Condition holds when the check finds" data-stc="cop" ${cda} data-fk="cop-${ci}-${b.id}"${dis}><option value="any"${c.op !== 'none' && c.op !== 'empty' ? ' selected' : ''}>any</option><option value="none"${c.op === 'none' ? ' selected' : ''}>no</option>${SCHED_EMPTY_ITEMS.includes(c.item) ? `<option value="empty"${c.op === 'empty' ? ' selected' : ''}>none exist</option>` : ''}</select>`
                         + checkCtl(c, cda, k => `data-fk="${k}-c${ci}-${b.id}"`, a.name)
-                        + `<label class="st-stchk st-clist" title="List what this condition finds on the Schedule, and count it in {n}"><input type="checkbox" data-stc="clist" ${cda} data-fk="cl-${ci}-${b.id}"${c.op !== 'none' && c.list !== false ? ' checked' : ''}${c.op === 'none' ? ' disabled' : ''}${dis}>list</label>`
+                        + `<label class="st-stchk st-clist" title="List what this condition finds on the Schedule, and count it in {n}"><input type="checkbox" data-stc="clist" ${cda} data-fk="cl-${ci}-${b.id}"${c.op !== 'none' && c.op !== 'empty' && c.list !== false ? ' checked' : ''}${c.op === 'none' || c.op === 'empty' ? ' disabled' : ''}${dis}>list</label>`
                         + (admin && b.conds.length > 1 ? `<button type="button" class="tdel" aria-label="Remove this condition" data-st="delCond" ${bda} data-c="${ci}">×</button>` : '') + '</span>';
                 }).join('')}${admin ? `<span class="st-cond"><button type="button" class="addbtn" data-st="addCond" ${bda} data-fk="ca-${b.id}">+ Add condition</button></span>` : ''}</span>`
                 : `<span class="vbox">${stEsc(b.field)} is ${stEsc(b.value)}</span><span class="cap">(set before IFs tested checks; still used)</span>${admin ? `<button type="button" class="btn btn-outline" data-st="condNew" ${bda} data-fk="cn-${b.id}">Use a check instead</button>` : ''}`;

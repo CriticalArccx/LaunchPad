@@ -19,7 +19,9 @@
 //       tree: [ { id, name: "<activity>", branches: [
 //                 { id, kind: "if"|"else"|"always",
 //                   conds: [ { id, item: "checklist"|"test"|"issue"|"seal"|"phase", ctype, level, sev, phase,
-//                              states: [...], op: "any"|"none", join: "and"|"xor"|"or" } ],
+//                              states: [...], op: "any"|"none"|"empty", join: "and"|"xor"|"or" } ],
+//                              (op "empty", ARC-710: checklists and tests only; holds
+//                              when the asset has none of that level and type at all)
 //                   out: "ready"|"complete"|"open"|"warn"|"info"|"text", text } ] } ],
 //                 (ARC-677; saves before then ended each branch in checks
 //                 with their own outcome, "leaves", and are converted on load)
@@ -285,7 +287,7 @@ function schedTreeToV2(list) {
                         // An IF's checks (ARC-676), joined by AND / OR. Rules
                         // saved before then have one "cond".
                         conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
-                            .map((c, i) => Object.assign({}, c, { id: c.id || schedNid('cd') }, schedLeafStatesNorm(c), { op: c.op === 'none' ? 'none' : 'any', join: i && SCHED_JOINS[c.join] ? c.join : 'and' })),
+                            .map((c, i) => { const x = Object.assign({}, c, { id: c.id || schedNid('cd') }, schedLeafStatesNorm(c)); return Object.assign(x, { op: schedCondOp(x), join: i && SCHED_JOINS[c.join] ? c.join : 'and' }); }),
                         leaves: raw.map(l => { const x = Object.assign({ id: l.id || schedNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, schedLeafStatesNorm(l)); delete x.text; return x; })
                     }, SCHED_OUTS.includes(b.out) && !raw.length ? { out: b.out } : {}, own.trim() ? { text: own } : {}, schedBranchBadge(b) ? { badge: schedBranchBadge(b) } : {});
                 }))
@@ -436,14 +438,19 @@ const SCHED_JOINS = { and: 'AND', xor: 'OR', or: 'AND/OR' };
 function schedCondsHold(conds, rec, assetText, status) {
     const groups = [];
     conds.forEach((c, i) => { if (!i || c.join !== 'and') groups.push({ join: c.join, list: [] }); groups[groups.length - 1].list.push(c); });
-    const holds = c => { const n = schedLeafHits(c, rec, assetText, status).length; return c.op === 'none' ? n === 0 : n > 0; };
+    const holds = c => {
+        if (c.op === 'empty') return schedLeafAll(c, rec).length === 0;
+        const n = schedLeafHits(c, rec, assetText, status).length;
+        return c.op === 'none' ? n === 0 : n > 0;
+    };
     return groups.reduce((acc, g, i) => {
         const v = g.list.every(holds);
         return !i ? v : g.join === 'xor' ? acc !== v : acc || v;
     }, false);
 }
 // An IF tests a check (ARC-673): it holds when the check finds any item
-// (op 'any') or none ('none'). Branches saved before then test an asset
+// (op 'any') or none ('none'), or (op 'empty', ARC-710) when the asset has no
+// checklists / tests of that level and type at all, whatever their status. Branches saved before then test an asset
 // field ("Area is ..."), and still work until changed.
 function schedPickBranch(act, rec, assetText, status) {
     for (const b of (act && act.branches) || []) {
@@ -599,6 +606,22 @@ function schedLeafStatesNorm(l) {
     return toTest ? { item: 'test', ctype: keep ? l.ctype : undefined, states: s, state: s[0] } : { states: s, state: s[0] };
 }
 
+// A condition's op (ARC-710). 'any' / 'none': items in its states, found or
+// not. 'empty' (checklists and tests only; on anything else it reads as
+// 'none'): the asset has none of that level
+// and type at all, whatever their status ("IF none exist").
+const SCHED_EMPTY_ITEMS = ['checklist', 'test'];
+function schedCondOp(c) {
+    return c.op === 'empty' ? (SCHED_EMPTY_ITEMS.includes(c.item) ? 'empty' : 'none') : c.op === 'none' ? 'none' : 'any';
+}
+// Every checklist / test of a check's level and type on an asset, any status.
+function schedLeafAll(lf, rec) {
+    const lv = String(lf.level || '').replace(/\D/g, '');
+    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => schedLevelOf(c) === lv && schedTypeMatch(lf.ctype, c));
+    if (lf.item === 'test') return ((rec && rec.tests) || []).filter(t => (schedLevelOf(t) || '4') === lv && schedTestTypeMatch(lf.ctype, t));
+    return [];
+}
+
 // What one check finds on an asset: everything in any of its states.
 function schedLeafHits(lf, rec, assetText, status) {
     const out = [];
@@ -645,6 +668,9 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
 
 // "L2 checklists: 2 open", the Status column's wording.
 function schedLeafLabel(lf, n) {
+    // "IF none exist" (ARC-710): "L2 Gate (Tag) checklists: none exist".
+    if (n === 'empty' && lf.item === 'checklist') return `${lf.level} ${lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : ''}checklists: none exist`;
+    if (n === 'empty' && lf.item === 'test') return `${lf.level} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: none exist`;
     if (lf.item === 'checklist') {
         const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
         const w = schedLeafStates(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
@@ -673,10 +699,11 @@ function schedEvalActivity(act, rec, assetText, cfg) {
     const status = schedStatusBuckets();
     const branch = schedPickBranch(act, rec, assetText, status);
     const conds = (branch && branch.conds) || [];
-    const lists = conds.map(c => schedLeafHits(c, rec, assetText, status));
+    // A "none exist" condition (ARC-710) finds nothing to list.
+    const lists = conds.map(c => c.op === 'empty' ? [] : schedLeafHits(c, rec, assetText, status));
     // What the branch's listed "any" conditions found, each item once
     // (ARC-677). A condition set not to list (list: false) only decides.
-    const listed = c => c.op !== 'none' && c.list !== false;
+    const listed = c => c.op !== 'none' && c.op !== 'empty' && c.list !== false;
     const seen = new Set();
     const hits = !branch || branch.out === 'ready' || branch.out === 'complete' || branch.out === 'text' ? [] : conds.map((c, i) => {
         if (!listed(c)) return null;
@@ -1090,7 +1117,7 @@ const schedIsRulesAdmin = () => window.userRole === 'admin' || window.isAdmin ==
 // "IF Asset type is UPS" / "Otherwise" / "Always", for the branch a line follows.
 function schedBranchText(b) {
     if (!b) return 'No branch matched this asset';
-    if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (SCHED_JOINS[c.join] || 'AND') + ' ' : '') + schedLeafLabel(c, c.op === 'none' ? 'none' : 'any')).join('') : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
+    if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (SCHED_JOINS[c.join] || 'AND') + ' ' : '') + schedLeafLabel(c, c.op === 'none' || c.op === 'empty' ? c.op : 'any')).join('') : `IF ${String(b.field || '').toLowerCase()} is ${b.value}`;
     return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
