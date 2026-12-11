@@ -69,13 +69,17 @@
  * StatusBadge state, ARC-693) goes into the tracker data as
  * "L2 Overall Status_Badge".
  *
+ * "IF none exist" (ARC-710): in both trees, a checklist or test condition
+ * can hold when the asset has no checklists / tests of that level and type
+ * at all, whatever their status (op "empty"), as LaunchPad works it out.
+ *
  * Durations (ARC-658): the hours each asset type takes per phase, which go
  * on each asset's LP_Data rows, are kept in LaunchPad too (Settings >
  * Schedule > Durations, launchpad_schedule_config.durations). The site
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.17.0';
+const ENGINE_VERSION = '3.18.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1272,7 +1276,7 @@ function rdRulesTree_(raw) {
           id: b.id || rdNid('br'), kind: ['if', 'else', 'always'].includes(b.kind) ? b.kind : 'always',
           field: b.field || '', op: b.op || 'is', value: b.value == null ? '' : String(b.value),
           conds: (Array.isArray(b.conds) ? b.conds : (b.cond ? [b.cond] : [])).filter(c => c && c.item)
-            .map((c, i) => Object.assign({}, c, { id: c.id || rdNid('cd') }, rdLeafStatesNorm_(c), { op: c.op === 'none' ? 'none' : 'any', join: i && RD_JOINS[c.join] ? c.join : 'and' })),
+            .map((c, i) => { const x = Object.assign({}, c, { id: c.id || rdNid('cd') }, rdLeafStatesNorm_(c)); return Object.assign(x, { op: rdCondOp_(x), join: i && RD_JOINS[c.join] ? c.join : 'and' }); }),
           leaves: rawL.map(l => { const x = Object.assign({ id: l.id || rdNid('lf') }, l, { out: l.out === 'warn' || l.out === 'info' ? l.out : 'open' }, rdLeafStatesNorm_(l)); delete x.text; return x; })
         }, RD_OUTS.includes(b.out) && !rawL.length ? { out: b.out } : {}, own.trim() ? { text: own } : {},
           rdBadge_(b) ? { badge: rdBadge_(b) } : {});
@@ -1285,8 +1289,17 @@ function rdRulesTree_(raw) {
     return { name: name, branches: rdBranchesToResults_([{ id: rdNid('br'), kind: 'always', field: '', op: 'is', value: '', conds: [], leaves: leaves }]) };
   });
 }
+// A condition's op (schedCondOp, ARC-710). 'any' / 'none': items in its
+// states, found or not. 'empty' (checklists and tests only): the asset has
+// none of that level and type at all, whatever their status.
+const RD_EMPTY_ITEMS = ['checklist', 'test'];
+function rdCondOp_(c) {
+  return c.op === 'empty' ? (RD_EMPTY_ITEMS.includes(c.item) ? 'empty' : 'none') : c.op === 'none' ? 'none' : 'any';
+}
 // "L2 checklists: 2 open", LaunchPad's wording (schedLeafLabel).
 function rdLeafLabel_(lf, n) {
+  if (n === 'empty' && lf.item === 'checklist') return lf.level + ' ' + (lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '') + 'checklists: none exist';
+  if (n === 'empty' && lf.item === 'test') return lf.level + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: none exist';
   if (lf.item === 'checklist') {
     const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
     const w = rdLeafStates_(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
@@ -1300,7 +1313,7 @@ function rdLeafLabel_(lf, n) {
 }
 function rdBranchText_(b) {
   if (!b) return 'No branch matched this asset';
-  if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (RD_JOINS[c.join] || 'AND') + ' ' : '') + rdLeafLabel_(c, c.op === 'none' ? 'none' : 'any')).join('') : 'IF ' + String(b.field || '').toLowerCase() + ' is ' + b.value;
+  if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (RD_JOINS[c.join] || 'AND') + ' ' : '') + rdLeafLabel_(c, c.op === 'none' || c.op === 'empty' ? c.op : 'any')).join('') : 'IF ' + String(b.field || '').toLowerCase() + ' is ' + b.value;
   return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
@@ -1441,6 +1454,13 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
       return r.branch ? r.out : 'none';
     } finally { phaseStack.pop(); }
   };
+  // Every checklist / test of a check's level and type, any status (schedLeafAll).
+  const allOf = (lf, rec) => {
+    const lv = String(lf.level || '').replace(/\D/g, '');
+    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c));
+    if (lf.item === 'test') return ((rec && rec.tests) || []).filter(t => (rdLevelOf(t) || '4') === lv && testTypeMatch(lf.ctype, t));
+    return [];
+  };
   const hits = (lf, rec, asset) => {
     const out = [];
     rdLeafStates_(lf).forEach(st => hitsFor(lf, st, rec, asset).forEach(x => { if (!out.includes(x)) out.push(x); }));
@@ -1449,7 +1469,11 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
   const condsHold = (conds, rec, asset) => {
     const gs = [];
     conds.forEach((c, i) => { if (!i || c.join !== 'and') gs.push({ join: c.join, list: [] }); gs[gs.length - 1].list.push(c); });
-    const holds = c => { const n = hits(c, rec, asset).length; return c.op === 'none' ? n === 0 : n > 0; };
+    const holds = c => {
+      if (c.op === 'empty') return allOf(c, rec).length === 0;
+      const n = hits(c, rec, asset).length;
+      return c.op === 'none' ? n === 0 : n > 0;
+    };
     return gs.reduce((acc, g, i) => { const v = g.list.every(holds); return !i ? v : g.join === 'xor' ? acc !== v : acc || v; }, false);
   };
   const pickBranch = (act, rec, asset) => {
@@ -1467,8 +1491,8 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows) {
   const lineResult = (act, rec, asset) => {
     const branch = pickBranch(act, rec, asset);
     const conds = (branch && branch.conds) || [];
-    const lists = conds.map(c => hits(c, rec, asset));
-    const listed = c => c.op !== 'none' && c.list !== false;
+    const lists = conds.map(c => c.op === 'empty' ? [] : hits(c, rec, asset));
+    const listed = c => c.op !== 'none' && c.op !== 'empty' && c.list !== false;
     const seen = new Set();
     const hs = !branch || branch.out === 'ready' || branch.out === 'complete' || branch.out === 'text' ? [] : conds.map((c, i) => {
       if (!listed(c)) return null;
