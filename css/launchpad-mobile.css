@@ -50,7 +50,7 @@ body {
 #dark-mode-toggle { margin-right: 4px !important; min-height: 48px; min-width: 48px; justify-content: center; }
 #schedule-header-controls { gap: 4px !important; }
 #schedule-header-controls .view-btn { white-space: nowrap; padding: 6px 10px; font-size: 14px !important; min-height: 48px; }
-#alternate-header-img { height: 40px !important; }
+#alternate-header-img { height: 34px !important; }
 
 #app-body {
   flex: 1 1 auto;
