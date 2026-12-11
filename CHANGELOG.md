@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.57.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.56.1...v1.57.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-718:** move IF branches up and down in the Open item rules editors ([45d8944](https://github.com/CriticalArccx/LaunchPad/commit/45d8944bcdddaa76d8e82d55202e07ab7e3fc415))
+* **ARC-718:** move IF branches up and down in the Open item rules editors ([12b5785](https://github.com/CriticalArccx/LaunchPad/commit/12b57850d9044092d4124e0f968fec3fdaab562a))
+
+
+### Bug Fixes
+
+* **ARC-717:** checklists placed by Checklist types; retry engine writes on Sheets timeouts ([b747f8b](https://github.com/CriticalArccx/LaunchPad/commit/b747f8bb48e85be3f49684e4e2df824a1f32eaf4))
+* **ARC-717:** place checklists in a level by their Checklist types ([31015d3](https://github.com/CriticalArccx/LaunchPad/commit/31015d3e0cfa7c2a128a8b1285d36f9caf5914aa))
+* **ARC-717:** retry engine tab writes when Sheets times out ([f80ff6d](https://github.com/CriticalArccx/LaunchPad/commit/f80ff6dd2261bdac7d7d61c10b475d12ce01a9cc))
+
 ## [1.56.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.56.0...v1.56.1) (2026-12-11)
 
 
