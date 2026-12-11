@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.21.0';
+const ENGINE_VERSION = '3.21.1';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -506,13 +506,14 @@ function writeTab_(ss, name, rows, opts) {
     } else {
       sh.getRange('A1').setValue(o.empty);
     }
-  });
+  }, { what: "writing the '" + name + "' tab" });
 }
 
 // Runs a write again when Sheets times out or has a passing service error
 // (ARC-717): SAN's Sheet timed out writing its dashboard data once. Three
 // tries, 5 then 10 seconds apart; any other error is thrown at once. The
-// writes it wraps clear the tab first, so a second try starts clean.
+// writes it wraps clear the tab first, so a second try starts clean. With
+// opts.what, the last error says which step it was.
 function withRetry_(fn, opts) {
   const o = Object.assign({ tries: 3, waitMs: 5000, sleep: ms => Utilities.sleep(ms) }, opts || {});
   for (let t = 1; ; t++) {
@@ -520,7 +521,9 @@ function withRetry_(fn, opts) {
       return fn();
     } catch (err) {
       const msg = String(err && err.message ? err.message : err);
-      if (t >= o.tries || !/timed out|service error|try again/i.test(msg)) throw err;
+      const passing = /timed out|service error|try again/i.test(msg);
+      if (!passing) throw err;
+      if (t >= o.tries) throw new Error((o.what ? 'While ' + o.what + ': ' : '') + msg + ' (tried ' + o.tries + ' times)');
       o.sleep(o.waitMs * t);
     }
   }
@@ -2070,17 +2073,31 @@ function dashboardSummary_(d) {
 // ---------------------------------------------------------------------------
 
 const JSON_PIECE = 40000;
+const JSON_ROWS_PER_WRITE = 5;
 
+// Built in a "<name> (new)" tab, then swapped in (ARC-717). SAN's first live
+// run timed out three times writing its 820,000-character Dashboard data in
+// one call, and left LP Dashboard Data empty. Now the pieces go in five at a
+// time (about 200,000 characters a call, each call retried), and the old tab
+// is only replaced once the new one is complete. If a write still fails, the
+// old tab is kept as it was and LaunchPad goes on reading it.
 function writeJsonTab_(ss, name, obj) {
   const json = JSON.stringify(obj);
   const rows = [['LaunchPad engine data. Built ' + new Date().toISOString() + ' by engine ' + ENGINE_VERSION + '. Do not edit.']];
   for (let i = 0; i < json.length; i += JSON_PIECE) rows.push(['|' + json.slice(i, i + JSON_PIECE)]);
-  let sh = ss.getSheetByName(name);
-  if (!sh) sh = ss.insertSheet(name);
-  withRetry_(() => {
-    sh.clear();
-    sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);
-  });
+  const temp = name + ' (new)';
+  const what = "writing the '" + name + "' tab";
+  let sh = ss.getSheetByName(temp);
+  if (sh) withRetry_(() => sh.clear(), { what: what });
+  else sh = ss.insertSheet(temp);
+  for (let i = 0; i < rows.length; i += JSON_ROWS_PER_WRITE) {
+    const part = rows.slice(i, i + JSON_ROWS_PER_WRITE);
+    withRetry_(() => sh.getRange(i + 1, 1, part.length, 1).setNumberFormat('@').setValues(part), { what: what });
+  }
+  SpreadsheetApp.flush();
+  const old = ss.getSheetByName(name);
+  if (old) ss.deleteSheet(old);
+  sh.setName(name);
 }
 
 // Lets a Node test load this file (Apps Script ignores it).

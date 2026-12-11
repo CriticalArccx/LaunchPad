@@ -429,6 +429,12 @@ fetching CxAlloy; only its computations stop.
      site's own `generateChecklistMatrix` is still running and overwriting
      Output, Open Counts and LP_Data, which is where the Schedule's statuses
      come from. Remove it (part 1 above), then run the site again.
+   - **"While writing the 'LP Dashboard Data' tab: Service Spreadsheets
+     timed out … (tried 3 times)"** (ARC-717): the Sheet was too slow three
+     times in a row. LP Equipment Data and LP Dashboard Data are built in a
+     tab named "<name> (new)" and only swapped in once complete, so the old
+     tab is kept and LaunchPad goes on reading it. The "(new)" tab left
+     behind is reused on the next run. Run the site again.
 6. **Schedule status from the engine (ARC-706).** Run `sync/schedule_status_source.sql` (if not run yet) and `sync/lp_status.sql`
    in Supabase once (all projects). Then in LaunchPad, **Settings > Schedule >
    Status source**, pick **Engine**. From the next sync, the sync job reads
