@@ -155,22 +155,22 @@ async function schedLoadLineHistory(el, id) {
     if (!box) return;
     let rows = [];
     try {
-        if (typeof _supabase !== 'undefined' && window.LP_CONFIG && window.LP_CONFIG.tablePrefix) {
-            const { data, error } = await _supabase.from(T('edit_history')).select('col_index, old_value, new_value, changed_by, changed_at')
-                .eq('row_id', Number(id)).order('changed_at', { ascending: false }).limit(20);
-            if (!error && data) rows = data;
+        // The line's own history, followed across moves (ARC-712,
+        // schedule-history.js): edits, plus where the line moved from.
+        if (typeof _supabase !== 'undefined' && window.LP_CONFIG && window.LP_CONFIG.tablePrefix && window.LPLineHistory) {
+            rows = (await LPLineHistory.load(_supabase, T('edit_history'), Number(id), { max: 20 })).slice(0, 20);
         }
-    } catch (e) { /* shown as "No changes recorded" */ }
+    } catch (e) { console.error('Could not load the line history', e); /* shown as "No changes recorded" */ }
     if (schedDrawerRowId !== `row-wrapper-${id}`) return; // another line was opened meanwhile
     const who = email => {
         const e = String(email || '').toLowerCase();
         return (window.lpNames && window.lpNames[e]) || email || 'Someone';
     };
+    const when = at => at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     box.innerHTML = '<span class="lbl">Activity</span>' + (rows.length ? rows.map(h => {
-        const col = SCHED_COL_NAMES[h.col_index] || 'Line';
-        const text = h.new_value ? `${col} set to ${h.new_value}` : `${col} cleared`;
-        const when = h.changed_at ? new Date(h.changed_at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-        return `<div class="lp-hist"><span>${schedEsc(text)}</span><span class="lp-muted">${schedEsc(who(h.changed_by))} · ${schedEsc(when)}</span></div>`;
+        const text = h.kind !== 'edit' ? LPLineHistory.lineText(h)
+            : (h.new ? `${SCHED_COL_NAMES[h.col] || 'Line'} set to ${h.new}` : `${SCHED_COL_NAMES[h.col] || 'Line'} cleared`);
+        return `<div class="lp-hist"><span>${schedEsc(text)}</span><span class="lp-muted">${schedEsc(who(h.by))} · ${schedEsc(when(h.at))}</span></div>`;
     }).join('') : '<span class="lp-muted">No changes recorded for this line yet.</span>');
 }
 

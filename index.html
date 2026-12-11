@@ -3484,27 +3484,31 @@ async function showCellHistory(e, rowId, colIndex) {
     
     content.innerHTML = '<p style="text-align:center; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">Loading history...</p>';
 
-    const { data, error } = await _supabase
-        .from(T('edit_history'))
-        .select('*')
-        .eq('row_id', rowId)
-        .eq('col_index', colIndex)
-        .order('changed_at', { ascending: false })
-        .limit(20);
+    // The line's own history, followed across moves (ARC-712): this cell's
+    // changes, plus where the line moved from.
+    let data = [];
+    try {
+        data = (await LPLineHistory.load(_supabase, T('edit_history'), rowId, { max: 60 }))
+            .filter(h => h.kind !== 'edit' || h.col === Number(colIndex)).slice(0, 20);
+    } catch (err) { console.error('Could not load the cell history', err); }
 
-    if (error || !data || data.length === 0) {
+    if (!data.some(h => h.kind === 'edit')) {
         content.innerHTML = '<p style="text-align:center; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); padding:20px;">No edit history found for this cell.</p>';
         return;
     }
 
-    content.innerHTML = data.map(h => `
+    content.innerHTML = data.map(h => h.kind !== 'edit' ? `
+        <div style="margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">
+            <div style="font-weight:600; margin-bottom:2px;">${new Date(h.at).toLocaleString()}</div>
+            <div>${escapeHtmlForReschedule(LPLineHistory.lineText(h))}, by ${lpPersonHtml(h.by)}</div>
+        </div>` : `
         <div style="margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df);">
-            <div style="color:var(--neutrals-lightmode-light-mode-Textprimary, #141718); font-weight:600; margin-bottom:2px;">${new Date(h.changed_at).toLocaleString()}</div>
-            <div style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom:4px;">User: ${lpPersonHtml(h.changed_by)}</div>
+            <div style="color:var(--neutrals-lightmode-light-mode-Textprimary, #141718); font-weight:600; margin-bottom:2px;">${new Date(h.at).toLocaleString()}</div>
+            <div style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom:4px;">User: ${lpPersonHtml(h.by)}</div>
             <div style="display:flex; gap:5px; align-items:center;">
-                <span style="color:var(--workflow-removed-badgetext, #6a675f); text-decoration:line-through;">${h.old_value || '(empty)'}</span>
+                <span style="color:var(--workflow-removed-badgetext, #6a675f); text-decoration:line-through;">${h.old || '(empty)'}</span>
                 <span aria-label="changed to">→</span>
-                <span style="color:var(--neutrals-lightmode-light-mode-Textprimary, #141718); font-weight:600;">${h.new_value || '(empty)'}</span>
+                <span style="color:var(--neutrals-lightmode-light-mode-Textprimary, #141718); font-weight:600;">${h.new || '(empty)'}</span>
             </div>
         </div>
     `).join('');
@@ -10195,7 +10199,9 @@ async function saveLayoutEdits() {
 
 /**
  * Triggers when a user drag-and-drops a row.
- * Scrapes the new visual order and writes it back to the database.
+ * Scrapes the new visual order and writes it back to the database. Only
+ * the slots whose line changed are written, quietly, and each moved line
+ * gets one "moved here" entry in the history (ARC-712).
  */
 async function saveReorderedDay(container, dayLabel) {
     document.getElementById('saveIndicator').innerText = "Reordering...";
@@ -10205,25 +10211,13 @@ async function saveReorderedDay(container, dayLabel) {
     const allVisualRows = Array.from(container.querySelectorAll('.cell-row'));
     const scrapedData = allVisualRows.map(row => {
         const cb = row.querySelector('.row-checkbox');
-        const rowData = { 
-            occupied: row.getAttribute('data-occupied'), 
+        return Object.assign(lpScrapeLine(row), {
+            occupied: row.getAttribute('data-occupied'),
             display: row.style.display,
-            checked: cb ? cb.checked : false,
-            cols: {} 
-        };
-        for (let col = 1; col <= 11; col++) {
-            const el = row.querySelector(`[data-col-index="${col}"]`);
-            let val = ""; let html = "";
-            if (el) {
-                if (col === 5) { val = el.innerText || ""; html = el.innerHTML || ""; }
-                else if (col === 6 || col === 11) { val = el.getAttribute('data-selected') || el.value || ""; }
-                else { val = el.value || ""; }
-                if (val === "..." || val === "+ Add Multi" || val === "Select...") val = "";
-            }
-            rowData.cols[col] = { val: val, html: html };
-        }
-        return rowData;
+            checked: cb ? cb.checked : false
+        });
     });
+    const before = new Map(scrapedData.map(d => [d.id, d]));
 
     // 2. Revert rows back to numerical ID order to prevent loading bugs on refresh
     allVisualRows.sort((a, b) => {
@@ -10235,10 +10229,12 @@ async function saveReorderedDay(container, dayLabel) {
     const addBtn = container.querySelector('.add-rows-btn');
     if (addBtn) container.appendChild(addBtn);
 
-    // 3. Re-inject the scraped data sequentially and save to database
+    // 3. Re-inject the scraped data sequentially and save the slots that changed
+    const moves = [];
     for (let i = 0; i < allVisualRows.length; i++) {
         const targetRow = allVisualRows[i];
         const sourceData = scrapedData[i];
+        const targetId = parseInt(targetRow.id.replace('row-wrapper-', ''), 10);
         
         if (sourceData.occupied === 'true') targetRow.setAttribute('data-occupied', 'true');
         else targetRow.removeAttribute('data-occupied');
@@ -10251,38 +10247,15 @@ async function saveReorderedDay(container, dayLabel) {
             if (sourceData.checked) selectedRowIds.add(targetRow.id);
             else selectedRowIds.delete(targetRow.id);
         }
-        
-        for (let col = 1; col <= 11; col++) {
-            const targetEl = targetRow.querySelector(`[data-col-index="${col}"]`);
-            if (!targetEl) continue;
-            
-            let content = sourceData.cols[col].val;
-            
-            if (col === 5) {
-                if (sourceData.cols[col].html && sourceData.cols[col].html.includes('<a')) {
-                    targetEl.innerHTML = sourceData.cols[col].html;
-                } else {
-                    targetEl.innerText = content || "...";
-                }
-                applyCellColor(targetEl, content);
-            } else if (col === 6 || col === 11) {
-                targetEl.setAttribute('data-selected', content);
-                if (targetEl.options && targetEl.options[0]) {
-                    targetEl.options[0].text = content ? `Selected: ${content}` : "+ Add Multi";
-                }
-                applyCellColor(targetEl, content);
-            } else {
-                if (targetEl.tagName === 'SELECT' && content !== "") {
-                    const exists = Array.from(targetEl.options).some(opt => opt.value === content);
-                    if (!exists) targetEl.add(new Option(content, content));
-                }
-                targetEl.value = content;
-                applyCellColor(targetEl, content);
-            }
-            
-            saveCell(targetEl, content, col, true);
-        }
+
+        if (sourceData.id === targetId) continue; // this slot keeps its line
+        const had = before.get(targetId);
+        if (!sourceData.real && !(had && had.real)) continue; // blank stays blank
+        lpWriteLine(targetRow, sourceData);
+        if (sourceData.real) moves.push({ rowId: targetId, event: 'moved:drag', from: sourceData.id });
+        else moves.push({ rowId: targetId, event: 'cleared:drag', from: null });
     }
+    if (moves.length) await LPLineHistory.log(_supabase, T('edit_history'), moves);
     
     if (typeof updateBulkActionUI === 'function') updateBulkActionUI();
     document.getElementById('saveIndicator').innerText = "Saved";
@@ -10307,7 +10280,9 @@ async function bulkDelete() {
     document.getElementById('saveIndicator').innerText = "Saved";
 }
 
-function saveCell(cell, value, colIndex, isImmediate = false) {
+// opts.quiet: not a change someone made, so not logged as one (a line
+// moved to another slot, ARC-712; the move itself is logged once).
+function saveCell(cell, value, colIndex, isImmediate = false, opts = {}) {
     const row = cell.closest('.cell-row');
     if (!row) return;
 
@@ -10338,7 +10313,10 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
         }
 
         // --- UPDATED: Save the full innerHTML so the hyperlink is sent to the database ---
-        const currentValue = (cell.tagName === 'SPAN') ? cell.innerHTML : (cell.getAttribute('data-selected') || cell.value);
+        let currentValue = (cell.tagName === 'SPAN') ? cell.innerHTML : (cell.getAttribute('data-selected') || cell.value);
+        // "..." is the empty Status placeholder, not a status: saving it made
+        // blank lines look like lines (ARC-712).
+        if (colIndex === 5 && String(currentValue).trim() === '...') currentValue = '';
         const oldValue = cell.getAttribute('data-before-edit') || "";
 
         // Skip saving if it's still "Checking..." or if the value hasn't actually changed
@@ -10381,7 +10359,7 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
             
             // --- LOG TO EDIT HISTORY ---
             // Only log if this wasn't a redundant failsafe save
-            if (currentValue !== oldValue) {
+            if (currentValue !== oldValue && !(opts && opts.quiet)) {
                 await _supabase.from(T('edit_history')).insert([{
                     row_id: parseInt(rowNum),
                     col_index: colIndex,
@@ -10389,9 +10367,9 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
                     new_value: currentValue,
                     changed_by: localStorage.getItem('launchpad_email') || 'Unknown'
                 }]);
-                // Update the "before" value so the failsafe or next edit is accurate
-                cell.setAttribute('data-before-edit', currentValue);
             }
+            // Update the "before" value so the failsafe or next edit is accurate
+            if (currentValue !== oldValue) cell.setAttribute('data-before-edit', currentValue);
 
             if (!isFailsafe) {
                 if (window[failsafeKey]) clearTimeout(window[failsafeKey]);
@@ -10400,7 +10378,7 @@ function saveCell(cell, value, colIndex, isImmediate = false) {
                     if (colIndex === 3 || colIndex === 4) {
                         const statusCell = row.querySelector('.status-cell');
                         if (statusCell && !statusCell.innerText.includes("Checking") && statusCell.innerText !== "...") {
-                            saveCell(statusCell, statusCell.innerText, 5, true);
+                            saveCell(statusCell, statusCell.innerText, 5, true, opts);
                         }
                     }
                 }, 7000); 
@@ -12411,6 +12389,9 @@ async function moveOrCopyToDay(targetDate, targetRowsDiv) {
 
         // Wipe the old row if we are Moving
         if (currentBulkAction === 'move') {
+            // The line's history follows it here (ARC-712); logged before
+            // the old slot's own "removed" entry.
+            await LPLineHistory.log(_supabase, T('edit_history'), [{ rowId: newRowId, event: 'moved:day', from: item.oldRowId }]);
             await deleteFullRow(item.rowDiv.id, true, 'moved');
         }
 
@@ -12660,6 +12641,8 @@ async function deleteFullRow(wrapperId, bypassConfirm = false, reason = 'deleted
             const { error } = await removeScheduleLine(rowNumericId, reason);
             if (error) throw error;
             removeScheduleCacheRow(rowNumericId);
+            // The slot's next line starts its own history (ARC-712).
+            LPLineHistory.log(_supabase, T('edit_history'), [{ rowId: rowNumericId, event: 'removed:' + reason }]);
         } catch (err) {
             console.error("Delete error:", err.message);
             deletingRows.delete(rowNumericId);
@@ -13769,6 +13752,61 @@ function exportToPDF() {
  * Automatically sorts all populated rows within each day chronologically 
  * based on the values in the "Time" column (Column 1).
  */
+// A line's cells as shown, for moving it to another slot (ARC-712).
+function lpScrapeLine(row) {
+    const line = { id: parseInt(row.id.replace('row-wrapper-', ''), 10), cols: {} };
+    for (let col = 1; col <= 11; col++) {
+        const el = row.querySelector(`[data-col-index="${col}"]`);
+        let val = "", html = "";
+        if (el) {
+            if (col === 5) { val = el.innerText || ""; html = el.innerHTML || ""; }
+            else if (col === 6 || col === 11) val = el.getAttribute('data-selected') || el.value || "";
+            else val = el.value || "";
+            if (val === "..." || val === "+ Add Multi" || val === "Select...") val = "";
+        }
+        line.cols[col] = { val: val, html: html };
+    }
+    // A line has an Activity or an Asset (isRowReallyBlank()); a slot with
+    // only a Status or a "..." is not one.
+    line.real = !!(line.cols[3].val.trim() || line.cols[4].val.trim());
+    return line;
+}
+
+// Puts a scraped line into another slot and saves it there. Quiet: moving
+// a line is not a change to it, so the cells are not logged as edits; the
+// caller logs the move once (LPLineHistory.log).
+function lpWriteLine(targetRow, line) {
+    for (let col = 1; col <= 11; col++) {
+        const targetEl = targetRow.querySelector(`[data-col-index="${col}"]`);
+        if (!targetEl) continue;
+        const content = line.cols[col].val;
+        if (col === 5) {
+            // Carry a hyperlink over
+            if (line.cols[col].html && line.cols[col].html.includes('<a')) targetEl.innerHTML = line.cols[col].html;
+            else targetEl.innerText = content || "...";
+            applyCellColor(targetEl, content);
+        } else if (col === 6 || col === 11) {
+            targetEl.setAttribute('data-selected', content);
+            if (targetEl.options && targetEl.options[0]) targetEl.options[0].text = content ? `Selected: ${content}` : "+ Add Multi";
+            applyCellColor(targetEl, content);
+        } else {
+            if (targetEl.tagName === 'SELECT' && content !== "") {
+                const exists = Array.from(targetEl.options).some(opt => opt.value === content);
+                if (!exists) targetEl.add(new Option(content, content));
+            }
+            targetEl.value = content;
+            applyCellColor(targetEl, content);
+        }
+        saveCell(targetEl, content, col, true, { quiet: true });
+    }
+}
+
+// Sorts each day's lines by time. Only lines (Activity or Asset) move, only
+// the slots whose line changes are written, and each moved line gets one
+// "moved here" entry in the history instead of every cell logged as a new
+// edit by whoever clicked (ARC-712: Order counted a Status-only slot as a
+// line, shifted the whole day by one, and credited the clicker with every
+// line).
 async function orderChronologically() {
     document.getElementById('saveIndicator').innerText = "Ordering...";
     document.getElementById('saveIndicator').style.display = 'inline-block';
@@ -13781,85 +13819,26 @@ async function orderChronologically() {
         return;
     }
 
-    const dayContainers = document.querySelectorAll('.rows-container');
-    let hasChanges = false;
-    
-    for (const container of dayContainers) {
-        const date = container.id.replace('rows-', '');
-        
-        // Grab only the rows that actually contain data
-        const occupiedRows = Array.from(container.querySelectorAll('.cell-row[data-occupied="true"]'));
-        if (occupiedRows.length < 2) continue; // Skip days with 0 or 1 items
-
-        // 1. Scrape the data from the current rows
-        const rowDataList = occupiedRows.map(row => {
-            const rowData = { timeStr: "", cols: {} };
-            for (let col = 1; col <= 11; col++) {
-                const el = row.querySelector(`[data-col-index="${col}"]`);
-                let val = "";
-                let html = ""; // Capture HTML for the hyperlink
-                if (el) {
-                    if (col === 5) {
-                        val = el.innerText || "";
-                        html = el.innerHTML || "";
-                    }
-                    else if (col === 6 || col === 11) val = el.getAttribute('data-selected') || el.value || "";
-                    else val = el.value || "";
-                    
-                    if (val === "..." || val === "+ Add Multi" || val === "Select...") val = "";
-                }
-                rowData.cols[col] = { val: val, html: html };
-                if (col === 1) rowData.timeStr = val;
-            }
-            // Convert time string to comparable numerical minutes
-            rowData.minutes = parseTimeValue(rowData.timeStr);
-            return rowData;
+    const moves = [];
+    for (const container of document.querySelectorAll('.rows-container')) {
+        const slots = Array.from(container.querySelectorAll('.cell-row'))
+            .sort((a, b) => parseInt(a.id.replace('row-wrapper-', ''), 10) - parseInt(b.id.replace('row-wrapper-', ''), 10));
+        const lines = slots.map(lpScrapeLine).filter(l => l.real);
+        if (lines.length < 2) continue;
+        const sorted = lines.map((l, i) => ({ l, i, m: parseTimeValue(l.cols[1].val) }))
+            .sort((a, b) => a.m - b.m || a.i - b.i).map(x => x.l);
+        sorted.forEach((line, i) => {
+            const to = lines[i].id;
+            if (line.id === to) return; // already in place
+            lpWriteLine(document.getElementById(`row-wrapper-${to}`), line);
+            moves.push({ rowId: to, event: 'moved:order', from: line.id });
         });
-
-        // 2. Sort the scraped data by time (earliest to latest)
-        rowDataList.sort((a, b) => a.minutes - b.minutes);
-
-        // 3. Re-inject the sorted data sequentially back into the DOM rows
-        for (let i = 0; i < occupiedRows.length; i++) {
-            const targetRow = occupiedRows[i];
-            const sourceData = rowDataList[i];
-
-            for (let col = 1; col <= 11; col++) {
-                const targetEl = targetRow.querySelector(`[data-col-index="${col}"]`);
-                if (!targetEl) continue;
-                
-                let content = sourceData.cols[col].val;
-                
-                if (col === 5) {
-                    // Check if there was a hyperlink to carry over
-                    if (sourceData.cols[col].html && sourceData.cols[col].html.includes('<a')) {
-                        targetEl.innerHTML = sourceData.cols[col].html;
-                    } else {
-                        targetEl.innerText = content || "...";
-                    }
-                    applyCellColor(targetEl, content);
-                } else if (col === 6 || col === 11) {
-                    targetEl.setAttribute('data-selected', content);
-                    if (targetEl.options && targetEl.options[0]) {
-                        targetEl.options[0].text = content ? `Selected: ${content}` : "+ Add Multi";
-                    }
-                    applyCellColor(targetEl, content);
-                } else {
-                    if (targetEl.tagName === 'SELECT' && content !== "") {
-                        const exists = Array.from(targetEl.options).some(opt => opt.value === content);
-                        if (!exists) targetEl.add(new Option(content, content));
-                    }
-                    targetEl.value = content;
-                    applyCellColor(targetEl, content);
-                }
-                
-                // Flag to the database sync queue that this cell has been updated
-                saveCell(targetEl, content, col, true);
-                hasChanges = true;
-            }
-        }
     }
-    if (hasChanges) scheduleCriticalPathResync();
+    if (moves.length) {
+        await LPLineHistory.log(_supabase, T('edit_history'), moves);
+        scheduleCriticalPathResync();
+    }
+    document.getElementById('saveIndicator').innerText = moves.length ? `Ordered: ${moves.length} line(s) moved` : 'Already in order';
 }
 
 // Status (col 5) is the one column a user never directly types into — it's
@@ -14281,6 +14260,7 @@ function filterBatchList(listId, query) {
 </div>
 <!-- Schedule screen controls (ArcLab redesign, ARC-532). -->
 <script src="schedule-ui.js"></script>
+<script src="schedule-history.js"></script>
 <script src="schedule-drawer.js"></script>
 <script src="schedule-views.js"></script>
 <script src="schedule-present.js"></script>

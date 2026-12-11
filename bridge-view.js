@@ -6024,6 +6024,14 @@ export class BridgeView extends HTMLElement {
                     this.toast(`"${item.asset_name} — ${item.activity_name}" moved, but its old LaunchPad row couldn't be removed — check LaunchPad for a leftover duplicate on its previous day.`, 7000);
                 }
             }
+            // The line's Schedule history follows it to its new slot, and the
+            // old slot's next line starts its own (ARC-712, schedule-history.js).
+            if (window.LPLineHistory && numericId !== oldIdToRemove) {
+                await window.LPLineHistory.log(this._supabase, this.LAUNCHPAD_TABLE.replace(/BackEndData$/, 'edit_history'), [
+                    { rowId: numericId, event: 'moved:bridge', from: oldIdToRemove },
+                    { rowId: oldIdToRemove, event: 'removed:moved' }
+                ]);
+            }
         } else {
             const { error } = await this._supabase.from(this.LAUNCHPAD_TABLE).upsert([row]);
             if (error) { console.error('LaunchPad sync failed', error); return false; }
