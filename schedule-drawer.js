@@ -169,8 +169,11 @@ async function schedLoadLineHistory(el, id) {
     const when = at => at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
     // One person's entries made together are one row (ARC-719).
     const shown = rows.length && LPLineHistory.summarize ? LPLineHistory.summarize(rows, SCHED_COL_NAMES) : [];
-    box.innerHTML = '<span class="lbl">Activity</span>' + (shown.length ? shown.map(h =>
-        `<div class="lp-hist"><span>${schedEsc(h.text)}</span><span class="lp-muted">${schedEsc(who(h.by))} · ${schedEsc(when(h.at))}</span></div>`
+    // A line being added is one row; open it for what was entered.
+    box.innerHTML = '<span class="lbl">Activity</span>' + (shown.length ? shown.map(h => h.added
+        ? `<details class="lp-hist lp-hist-added"><summary><span>${schedEsc(who(h.by))} added this line</span><span class="lp-muted">${schedEsc(when(h.at))}</span></summary>`
+            + `<dl class="lp-hist-fields">${h.fields.map(f => `<dt>${schedEsc(f.name)}</dt><dd>${schedEsc(f.value)}</dd>`).join('')}</dl></details>`
+        : `<div class="lp-hist"><span>${schedEsc(h.text)}</span><span class="lp-muted">${schedEsc(who(h.by))} · ${schedEsc(when(h.at))}</span></div>`
     ).join('') : '<span class="lp-muted">No changes recorded for this line yet.</span>');
 }
 

@@ -214,14 +214,20 @@
     }
 
     // Rows for the line panel (ARC-719): one person's entries made together
-    // are one row. Returns [{ text, by, at }], newest first. names: column
-    // index -> name.
+    // are one row. Returns [{ text, by, at }], newest first; a line being
+    // added is { added: true, fields: [{ col, name, value }], by, at }, the
+    // values it was entered with, in column order. names: column index ->
+    // name.
     function summarize(items, names) {
         const name = c => (names && names[c]) || 'Line';
+        const addedRow = (vals, it) => ({
+            added: true, text: 'Line added', by: it.by, at: it.at,
+            fields: Object.keys(vals).map(Number).sort((a, b) => a - b).filter(c => vals[c]).map(c => ({ col: c, name: name(c), value: vals[c] }))
+        });
         const rows = [];
         // The line being typed in: its author's first edits, up to
-        // ENTRY_WINDOW after the first, with Activity and Asset among them.
-        // One "Line added" row with the values it ended with.
+        // ENTRY_WINDOW after the first, with Activity or Asset among them.
+        // One "added this line" row with the values it ended with.
         let end = items.length;
         const first = items[items.length - 1];
         if (first && first.kind === 'edit') {
@@ -231,10 +237,9 @@
             const run = items.slice(k);
             const vals = {};
             run.slice().reverse().forEach(g => { vals[g.col] = trim(g.new); });
-            if (vals[3] && vals[4]) {
+            if (vals[3] || vals[4]) {
                 end = k;
-                const parts = Object.keys(vals).map(Number).sort((a, b) => a - b).filter(c => vals[c]).map(c => `${name(c)} ${vals[c]}`);
-                var entry = { text: 'Line added: ' + parts.join(', '), by: first.by, at: first.at };
+                var entry = addedRow(vals, first);
             }
         }
         for (let i = 0; i < end; i++) {
@@ -251,10 +256,10 @@
             const added = cols.has(3) && cols.has(4) && group.every(g => !trim(g.old));
             const endVal = {};
             group.forEach(g => { endVal[g.col] = trim(g.new); });
+            if (added) { rows.push(addedRow(endVal, it)); i = j; continue; }
             const parts = Object.keys(endVal).map(Number).sort((a, b) => a - b).map(c => endVal[c]
-                ? (added ? `${name(c)} ${endVal[c]}` : `${name(c)} set to ${endVal[c]}`)
-                : `${name(c)} cleared`);
-            rows.push({ text: (added ? 'Line added: ' : '') + parts.join(added ? ', ' : '; '), by: it.by, at: it.at });
+                ? `${name(c)} set to ${endVal[c]}` : `${name(c)} cleared`);
+            rows.push({ text: parts.join('; '), by: it.by, at: it.at });
             i = j;
         }
         if (entry) rows.push(entry);
