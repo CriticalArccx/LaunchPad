@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.21.1';
+const ENGINE_VERSION = '3.21.2';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -125,6 +125,10 @@ const OUTPUT_TABS = {
 // Apps Script stops a run at 6 minutes. No new site is started after 4
 // minutes; the rest carry on in the next run.
 const TIME_BUDGET_MS = 4 * 60 * 1000;
+// When this run started (each run loads the script afresh). Retries don't
+// wait past RETRY_UNTIL_MS of it: Apps Script stops a run at 6 minutes.
+const RUN_STARTED = Date.now();
+const RETRY_UNTIL_MS = 5 * 60 * 1000;
 const RUN_EVERY_MINUTES = 15;
 
 // ---------------------------------------------------------------------------
@@ -251,7 +255,19 @@ function runSelectedSite() {
     SpreadsheetApp.getUi().alert("This site's Mode is 'off'. Set it to 'shadow' or 'live' first.");
     return;
   }
-  const res = runSite_(site, { always: true });
+  // The same lock as the schedule (ARC-717): two runs writing one site's
+  // tabs at once made Sheets time out on SAN.
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    SpreadsheetApp.getUi().alert('A scheduled run is still going. Try again in a minute.');
+    return;
+  }
+  let res;
+  try {
+    res = runSite_(site, { always: true });
+  } finally {
+    lock.releaseLock();
+  }
   SpreadsheetApp.getUi().alert(site.key + ': ' + res + (site.mode === 'shadow' ? '. Differences are listed on the ' + SHADOW_DIFF_TAB + ' tab.' : ''));
 }
 
@@ -321,11 +337,13 @@ function runSite_(site, opts) {
     const matrixRows = readBackRows_(read, tabs.matrix, out.outputData, statusCols);
     readBackRows_(read, tabs.lp, out.lpData, [0, 1, 2]);
     const eqPayload = computeEquipmentPayload_(name => name === tabs.matrix ? matrixRows : read(name), tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
-    writeJsonTab_(ss, tabs.eqJson, eqPayload);
-    writeJsonTab_(ss, tabs.dashJson, dash);
+    // The small summary first (ARC-717): a timeout on the big JSON tabs
+    // left it empty.
     const summary = out.summary.slice();
     summary.splice(summary.length - 2, 0, ...dashboardSummary_(dash));
     writeTab_(ss, tabs.summary, summary);
+    writeJsonTab_(ss, tabs.eqJson, eqPayload);
+    writeJsonTab_(ss, tabs.dashJson, dash);
 
     if (site.mode === 'shadow') {
       const live = OUTPUT_TABS.live, sh = OUTPUT_TABS.shadow;
@@ -510,21 +528,28 @@ function writeTab_(ss, name, rows, opts) {
 }
 
 // Runs a write again when Sheets times out or has a passing service error
-// (ARC-717): SAN's Sheet timed out writing its dashboard data once. Three
-// tries, 5 then 10 seconds apart; any other error is thrown at once. The
-// writes it wraps clear the tab first, so a second try starts clean. With
-// opts.what, the last error says which step it was.
+// (ARC-717): SAN's Sheet timed out on writes of every size, so the cause is
+// the Sheet being busy, not the write. Four tries, 10, 30 then 60 seconds
+// apart, never waiting past RETRY_UNTIL_MS into the run; any other error is
+// thrown at once. The writes it wraps clear the tab first, so a second try
+// starts clean. With opts.what, the last error says which step it was.
 function withRetry_(fn, opts) {
-  const o = Object.assign({ tries: 3, waitMs: 5000, sleep: ms => Utilities.sleep(ms) }, opts || {});
+  const o = Object.assign({
+    waits: [10000, 30000, 60000], sleep: ms => Utilities.sleep(ms), now: () => Date.now(),
+    until: RUN_STARTED + RETRY_UNTIL_MS, flush: () => SpreadsheetApp.flush()
+  }, opts || {});
   for (let t = 1; ; t++) {
     try {
       return fn();
     } catch (err) {
       const msg = String(err && err.message ? err.message : err);
-      const passing = /timed out|service error|try again/i.test(msg);
-      if (!passing) throw err;
-      if (t >= o.tries) throw new Error((o.what ? 'While ' + o.what + ': ' : '') + msg + ' (tried ' + o.tries + ' times)');
-      o.sleep(o.waitMs * t);
+      if (!/timed out|service error|try again/i.test(msg)) throw err;
+      const wait = o.waits[t - 1];
+      if (wait == null || o.now() + wait > o.until) {
+        throw new Error((o.what ? 'While ' + o.what + ': ' : '') + msg + ' (tried ' + t + ' time' + (t === 1 ? '' : 's') + ')');
+      }
+      o.sleep(wait);
+      try { o.flush(); } catch (e) { /* the next try reports it */ }
     }
   }
 }
