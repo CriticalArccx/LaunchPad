@@ -1652,7 +1652,7 @@ body.help-docked #loading-overlay {
     </div>
     <div class="header-right">
 
-        <img id="alternate-header-img" src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc" style="display: none; height: 50px; object-fit: contain; margin-left: 15px;">
+        <img id="alternate-header-img" src="img/criticalarc-logo.png" alt="CriticalArc" style="display: none; height: 50px; object-fit: contain; margin-left: 15px;">
 
         <!-- Dark mode for the whole screen; per user. -->
         <button type="button" id="dark-mode-toggle" class="lp-icon-btn" onclick="toggleDarkMode()" title="Dark mode" aria-label="Dark mode" aria-pressed="false"><svg class="lp-moon" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.5A7 7 0 0 1 7.5 3.5a7 7 0 1 0 9 9Z"/></svg><svg class="lp-sun" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3.5"/><path d="M10 1.5v2M10 16.5v2M18.5 10h-2M3.5 10h-2M16 4l-1.4 1.4M5.4 14.6 4 16M16 16l-1.4-1.4M5.4 5.4 4 4"/></svg></button>
@@ -2951,6 +2951,9 @@ function setChromeDark(isDark) {
     document.querySelectorAll('seal-form-view').forEach(el => el.classList.toggle('dark', isDark));
     const btn = document.getElementById('dark-mode-toggle');
     if (btn) btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+    // The header logo's dark grey wordmark is white in dark mode.
+    const logo = document.getElementById('alternate-header-img');
+    if (logo) logo.src = isDark ? 'img/criticalarc-logo-dark.png' : 'img/criticalarc-logo.png';
 }
 
 function toggleDarkMode() {
