@@ -1451,6 +1451,17 @@ function stOnClick(e) {
             bs.splice(b, 1);
             if (bs.length === 1 && bs[0].kind === 'else') bs[0].kind = 'always';
         }, 'Branch removed'); break;
+        // Move an IF branch up or down (ARC-718): branches are tested in
+        // order, and the first that holds sets the line's result.
+        case 'mvBr': {
+            const dir = +t.dataset.dir;
+            stMut(d => {
+                const bs = stTree(d)[a].branches, to = b + dir;
+                if (!bs[b] || !bs[to] || bs[b].kind !== 'if' || bs[to].kind !== 'if') return;
+                [bs[b], bs[to]] = [bs[to], bs[b]];
+            }, dir < 0 ? 'Branch moved up' : 'Branch moved down');
+            break;
+        }
         case 'condNew': stMut(d => { const x = stTree(d)[a].branches[b]; x.conds = [stNewCond(stTree(d)[a].name)]; x.field = ''; x.value = ''; }); break;
         case 'addCond': stMut(d => { const x = stTree(d)[a].branches[b]; x.conds.push(Object.assign(stNewCond(stTree(d)[a].name), { join: 'and' })); }); break;
         case 'delCond': stMut(d => { const x = stTree(d)[a].branches[b]; if (x.conds.length > 1) { x.conds.splice(+t.dataset.c, 1); x.conds[0].join = 'and'; } }); break;
@@ -1698,7 +1709,13 @@ function stRender() {
       </div>`;
     if (ST_PARTS[sec]) stMountParts(sec);
     if (sec === 'ts' && admin) stTsAttach();
-    if (fk) { const n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (n) n.focus({ preventScroll: true }); }
+    if (fk) {
+        let n = box.querySelector(`[data-fk="${CSS.escape(fk)}"]`);
+        // A move arrow that is now off (the branch reached the top or the
+        // last IF place, ARC-718): its other arrow takes the focus.
+        if (n && n.disabled && n.classList.contains('st-mvb')) n = n.parentElement.querySelector('.st-mvb:not([disabled])') || n;
+        if (n) n.focus({ preventScroll: true });
+    }
 }
 
 // Durations: the status text and Save buttons. Typing hours updates only
@@ -1917,6 +1934,9 @@ function stSchedHtml(admin) {
         const nl = a.branches.reduce((n, b) => n + ((b.conds && b.conds.length) || 0), 0);
         const isHitAct = est ? a.branches.some(b => pv.hitIds.has(b.id)) : !!(pv.act && pv.act.id === a.id);
         const canElse = !a.branches.some(b => b.kind === 'else' || b.kind === 'always');
+        // IF branches can be moved up and down among themselves (ARC-718);
+        // they come first, and an Otherwise / Always branch stays last.
+        const nIf = a.branches.filter(b => b.kind === 'if').length;
         const brs = a.branches.map((b, bi) => {
             const isHit = est ? pv.hitIds.has(b.id) : !!(isHitAct && pv.branch && pv.branch.id === b.id);
             const pill = b.kind === 'if' ? (bi === 0 ? 'IF' : 'ELSE IF') : (b.kind === 'else' ? 'OTHERWISE' : 'ALWAYS');
@@ -1946,6 +1966,7 @@ function stSchedHtml(admin) {
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
                 <div class="t-brhead"><span class="pill ${b.kind}">${pill}</span>${cond}
                   ${isHit ? '<span class="hitchip">Preview follows this branch</span>' : ''}
+                  ${admin && b.kind === 'if' && nIf > 1 ? `<span class="st-mv"><button type="button" class="st-mvb" aria-label="Move this branch up" title="Move up: tested earlier" data-st="mvBr" data-dir="-1" ${bda} data-fk="mu-${b.id}"${bi === 0 ? ' disabled' : ''}>▲</button><button type="button" class="st-mvb" aria-label="Move this branch down" title="Move down: tested later" data-st="mvBr" data-dir="1" ${bda} data-fk="md-${b.id}"${bi >= nIf - 1 ? ' disabled' : ''}>▼</button></span>` : ''}
                   ${admin ? `<button type="button" class="tdel" aria-label="Remove branch" data-st="delBr" data-a="${ai}" data-b="${bi}">×</button>` : ''}</div>
                 <div class="t-leaves" role="group">${result}</div>
               </div>`;
