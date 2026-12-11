@@ -25,6 +25,17 @@
 // burst wrote here. Where none matches and this slot had another line
 // before, the earlier changes are left out, as they were to another line.
 //
+// Cleaned for reading (ARC-719), without changing what is stored:
+// - The history stops where the line was entered: the Activity and Asset
+//   set by one person within ENTRY_WINDOW, plus that person's other entries
+//   from then. Older entries in the slot were to a line that was there
+//   before (one MSA3A line showed an October line's history).
+// - Status (worked out by the page, not typed), "this line stayed here"
+//   and saves that set a cell to the value it already had are left out.
+// - "Before" is the value the history had for that cell just before. The
+//   page logs a cell's value before the edit only after a first edit in
+//   that visit, so most stored entries say "" there.
+//
 // Read-only apart from log(); uses the app's own Supabase client.
 (function () {
     const LINE = 0; // col_index of the line entries
@@ -35,6 +46,8 @@
     // To the second (UTC), moved by `add` seconds.
     const secIso = (iso, add) => new Date(Math.floor(ms(iso) / 1000) * 1000 + (add || 0) * 1000).toISOString();
     const GAP = 1500; // entries by one person this close together are one action
+    const ENTRY_WINDOW = 30 * 60 * 1000; // a line typed in over up to 30 minutes
+    const STATUS = 5; // col_index of Status, which the page fills in itself
     const dayOf = slot => Math.floor(Number(slot) / 100);
     const trim = v => String(v == null ? '' : v).trim();
 
@@ -115,14 +128,21 @@
     //   { kind: 'untraced', by, at }                earlier changes were to another line
     async function load(sb, table, id, opts) {
         const max = (opts && opts.max) || 40;
+        const rawMax = max * 4; // room for what clean() leaves out
         const items = [];
         const cache = new Map();
+        // Where the line was entered (ARC-719): { by, at } once this line's
+        // Activity and Asset were both set by one person.
+        let entered = null;
+        const typed = {}; // person -> { 3: time, 4: time } of Activity / Asset entries
+        const pastEntry = h => entered && (h.changed_by !== entered.by || entered.at - ms(h.changed_at) > ENTRY_WINDOW);
         let slot = Number(id), before = null, skipOp = null;
-        for (let hop = 0; hop < MAX_HOPS && slot && items.length < max; hop++) {
+        for (let hop = 0; hop < MAX_HOPS && slot && items.length < rawMax; hop++) {
             const rows = await slotRows(sb, table, slot, before);
             let next = null;
-            for (let i = 0; i < rows.length && items.length < max; i++) {
+            for (let i = 0; i < rows.length && items.length < rawMax; i++) {
                 const h = rows[i];
+                if (pastEntry(h)) { next = null; break; }
                 if (Number(h.col_index) === LINE) {
                     const m = parseLine(h);
                     if (skipOp && m.op === skipOp) continue; // the same move, seen from the other side
@@ -149,13 +169,91 @@
                     i = j;
                     continue;
                 }
-                group.forEach(g => items.push({ kind: 'edit', col: Number(g.col_index), old: g.old_value, new: g.new_value, by: g.changed_by, at: g.changed_at }));
-                i = j;
+                for (const g of group) {
+                    if (pastEntry(g)) { next = null; i = rows.length; break; }
+                    const col = Number(g.col_index);
+                    items.push({ kind: 'edit', col, old: g.old_value, new: g.new_value, by: g.changed_by, at: g.changed_at });
+                    const v = trim(g.new_value);
+                    if ((col === 3 || col === 4) && v && v !== '...' && !entered) {
+                        const t = typed[g.changed_by] || (typed[g.changed_by] = {});
+                        t[col] = ms(g.changed_at);
+                        if (t[3] != null && t[4] != null && Math.abs(t[3] - t[4]) <= ENTRY_WINDOW) {
+                            entered = { by: g.changed_by, at: Math.min(t[3], t[4]) };
+                        }
+                    }
+                }
+                if (i < rows.length) i = j;
             }
             if (!next) break;
             slot = next.slot; before = next.before; skipOp = next.op;
         }
-        return items;
+        return clean(items).slice(0, max);
+    }
+
+    // What is worth reading (ARC-719), newest first as given: no Status, no
+    // "stayed here", no saves of the value a cell already had; "old" is the
+    // value the history had for the cell just before.
+    function clean(items) {
+        const out = [];
+        const last = {};
+        for (let k = items.length - 1; k >= 0; k--) { // oldest first
+            const it = items[k];
+            if (it.kind === 'reordered' && it.stayed) continue;
+            if (it.kind !== 'edit') { out.push(it); continue; }
+            if (it.col === STATUS) continue;
+            const v = trim(it.new);
+            if (it.col in last) {
+                if (v === last[it.col]) continue;
+                it.old = last[it.col];
+            }
+            last[it.col] = v;
+            out.push(it);
+        }
+        return out.reverse();
+    }
+
+    // Rows for the line panel (ARC-719): one person's entries made together
+    // are one row. Returns [{ text, by, at }], newest first. names: column
+    // index -> name.
+    function summarize(items, names) {
+        const name = c => (names && names[c]) || 'Line';
+        const rows = [];
+        // The line being typed in: its author's first edits, up to
+        // ENTRY_WINDOW after the first, with Activity and Asset among them.
+        // One "Line added" row with the values it ended with.
+        let end = items.length;
+        const first = items[items.length - 1];
+        if (first && first.kind === 'edit') {
+            let k = items.length - 1;
+            while (k - 1 >= 0 && items[k - 1].kind === 'edit' && items[k - 1].by === first.by
+                && ms(items[k - 1].at) - ms(first.at) <= ENTRY_WINDOW) k--;
+            const run = items.slice(k);
+            const vals = {};
+            run.slice().reverse().forEach(g => { vals[g.col] = trim(g.new); });
+            if (vals[3] && vals[4]) {
+                end = k;
+                const parts = Object.keys(vals).map(Number).sort((a, b) => a - b).filter(c => vals[c]).map(c => `${name(c)} ${vals[c]}`);
+                var entry = { text: 'Line added: ' + parts.join(', '), by: first.by, at: first.at };
+            }
+        }
+        for (let i = 0; i < end; i++) {
+            const it = items[i];
+            if (it.kind !== 'edit') { rows.push({ text: lineText(it), by: it.by, at: it.at }); continue; }
+            let j = i;
+            while (j + 1 < items.length && items[j + 1].kind === 'edit' && items[j + 1].by === it.by
+                && ms(items[j].at) - ms(items[j + 1].at) <= GAP) j++;
+            const group = items.slice(i, j + 1).reverse(); // in the order they were made
+            const cols = new Set(group.map(g => g.col));
+            const added = cols.has(3) && cols.has(4) && group.every(g => !trim(g.old));
+            if (added) group.sort((a, b) => a.col - b.col); // in column order
+            const parts = group.map(g => trim(g.new)
+                ? (added ? `${name(g.col)} ${trim(g.new)}` : `${name(g.col)} set to ${trim(g.new)}`)
+                : `${name(g.col)} cleared`);
+            rows.push({ text: (added ? 'Line added: ' : '') + parts.join(added ? ', ' : '; '), by: it.by, at: it.at });
+            i = j;
+        }
+        if (entry) rows.push(entry);
+        return rows;
     }
 
     // One sentence for a line item (not 'edit').
@@ -186,5 +284,5 @@
         }
     }
 
-    window.LPLineHistory = { load, log, lineText, slotLabel, LINE };
+    window.LPLineHistory = { load, log, lineText, slotLabel, summarize, clean, LINE };
 })();

@@ -167,11 +167,11 @@ async function schedLoadLineHistory(el, id) {
         return (window.lpNames && window.lpNames[e]) || email || 'Someone';
     };
     const when = at => at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-    box.innerHTML = '<span class="lbl">Activity</span>' + (rows.length ? rows.map(h => {
-        const text = h.kind !== 'edit' ? LPLineHistory.lineText(h)
-            : (h.new ? `${SCHED_COL_NAMES[h.col] || 'Line'} set to ${h.new}` : `${SCHED_COL_NAMES[h.col] || 'Line'} cleared`);
-        return `<div class="lp-hist"><span>${schedEsc(text)}</span><span class="lp-muted">${schedEsc(who(h.by))} · ${schedEsc(when(h.at))}</span></div>`;
-    }).join('') : '<span class="lp-muted">No changes recorded for this line yet.</span>');
+    // One person's entries made together are one row (ARC-719).
+    const shown = rows.length && LPLineHistory.summarize ? LPLineHistory.summarize(rows, SCHED_COL_NAMES) : [];
+    box.innerHTML = '<span class="lbl">Activity</span>' + (shown.length ? shown.map(h =>
+        `<div class="lp-hist"><span>${schedEsc(h.text)}</span><span class="lp-muted">${schedEsc(who(h.by))} · ${schedEsc(when(h.at))}</span></div>`
+    ).join('') : '<span class="lp-muted">No changes recorded for this line yet.</span>');
 }
 
 // "Mark complete": sets the line's Result to the project's Pass option
