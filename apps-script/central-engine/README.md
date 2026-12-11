@@ -430,8 +430,12 @@ fetching CxAlloy; only its computations stop.
      Output, Open Counts and LP_Data, which is where the Schedule's statuses
      come from. Remove it (part 1 above), then run the site again.
    - **"While writing the 'LP Dashboard Data' tab: Service Spreadsheets
-     timed out … (tried 3 times)"** (ARC-717): the Sheet was too slow three
-     times in a row. LP Equipment Data and LP Dashboard Data are built in a
+     timed out … (tried 4 times)"** (ARC-717): the Sheet was busy four
+     times in a row, 10, 30 and 60 seconds apart. Usually something else
+     was writing it: the site's own CxAlloy fetch, or a second engine run.
+     **Run selected site now** waits for a scheduled run to finish (it says
+     so if one is going), so two engine runs no longer overlap. If it keeps
+     happening, run the site between the site's fetches. LP Equipment Data and LP Dashboard Data are built in a
      tab named "<name> (new)" and only swapped in once complete, so the old
      tab is kept and LaunchPad goes on reading it. The "(new)" tab left
      behind is reused on the next run. Run the site again.
