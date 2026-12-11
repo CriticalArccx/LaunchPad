@@ -387,7 +387,10 @@ fetching CxAlloy; only its computations stop.
    Edit (pencil) > Version: New version > Deploy**. Keep the same deployment,
    so the URL LaunchPad uses doesn't change.
 5. **Check LaunchPad.** Open the site's Equipment Tracker and Dashboard. They
-   update after the next GitHub sync, within 30 minutes.
+   update after the next GitHub sync, within 30 minutes. If a run's Result
+   says the Output tab "read back N of M rows" (ARC-707), that run kept the
+   last good Equipment Tracker data. The next run normally fixes it; to fix
+   it now, click **Run selected site now**.
 6. **Schedule status from the engine (ARC-706).** Run `sync/schedule_status_source.sql` (if not run yet) and `sync/lp_status.sql`
    in Supabase once (all projects). Then in LaunchPad, **Settings > Schedule >
    Status source**, pick **Engine**. From the next sync, the sync job reads

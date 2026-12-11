@@ -75,7 +75,7 @@
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
  */
 
-const ENGINE_VERSION = '3.16.0';
+const ENGINE_VERSION = '3.17.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -279,7 +279,12 @@ function runSite_(site, opts) {
     assets = out.outputData.length - 1;
 
     // 2. The data LaunchPad reads, from what the tabs now show.
-    const eqPayload = computeEquipmentPayload_(read, tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
+    // Output is read back only once it holds every row just written
+    // (ARC-707): a read straight after the write once came back with a
+    // block of rows missing, and the tracker lost those assets. If it stays
+    // short, this run stops here and the last good tracker data is kept.
+    const matrixRows = readBackRows_(read, tabs.matrix, out.outputData.length - 1);
+    const eqPayload = computeEquipmentPayload_(name => name === tabs.matrix ? matrixRows : read(name), tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
     writeJsonTab_(ss, tabs.eqJson, eqPayload);
     writeJsonTab_(ss, tabs.dashJson, dash);
     const summary = out.summary.slice();
@@ -454,6 +459,22 @@ function writeTab_(ss, name, rows, opts) {
   } else {
     sh.getRange('A1').setValue(o.empty);
   }
+}
+
+// A tab just written, read back once it shows at least `want` rows below the
+// header with something in the first column (ARC-707). Tries 3 times, 3
+// seconds apart; throws if it is still short, so nothing is built from a
+// partial copy.
+function readBackRows_(read, name, want, opts) {
+  const o = Object.assign({ tries: 3, waitMs: 3000, sleep: ms => Utilities.sleep(ms), flush: () => SpreadsheetApp.flush() }, opts || {});
+  let got = 0;
+  for (let t = 1; t <= o.tries; t++) {
+    if (t > 1) { o.sleep(o.waitMs); o.flush(); }
+    const rows = read(name);
+    got = rows.slice(1).filter(r => String(r[0] || '').trim() !== '').length;
+    if (got >= want) return rows;
+  }
+  throw new Error("The '" + name + "' tab read back " + got + ' of ' + want + ' rows after ' + o.tries + ' tries, so the Equipment Tracker data was not rebuilt (the last good copy is kept). Run the site again.');
 }
 
 // Number of rows that differ between the site's own tab and the engine's tab,
@@ -1868,4 +1889,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
