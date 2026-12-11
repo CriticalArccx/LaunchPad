@@ -1210,6 +1210,9 @@ export class TamperSealView extends HTMLElement {
         // Tracker's Setup Config) -- not a personal per-browser preference
         // -- so only admins can change it, but everyone sees the result.
         this.canManageColumns = this.USER_ROLE === 'admin';
+        // ARC-705: Settings > Tamper Seals mounts a copy with settings-only: it
+        // loads just the settings and shows their editor inline, no seal log.
+        this.settingsOnly = this.hasAttribute('settings-only');
     }
 
     _initSupabase() {
@@ -1230,7 +1233,28 @@ export class TamperSealView extends HTMLElement {
     // Preserves the original canManageColumns gate that used to live
     // inside the postMessage handler.
     openSettings() {
+        // ARC-705: the settings are in Settings > Tamper Seals, not this old screen.
+        if (!this.settingsOnly && typeof window.lpOpenSettings === 'function') { window.lpOpenSettings('ts'); return; }
         if (this.canManageColumns) this.openColumnSettingsModal();
+    }
+
+    // Settings-only (ARC-705): the settings editor as the whole element, inline.
+    showInlineSettings() {
+        [...this.shadowRoot.children].forEach(el => { if (el.id !== 'colSettingsModal' && el.tagName !== 'STYLE') el.style.display = 'none'; });
+        const m = this.$('colSettingsModal');
+        if (!m) return;
+        if (!this.canManageColumns) { m.style.cssText = 'display:block; position:static; background:none;'; m.innerHTML = '<p style="font-size:13px;">Only admins can change the Tamper Seals settings.</p>'; return; }
+        this.openColumnSettingsModal();
+        this.style.cssText = 'display:block; width:100%; max-width:100%; min-width:0; height:auto; box-sizing:border-box; overflow:hidden;'; // the log's own 1300px minimum isn't needed here
+        m.style.cssText = 'display:block; position:static; width:100%; height:auto; background:transparent; z-index:auto; box-sizing:border-box;';
+        const box = m.querySelector('.modal-content');
+        if (box) box.style.cssText = 'max-width:100%; width:100%; margin:0; padding:0; box-shadow:none; max-height:none; overflow:visible; background:transparent; box-sizing:border-box; text-align:left;';
+        const title = m.querySelector('h3'); if (title) title.style.display = 'none';
+        // Column widths are dragged on the live log, which isn't shown here.
+        const widths = m.querySelector('button[onclick*="startColumnWidthEditing"]'); if (widths && widths.parentElement) widths.parentElement.style.display = 'none';
+        const btns = m.querySelectorAll('.modal-btns button');
+        if (btns[1]) btns[1].textContent = 'Discard changes';
+        if (!this.$('ts-inline-status')) { const st = document.createElement('span'); st.id = 'ts-inline-status'; st.setAttribute('role', 'status'); st.style.cssText = 'font-size:13px; margin-left:8px; align-self:center;'; const row = m.querySelector('.modal-btns'); if (row) row.appendChild(st); }
     }
 
     // index.html's toggleDarkMode() calls this directly (same pattern as
@@ -2322,6 +2346,8 @@ export class TamperSealView extends HTMLElement {
     }
 
     closeColumnSettingsModal() {
+        // Settings-only (ARC-705): Discard reloads what's saved instead of closing.
+        if (this.settingsOnly) { this.loadColumnConfig().then(() => { this.showInlineSettings(); const st = this.$('ts-inline-status'); if (st) st.textContent = 'Changes discarded'; }); return; }
         this.$('colSettingsModal').style.display = 'none';
     }
 
@@ -2332,7 +2358,9 @@ export class TamperSealView extends HTMLElement {
         }
         this.applyColumnConfig();
         this.refreshAllStatusDropdowns();
-        this.closeColumnSettingsModal();
+        if (!this.settingsOnly) this.closeColumnSettingsModal();
+        const st = this.$('ts-inline-status');
+        if (st) st.textContent = 'Saving…';
 
         try {
             const { error } = await this._supabase.from('launchpad_tamperseal_config').upsert({
@@ -2341,8 +2369,16 @@ export class TamperSealView extends HTMLElement {
                 updated_by: this.USER_EMAIL || null
             }, { onConflict: 'project_key' });
             if (error) throw error;
+            if (this.settingsOnly) {
+                if (st) st.textContent = 'Saved';
+                // The Tamper Seals screen and the old log pick the new settings up.
+                const main = document.querySelector('tamperseal-view:not([settings-only])');
+                if (main && main.loadColumnConfig) main.loadColumnConfig().then(() => { if (main.refreshAllStatusDropdowns) main.refreshAllStatusDropdowns(); });
+                if (typeof tsUI === 'object' && tsUI) tsUI.key = null;
+            }
         } catch (e) {
-            alert('Settings applied, but saving them to the backend failed: ' + e.message);
+            if (st) st.textContent = 'Not saved: ' + e.message;
+            else alert('Settings applied, but saving them to the backend failed: ' + e.message);
         }
     }
 
@@ -2363,6 +2399,7 @@ export class TamperSealView extends HTMLElement {
     }
 
     async init() {
+        if (this.settingsOnly) { await this.loadColumnConfig(); this.showInlineSettings(); return; }
         // Tamper Seal editing is CriticalArc-staff-only (editor/admin role AND
         // @criticalarccx.com email) — hide the mutating controls entirely for
         // everyone else rather than letting them click in and fail later.

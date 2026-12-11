@@ -298,3 +298,10 @@ body.dark-mode .st-kwx { color: #d8d5ce; }
 .st-ds .st-esetgen { gap: 24px; align-items: flex-end; flex-wrap: wrap; }
 .st-ds .st-esetgen .input { width: 240px; }
 .st-ds .st-esetcolor { width: 44px; height: 32px; padding: 0; border: 1px solid #b2aea4; border-radius: 4px; cursor: pointer; background: none; }
+
+/* Project > Modules and The Bridge (ARC-705). */
+.st-ds .st-mods { display: flex; flex-direction: column; gap: 4px; }
+.st-ds .st-modrow { display: flex; align-items: flex-start; gap: 10px; padding: 8px 4px; border-bottom: 1px solid #e7e5df; cursor: pointer; }
+.st-ds .st-modrow:last-child { border-bottom: 0; }
+.st-ds .st-modrow input { margin-top: 3px; }
+body.dark-mode .st-ds .st-modrow { border-color: #3a3f44; }
