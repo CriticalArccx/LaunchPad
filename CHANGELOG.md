@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.56.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.56.0...v1.56.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-717:** write engine text as text so asset names aren't turned into numbers ([e5e177d](https://github.com/CriticalArccx/LaunchPad/commit/e5e177dd2731457144d53c83cb9d2ab258db5dd9))
+* **ARC-717:** write engine text as text so asset names aren't turned into numbers ([ff93194](https://github.com/CriticalArccx/LaunchPad/commit/ff93194cccf52af52867a84ec617aab7f263cddb))
+
 ## [1.56.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.55.0...v1.56.0) (2026-12-11)
 
 
