@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.52.2](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.1...v1.52.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-708:** restore CxAlloy links for checklists, tests, issues, assets and Schedule status ([74780f5](https://github.com/CriticalArccx/LaunchPad/commit/74780f58c0e26209a7bf661d4926d822a771d297))
+* **ARC-708:** restore CxAlloy links for checklists, tests, issues, assets and Schedule status ([9604255](https://github.com/CriticalArccx/LaunchPad/commit/9604255cae16de54d1e21d0e98fccca4f0985120))
+
 ## [1.52.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.0...v1.52.1) (2026-12-11)
 
 
