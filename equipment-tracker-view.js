@@ -2286,7 +2286,8 @@ export class EquipmentTrackerView extends HTMLElement {
         // repeated on every printed/exported page via position:fixed
         // (Chrome's print/PDF engine renders a fixed-position element on
         // each page, not just the first).
-        const CRITICALARC_LOGO_URL = 'https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG';
+        // Absolute: the export opens in a new blank window (ARC-713).
+        const CRITICALARC_LOGO_URL = new URL('img/criticalarc-logo.png', document.baseURI).href;
 
         let printWin = window.open('', '_blank');
         let html = `<html><head><title>Equipment Status Tracker - PDF Export</title>

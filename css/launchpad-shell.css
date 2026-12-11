@@ -62,7 +62,7 @@
 .lp-hdr-sub { font: 430 14px/1.5 'Roboto', sans-serif; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The CriticalArc logo sits in the header on every module. */
-#alternate-header-img { display: block !important; height: 56px !important; max-width: 280px; object-fit: contain; margin-left: 0 !important; }
+#alternate-header-img { display: block !important; height: 46px !important; max-width: 280px; object-fit: contain; margin-left: 0 !important; }
 
 .lp-icon-btn {
   all: unset;

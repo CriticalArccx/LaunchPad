@@ -2223,7 +2223,7 @@ body.help-docked #loading-overlay {
 <div id="project-picker" class="lp-pp" style="display: none;">
     <header class="pp-head">
         <div class="pp-head-row">
-            <span class="pp-logo"><img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc"></span>
+            <span class="pp-logo"><img src="img/criticalarc-logo.png" alt="CriticalArc"></span>
             <button type="button" class="btn btn-ghost-light" onclick="logout()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H4v14h4M13 6l4 4-4 4M17 10H8"/></svg>Log out</button>
         </div>
         <div class="pp-title">
@@ -2231,7 +2231,7 @@ body.help-docked #loading-overlay {
             <p id="pp-subtitle">Choose the LaunchPad project to open.</p>
         </div>
     </header>
-    <div id="project-picker-list" style="padding: 28px 30px 20px; flex: 1; min-height: 80px; overflow-y: auto; background: linear-gradient(rgba(255,255,255,0.85), rgba(255,255,255,0.85)), url('https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG') center/70% no-repeat;"></div>
+    <div id="project-picker-list" style="padding: 28px 30px 20px; flex: 1; min-height: 80px; overflow-y: auto; background: linear-gradient(rgba(255,255,255,0.85), rgba(255,255,255,0.85)), url('img/criticalarc-logo.png') center/70% no-repeat;"></div>
     <!-- Sticky footer, outside the scrollable list above — "Request access
          to another project" used to be the last thing in that scrollable
          area, so it was easy to miss below a long project list. Rendered
@@ -2250,7 +2250,7 @@ body.help-docked #loading-overlay {
      invite and email-link code, so they must not change. -->
 <div id="auth-prompt" class="lp-si" style="display: none;">
   <section class="si-brand" aria-label="LaunchPad">
-    <span class="si-logo"><img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc"></span>
+    <span class="si-logo"><img src="img/criticalarc-logo.png" alt="CriticalArc"></span>
     <div class="si-hero">
       <span class="si-mark" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 28 28" fill="none"><path d="M14 4.5c3.6 2.6 5.4 6.2 5.4 10.3V19h-10.8v-4.2C8.6 10.7 10.4 7.1 14 4.5Z" stroke="#4ebd4f" stroke-width="1.8" stroke-linejoin="round"/><path d="M11 19 9.2 23.2M17 19l1.8 4.2M14 19v5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="14" cy="12.5" r="2" stroke="#ffffff" stroke-width="1.6"/></svg></span>
       <h1>LaunchPad</h1>
@@ -7837,7 +7837,7 @@ function renderProjectPicker(projects, opts) {
     const lastOpened = key => { try { const t = localStorage.getItem('launchpad_opened_' + key); return t ? 'Opened ' + new Date(Number(t)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; } catch (e) { return ''; } };
     const projectCard = (p) => `
         <button type="button" role="listitem" class="proj${p.project_key === current ? ' current' : ''}" data-search="${esc([p.project_key, p.project_name, p.client_name].join(' ').toLowerCase())}" onclick="chooseProject('${p.project_key}')" aria-label="Open ${esc(p.project_key)}, ${esc(p.project_name || '')}">
-            <span class="logo-frame">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="${esc(p.project_key)} site logo">` : '<img src="https://lh3.googleusercontent.com/u/0/d/1Wy_ftXtce-UG5jV-5vwS80lV1yt7QTbG" alt="CriticalArc logo">'}</span>
+            <span class="logo-frame">${p.logo_url ? `<img src="${esc(p.logo_url)}" alt="${esc(p.project_key)} site logo">` : '<img src="img/criticalarc-logo.png" alt="CriticalArc logo">'}</span>
             <span class="proj-main">
                 <span class="proj-top"><span class="proj-key">${esc(p.project_key)}</span><span class="chip proj-role" data-role-for="${esc(p.project_key)}" hidden></span></span>
                 <span class="proj-name">${esc(p.project_name || p.project_key)}</span>
