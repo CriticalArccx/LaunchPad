@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.56.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.55.0...v1.56.0) (2026-12-11)
+
+
+### Features
+
+* **ARC-717:** engine maps Level 2/3/4 to a project's equivalent activities ([5d73ca5](https://github.com/CriticalArccx/LaunchPad/commit/5d73ca5705cec1afa0330fa5f97b91a64cea59cd))
+* **ARC-717:** engine maps Level 2/3/4 to equivalent activities ([330d5bf](https://github.com/CriticalArccx/LaunchPad/commit/330d5bf9bf78376d9d9e5a61f1266b57d6b2da99))
+
 ## [1.55.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.54.1...v1.55.0) (2026-12-11)
 
 
