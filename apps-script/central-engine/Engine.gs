@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.20.0';
+const ENGINE_VERSION = '3.20.1';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -499,11 +499,19 @@ function writeTab_(ss, name, rows, opts) {
   if (!sh) sh = ss.insertSheet(name);
   sh.clear();
   if (rows.length > 1) {
-    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows.map(r => r.map(asText_)));
     if (o.bold) sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
   } else {
     sh.getRange('A1').setValue(o.empty);
   }
+}
+
+// Text is written as text (ARC-717): an apostrophe in front, as when typed,
+// so Sheets doesn't turn a name such as "2.20E-02" into the number 0.022 or
+// "1-2" into a date. The cell shows the text without it. Formulas and
+// numbers are written as they are.
+function asText_(v) {
+  return typeof v === 'string' && v !== '' && v.charAt(0) !== '=' ? "'" + v : v;
 }
 
 // What a cell the engine wrote shows: the label of its =HYPERLINK(...), else
