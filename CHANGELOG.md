@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.54.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.54.0...v1.54.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-712:** Schedule history follows the line; Order and drag no longer credit the clicker ([dd23ad3](https://github.com/CriticalArccx/LaunchPad/commit/dd23ad38c92f43d3ce478a924a564312aca17ae6))
+* **ARC-712:** Schedule history follows the line; Order/drag no longer credit the clicker ([c01f7c4](https://github.com/CriticalArccx/LaunchPad/commit/c01f7c4e1a8667b9c7e2ae6f5259cf37ac6cddec))
+
 ## [1.54.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.53.0...v1.54.0) (2026-12-11)
 
 
