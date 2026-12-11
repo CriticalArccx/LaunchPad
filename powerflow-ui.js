@@ -370,7 +370,7 @@ if (typeof openSettingsForCurrentView === 'function') {
         const v = window.__currentView;
         if (v === 'powerflow') { pfOpenTools('matchup'); return _lpSettings(); }
         if (v === 'tamperseals' && typeof tsOpenTools === 'function') tsOpenTools(true);
-        if (v === 'equipment' && typeof eqOpenSystemConfig === 'function') { const host = document.getElementById('equipment-tracker-view'); if (host) host.classList.add('eq-classic'); }
+        if (v === 'equipment' && typeof lpOpenSettings === 'function') { lpOpenSettings('eqset'); return; } // ARC-702: not the old tracker
         return _lpSettings();
     };
 }

@@ -603,11 +603,9 @@ function eqExport() {
 // System config: the old tracker's settings. Opened only from the Settings
 // page (Module settings), never from inside the module (product owner,
 // 2026-12-01).
+// ARC-702: the tracker's setup is in Settings now; the old System config isn't opened.
 function eqOpenSystemConfig() {
-    const host = document.getElementById('equipment-tracker-view');
-    if (host) host.classList.add('eq-classic');
-    const el = document.querySelector('#equipment-tracker-view-container equipment-tracker-view');
-    if (el && typeof el.openSettingsModal === 'function') el.openSettingsModal();
+    if (typeof lpOpenSettings === 'function') lpOpenSettings('eqset');
 }
 function eqCloseClassic() {
     const host = document.getElementById('equipment-tracker-view');

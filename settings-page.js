@@ -73,12 +73,11 @@ function stPrevPhase(tree, own) {
 const ST_METRICS = [['maxGate', 'Gate CL open'], ['maxSupport', 'Support CL open'], ['maxSupportPendingCx', 'Support CL closed, not Cx complete'], ['maxGatingIssues', 'Gating Issues open'], ['maxNonGatingIssues', 'Non-Gating Issues open']];
 const ST_MODULES = [
     ['schedule', 'Schedule', 'Columns, system data and schedule options'],
-    ['equipment', 'Equipment Tracker', 'System config'],
     ['tamperseals', 'Tamper Seals', 'Seal tracker settings'],
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', app: 'Appearance',
+const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', eqset: 'Equipment Status Tracker setup', app: 'Appearance',
     gen: 'Schedule general settings' };
 // Schedule > General (ARC-690): the blocks moved here from the Schedule's
 // config popup (ARC-688), admins only, one card each on one page. They are
@@ -125,6 +124,8 @@ const stUI = {
     // and when the engine's output last synced.
     esrc: { key: null, value: 'live', colMissing: false, failed: false, saving: false, msg: '', syncedAt: null, builtBy: '' },
     dur: { key: null, loading: false, loaded: false, err: '', colMissing: false, draft: null, base: '', saving: false, status: '', paste: '', pasteOpen: false, pasteMsg: '', newType: '' },
+    // Equipment Status Tracker setup (ARC-702): headers, switches, fallback colour.
+    eset: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', saving: false, status: '' },
     appStatus: ''
 };
 
@@ -186,7 +187,7 @@ function lpOpenSettings(section, opts) {
     if (section && ST_TITLES[section]) stUI.sec = section;
     if (!stIsAdmin() && stUI.sec === 'phase' && !section) stUI.sec = 'app';
     if (!stIsAdmin() && ST_PARTS[stUI.sec]) stUI.sec = 'app';
-    if (!stIsAdmin() && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
+    if (!stIsAdmin() && (stUI.sec === 'eq' || stUI.sec === 'eqset')) stUI.sec = 'app'; // admin-only
     if (opts && opts.activity) stUI.sched.wantAct = String(opts.activity);
     const btn = document.getElementById('nav-settings') || document.querySelector('#sidebar .nav-item');
     if (window.__currentView !== 'settings' && typeof switchMainView === 'function' && btn) switchMainView('settings', btn);
@@ -216,6 +217,7 @@ function stLoad() {
     if (stUI.sec === 'sched') stLoadSched();
     if (stUI.sec === 'phase') stLoadPhase();
     if (stUI.sec === 'dur') stLoadDur();
+    if (stUI.sec === 'eqset' && stIsAdmin()) stLoadEset();
     if (stUI.sec === 'eq' && stIsAdmin()) {
         stLoadSched(); stLoadEq();
         const key = window.LP_CONFIG && LP_CONFIG.projectKey;
@@ -536,6 +538,113 @@ async function stSetSource(v) {
     }
 }
 
+// ---------- Equipment Status Tracker: phase setup & toggles (ARC-702) ----------
+// Moved here from the old tracker's System config popup: each level's name
+// and column headers (customHeaders), its Show Gate column / Show Support
+// switches, the location header and the fallback colour. Saved into
+// launchpad_equipment_tracker_config.config, keeping everything else there.
+const ST_ESET_LEVELS = [
+    ['l2', 'Level 2', 'L2', 'L2 Verification'], ['l3', 'Level 3', 'L3', 'L3 Functional'], ['l4', 'Level 4', 'L4', 'L4 Integrated'], ['iss', 'Issues', '', 'Issues']
+];
+const ST_ESET_HDRS = ['areaPrefix'].concat(...ST_ESET_LEVELS.map(([k]) => k === 'iss' ? ['issPhase', 'issStatus'] : [k + 'Phase', k + 'Gate', k + 'Status']));
+const ST_ESET_SHOWS = ['showL2Gate', 'showL2Supp', 'showL3Gate', 'showL3Supp', 'showL4Gate', 'showL4Supp'];
+const stEsetDirty = () => !!stUI.eset.draft && JSON.stringify(stUI.eset.draft) !== stUI.eset.base;
+function stEsetDraft(cfg) {
+    const h = (cfg && cfg.customHeaders) || {};
+    const d = { h: {}, shows: {}, fallbackColor: /^#[0-9a-f]{6}$/i.test((cfg && cfg.fallbackColor) || '') ? cfg.fallbackColor : '#f5f5f5' };
+    ST_ESET_HDRS.forEach(k => { d.h[k] = h[k] == null ? '' : String(h[k]); });
+    ST_ESET_SHOWS.forEach(k => { d.shows[k] = !(cfg && cfg[k] === false); });
+    return d;
+}
+async function stLoadEset(force) {
+    const E = stUI.eset;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!key || typeof _supabase === 'undefined' || E.loading || (E.key === key && E.loaded && !force)) return;
+    E.loading = true; E.key = key; E.err = ''; E.status = '';
+    stRender();
+    try {
+        const { data, error } = await _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle();
+        if (error) throw error;
+        E.draft = stEsetDraft(data && data.config);
+        E.base = JSON.stringify(E.draft);
+        E.loaded = true;
+    } catch (e) {
+        E.err = 'The tracker setup couldn’t be loaded: ' + ((e && e.message) || 'try again');
+    } finally {
+        E.loading = false;
+        stRender();
+    }
+}
+async function stSaveEset() {
+    const E = stUI.eset;
+    if (!stIsAdmin() || !E.draft || E.saving) return;
+    const key = LP_CONFIG.projectKey;
+    E.saving = true; E.status = 'Saving…';
+    stRender();
+    try {
+        // Read the row again just before writing, so the status lists and
+        // rules saved elsewhere are kept.
+        const cur = await _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle();
+        if (cur.error) throw cur.error;
+        const config = Object.assign({}, (cur.data && cur.data.config) || {});
+        const h = Object.assign({}, config.customHeaders || {});
+        ST_ESET_HDRS.forEach(k => { h[k] = String(E.draft.h[k] || '').trim(); });
+        config.customHeaders = h;
+        ST_ESET_SHOWS.forEach(k => { config[k] = E.draft.shows[k] !== false; });
+        config.fallbackColor = E.draft.fallbackColor;
+        const { error } = await _supabase.from('launchpad_equipment_tracker_config')
+            .upsert({ project_key: key, config, updated_by: window.__currentUserEmail || null }, { onConflict: 'project_key' });
+        if (error) throw error;
+        ST_ESET_HDRS.forEach(k => { E.draft.h[k] = h[k]; });
+        E.base = JSON.stringify(E.draft);
+        E.status = 'Saved';
+        // The other places these show switches are read reload them.
+        if (stUI.phase.key === key && !stPhaseDirty()) stUI.phase.key = null;
+        if (typeof schedSetGroups === 'function' && schedReady.key === key) schedSetGroups(config);
+        if (typeof eqUI === 'object' && eqUI && eqUI.key === key) eqUI.key = null;
+    } catch (e) {
+        E.status = 'Not saved: ' + ((e && e.message) || 'try again');
+    } finally {
+        E.saving = false;
+        stRender();
+    }
+}
+function stEsetHtml(admin) {
+    const E = stUI.eset;
+    if (E.err) return `<div class="lp-empty">${stEsc(E.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
+    if (!E.draft) return `<div class="lp-empty">${E.loading ? 'Loading the tracker setup…' : 'Open a project to see its tracker setup.'}</div>`;
+    const dis = admin ? '' : ' disabled';
+    const D = E.draft;
+    const txt = (k, label, ph) => `<input class="input" type="text" aria-label="${stEsc(label)}" placeholder="${stEsc(ph)}" value="${stEsc(D.h[k])}" data-sti="eset" data-k="${k}" data-fk="eset-${k}"${dis}>`;
+    const tog = (k, label) => `<label class="st-esettog"><input type="checkbox" data-stc="esetShow" data-k="${k}" data-fk="eset-${k}"${D.shows[k] !== false ? ' checked' : ''}${dis}><span>On</span><span class="lp-sr"> ${stEsc(label)}</span></label>`;
+    const na = '<span class="cap" aria-hidden="true">—</span>';
+    const head = ST_ESET_LEVELS.map(([, label]) => `<th scope="col">${label}</th>`).join('');
+    const row = (label, cell) => `<tr><th scope="row">${label}</th>${ST_ESET_LEVELS.map(lv => `<td>${cell(lv)}</td>`).join('')}</tr>`;
+    const off = ST_ESET_LEVELS.filter(([k, , L]) => L && D.shows['show' + L + 'Gate'] === false && D.shows['show' + L + 'Supp'] === false).map(([, label]) => label);
+    return stBanner('The Equipment Status Tracker’s level names, column headers and switches, moved here from the tracker’s old System config. Blank uses the default shown in grey. The status lists are in Schedule > Open item rules & checklist types, and the tracker’s rules in Phase rules.')
+        + `<section class="card" aria-labelledby="st-eset-h">
+        <div class="st-col" style="gap: 4px;"><h2 id="st-eset-h" class="h2">Phase setup &amp; toggles</h2>
+          <p class="cap">Name each level’s column group and its columns. Untick Show Gate column or Show Support to hide them; a level with both off is hidden. The Schedule’s Gate and Support checks use the same switches.</p></div>
+        <div class="st-phtable st-esettable"><table>
+          <thead><tr><td></td>${head}</tr></thead>
+          <tbody>
+            ${row('Group name', ([k, label, , ph]) => txt(k + 'Phase', label + ' group name', ph))}
+            ${row('Gate column header', ([k, label, L]) => L ? txt(k + 'Gate', label + ' gate column header', L + ' Gate CL') : na)}
+            ${row('Status column header', ([k, label, L]) => txt(k + 'Status', label + ' status column header', L ? 'Status' : 'Open Issues'))}
+            ${row('Show Gate column', ([, label, L]) => L ? tog('show' + L + 'Gate', label + ' show Gate column') : na)}
+            ${row('Show Support', ([, label, L]) => L ? tog('show' + L + 'Supp', label + ' show Support') : na)}
+          </tbody></table></div>
+        ${off.length ? `<p class="cap" role="status">Hidden in the tracker: ${stEsc(off.join(', '))}.</p>` : ''}
+      </section>
+      <section class="card" aria-labelledby="st-eset-g">
+        <h2 id="st-eset-g" class="h2">General</h2>
+        <div class="st-row st-esetgen">
+          <label class="st-col"><span class="cap">Location header</span>${txt('areaPrefix', 'Location header', 'Location')}</label>
+          <label class="st-col"><span class="cap">Fallback colour (a status no list or rule matches)</span><input type="color" class="st-esetcolor" aria-label="Fallback colour" value="${stEsc(D.fallbackColor)}" data-stc="esetColor" data-fk="eset-fallback"${dis}></label>
+        </div>
+      </section>`;
+}
+
 // ---------- Equipment Status Tracker status source (ARC-692) ----------
 async function stLoadEqSource(key) {
     const C = stUI.esrc;
@@ -686,6 +795,7 @@ async function stSavePhase() {
         P.status = 'Saved';
         if (typeof schedSetGroups === 'function' && schedReady.key === key) schedSetGroups(config);
         if (typeof eqUI === 'object' && eqUI && eqUI.key === key) eqUI.key = null; // the tracker reloads its lists
+        if (stUI.eset.key === key && !stEsetDirty()) stUI.eset.key = null; // the tracker setup reloads its switches
         if (typeof autoCleanUI === 'function') autoCleanUI();
     } catch (e) {
         P.status = 'Not saved: ' + ((e && e.message) || 'try again');
@@ -1079,7 +1189,7 @@ async function stOpenModule(view) {
     if (typeof ensureViewMounted === 'function') { try { await ensureViewMounted(view); } catch (e) { /* the module shows its own error */ } }
     await new Promise(r => setTimeout(r, 60));
     if (view === 'schedule') openScheduleConfigModal();
-    else if (view === 'equipment') { if (typeof eqOpenSystemConfig === 'function') eqOpenSystemConfig(); }
+    else if (view === 'equipment') lpOpenSettings('eqset'); // ARC-702: not the old tracker
     else if (view === 'tamperseals') {
         if (typeof tsOpenTools === 'function') tsOpenTools(true);
         const el = document.querySelector('tamperseal-view');
@@ -1101,6 +1211,7 @@ function stAction(a) {
         if (b && typeof switchMainView === 'function') switchMainView('attributes', b);
     } else if (a === 'dropdowns') stGo('dd');
     else if (a === 'modules') stOpenConfigAt('#cfg-nav-schedule');
+    else if (a === 'mod:equipment') stGo('eqset');
     else if (a.startsWith('mod:')) stOpenModule(a.slice(4));
 }
 
@@ -1136,9 +1247,9 @@ function stOnClick(e) {
         case 'setupDiscard': stSetupFill(true); stUI.setupStatus = 'Changes discarded'; stRender(); break;
         case 'setupWidths': stSetupWidths(); break;
         case 'nav': stAction(t.dataset.v); break;
-        case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stSave(); break;
-        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stDiscard(); break;
-        case 'retry': stUI.sec === 'eq' ? (stLoadSched(true), stLoadEq(true)) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
+        case 'save': stUI.sec === 'phase' ? stSavePhase() : stUI.sec === 'dur' ? stSaveDur() : stUI.sec === 'eqset' ? stSaveEset() : stSave(); break;
+        case 'discard': stUI.sec === 'phase' ? stDiscardPhase() : stUI.sec === 'dur' ? stDiscardDur() : stUI.sec === 'eqset' ? (stUI.eset.draft = JSON.parse(stUI.eset.base), stUI.eset.status = 'Changes discarded', stRender()) : stDiscard(); break;
+        case 'retry': stUI.sec === 'eqset' ? stLoadEset(true) : stUI.sec === 'eq' ? (stLoadSched(true), stLoadEq(true)) : stUI.sec === 'phase' ? stLoadPhase(true) : stUI.sec === 'dur' ? stLoadDur(true) : stLoadSched(true); break;
         case 'durPasteOpen': stUI.dur.pasteOpen = !stUI.dur.pasteOpen; stUI.dur.pasteMsg = ''; stRender(); break;
         case 'durImport': stDurPaste(); break;
         case 'durAdd': {
@@ -1251,6 +1362,8 @@ function stOnChange(e) {
     // A check: one at the end of a branch, or an IF's own check (data-l="c").
     const chk = d => stTree(d)[a].branches[b].conds[+String(t.dataset.l || '').replace(/^c/, '')];
     switch (t.dataset.stc) {
+        case 'esetShow': if (stIsAdmin() && stUI.eset.draft) { stUI.eset.draft.shows[t.dataset.k] = t.checked; stUI.eset.status = ''; stRender(); } return;
+        case 'esetColor': if (stIsAdmin() && stUI.eset.draft) { stUI.eset.draft.fallbackColor = v; stUI.eset.status = ''; stRender(); } return;
         case 'navsel':
             if (v.startsWith('sec:')) stGo(v.slice(4));
             else { stAction(v); t.value = 'sec:' + stUI.sec; }
@@ -1299,6 +1412,7 @@ function stOnInput(e) {
     if (e.target.dataset.sti === 'phaseNew') stUI.phase.newVal[e.target.dataset.p] = e.target.value;
     if (e.target.dataset.sti === 'tkNew') stUI.phase.newVal['tk-' + e.target.dataset.k] = e.target.value;
     if (e.target.dataset.sti === 'durNew') stUI.dur.newType = e.target.value;
+    if (e.target.dataset.sti === 'eset' && stUI.eset.draft && stIsAdmin()) { stUI.eset.draft.h[e.target.dataset.k] = e.target.value; stUI.eset.status = ''; stRenderHead(); }
     if (e.target.dataset.sti === 'brText') {
         const d = stUI.sched.draft, t = e.target.dataset;
         const br = d && stTree(d)[+t.a] && stTree(d)[+t.a].branches[+t.b];
@@ -1428,7 +1542,7 @@ function stRender() {
     const fa = document.activeElement;
     const fk = fa && box.contains(fa) ? fa.getAttribute('data-fk') : null;
     const admin = stIsAdmin();
-    if (!admin && stUI.sec === 'eq') stUI.sec = 'app'; // phase rules are admin-only
+    if (!admin && (stUI.sec === 'eq' || stUI.sec === 'eqset')) stUI.sec = 'app'; // admin-only
     if (!admin && ST_PARTS[stUI.sec]) stUI.sec = 'app';
     stParkParts();
     if (!admin && stUI.sec === 'sched' && !stUI.sched.draft && !stUI.sched.loading && !stUI.sched.loaded && !stUI.sched.err) { /* read-only view still loads */ }
@@ -1439,10 +1553,11 @@ function stRender() {
     if (sec === 'app') status = stUI.appStatus;
     const P = stUI.phase;
     if (sec === 'phase' && admin && P.draft) status = P.saving ? 'Saving…' : (/^Not saved/.test(P.status) ? P.status : (stPhaseDirty() ? (/copied from the Sheet/.test(P.status) ? P.status : 'Unsaved changes') : P.status));
-    status = sec === 'dur' ? stDurStatus(admin) : status;
+    status = sec === 'dur' ? stDurStatus(admin) : sec === 'eqset' ? stEsetStatus(admin) : status;
     if (ST_PARTS[sec]) status = stUI.setupStatus || '';
     const actions = ST_PARTS[sec] ? `<button type="button" class="btn btn-outline" data-st="setupDiscard" data-fk="setupdiscard"${stUI.setupSaving ? ' disabled' : ''}>Discard changes</button><button type="button" class="btn btn-primary" data-st="setupSave" data-fk="setupsave"${stUI.setupSaving ? ' disabled' : ''}>Save schedule settings</button>`
         : sec === 'dur' ? stDurActions(admin)
+        : sec === 'eqset' ? stEsetActions(admin)
         : (sec === 'sched' || sec === 'eq') && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
@@ -1456,7 +1571,7 @@ function stRender() {
             <span class="st-saved${/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' ? ' warn' : '')}" role="status" aria-live="polite">${stEsc(status)}</span>
             <span class="st-grow"></span>${actions}
           </div>
-          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml(admin) : stAppHtml()}
+          ${ST_PARTS[sec] ? stPartsHtml(sec) : sec === 'sched' ? (admin ? stResyncCard() : '') + stSchedHtml(admin) : sec === 'phase' ? stPhaseHtml(admin) : sec === 'dur' ? stDurHtml(admin) : sec === 'eq' ? stEqHtml(admin) : sec === 'eqset' ? stEsetHtml(admin) : stAppHtml()}
         </div>
       </div>`;
     if (ST_PARTS[sec]) stMountParts(sec);
@@ -1478,17 +1593,29 @@ function stDurActions(admin) {
     if (!admin || !D.draft || D.colMissing) return '';
     return `${stDurDirty() && !D.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stDurDirty() || D.saving || stDurBad() ? ' disabled' : ''}>Save durations</button>`;
 }
+function stEsetStatus(admin) {
+    const E = stUI.eset;
+    if (!admin || !E.draft) return '';
+    if (E.saving) return 'Saving…';
+    if (/^Not saved/.test(E.status)) return E.status;
+    return stEsetDirty() ? 'Unsaved changes' : E.status;
+}
+function stEsetActions(admin) {
+    const E = stUI.eset;
+    if (!admin || !E.draft) return '';
+    return `${stEsetDirty() && !E.saving ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stEsetDirty() || E.saving ? ' disabled' : ''}>Save tracker setup</button>`;
+}
 function stRenderHead() {
     const box = document.getElementById('st-ds');
     const head = box && box.querySelector('.st-headrow');
-    if (!head || stUI.sec !== 'dur') return;
+    if (!head || (stUI.sec !== 'dur' && stUI.sec !== 'eqset')) return;
     const admin = stIsAdmin();
-    const status = stDurStatus(admin);
+    const status = stUI.sec === 'eqset' ? stEsetStatus(admin) : stDurStatus(admin);
     const st = head.querySelector('.st-saved');
     st.textContent = status;
     st.className = 'st-saved' + (/^Not saved/.test(status) ? ' err' : (status === 'Unsaved changes' || /^Imported/.test(status) ? ' warn' : ''));
     head.querySelectorAll('.btn').forEach(b => b.remove());
-    head.insertAdjacentHTML('beforeend', stDurActions(admin));
+    head.insertAdjacentHTML('beforeend', stUI.sec === 'eqset' ? stEsetActions(admin) : stDurActions(admin));
 }
 
 function stNavHtml(admin) {
@@ -1498,7 +1625,7 @@ function stNavHtml(admin) {
     const mods = ST_MODULES.filter(m => { const nb = stNavBtn(m[0]); return nb && nb.style.display !== 'none'; });
     const side = `<nav class="st-side" aria-label="Settings sections">
         <span class="grp">Schedule</span>${b('phase', 'Open item rules &amp; checklist types')}${b('sched', 'Phase rules')}${b('dur', 'Durations')}${admin ? b('gen', 'General') : ''}
-        ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eq', 'Phase rules')}` : ''}
+        ${admin ? `<span class="grp">Equipment Status Tracker</span>${b('eqset', 'Phase setup &amp; toggles')}${b('eq', 'Phase rules')}` : ''}
         <span class="grp">Project</span>${b('app', 'Appearance')}
         ${admin ? link('access', 'Manage access', 'opens panel') + link('attributes', 'Asset attributes', 'opens screen') + link('modules', 'Modules', 'opens window') : ''}
         ${admin && mods.length ? `<span class="grp">Module settings</span>${mods.map(m => link('mod:' + m[0], m[1], 'opens in module')).join('')}` : ''}
@@ -1506,7 +1633,7 @@ function stNavHtml(admin) {
     const opt = (v, label) => `<option value="${v}"${v === 'sec:' + sec ? ' selected' : ''}>${label}</option>`;
     const sel = `<label class="st-navsel"><span class="lp-sr">Settings section</span><select class="input" data-stc="navsel" data-fk="navsel">
         <optgroup label="Schedule">${opt('sec:phase', 'Open item rules &amp; checklist types')}${opt('sec:sched', 'Phase rules')}${opt('sec:dur', 'Durations')}${admin ? opt('sec:gen', 'General') : ''}</optgroup>
-        ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
+        ${admin ? `<optgroup label="Equipment Status Tracker">${opt('sec:eqset', 'Phase setup &amp; toggles')}${opt('sec:eq', 'Phase rules')}</optgroup>` : ''}
         <optgroup label="Project">${opt('sec:app', 'Appearance')}${admin ? opt('access', 'Manage access ↗') + opt('attributes', 'Asset attributes ↗') + opt('modules', 'Modules ↗') : ''}</optgroup>
         ${admin && mods.length ? `<optgroup label="Module settings">${mods.map(m => opt('mod:' + m[0], m[1] + ' ↗')).join('')}</optgroup>` : ''}
       </select></label>`;
