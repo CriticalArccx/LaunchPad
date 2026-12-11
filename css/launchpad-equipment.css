@@ -354,3 +354,13 @@ body.dark-mode .eq-ds .eq-mf-foot { border-color: #3a3f42; }
 /* A level's status in the Checklists view as its design system badge (ARC-693). */
 .eq-ds .ck-sum.ck-badge { padding: 2px; }
 .eq-ds .ck-sum.ck-badge .al-status { white-space: normal; text-align: left; max-width: 100%; }
+/* CxAlloy links (ARC-708): checklist, test and issue IDs, and each asset's page, as the old tracker linked them. */
+.eq-ds a.eq-cxlink { color: inherit; text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+.eq-ds a.ck-id.eq-cxlink { display: block; }
+.eq-ds a.eq-cxlink:hover { color: #1d4d73; }
+.eq-ds .eq-cx { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 4px; border-radius: 4px; color: #6a675f; vertical-align: middle; }
+.eq-ds .eq-cx:hover { color: #141718; background: #f3f2ee; }
+.eq-ds a.eq-cxlink:focus-visible, .eq-ds .eq-cx:focus-visible { outline: 2px solid #4ebd4f; outline-offset: 1px; }
+body.dark-mode .eq-ds .eq-cx { color: #b9b6ad; }
+body.dark-mode .eq-ds .eq-cx:hover { color: #fff; background: rgba(255,255,255,.08); }
+body.dark-mode .eq-ds a.eq-cxlink:hover { color: #9cc7ea; }

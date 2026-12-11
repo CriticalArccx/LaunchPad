@@ -909,6 +909,29 @@ function schedLineStatus(r) {
 }
 
 // ---------- Status column ----------
+// A status drawn over the cell hides the cell's own link, so the cell itself
+// opens the CxAlloy link (ARC-708): the synced LP_Data link, else the one
+// saved in the cell. Click, or Enter when focused. '' removes it.
+function schedStatusLink(cell, link) {
+    const ok = /^https?:\/\//i.test(String(link || ''));
+    if (ok) {
+        cell.setAttribute('data-lp-link', link);
+        cell.setAttribute('role', 'link');
+        cell.setAttribute('tabindex', '0');
+    } else if (cell.hasAttribute('data-lp-link')) {
+        ['data-lp-link', 'role', 'tabindex'].forEach(a => cell.removeAttribute(a));
+    }
+}
+function schedStatusLinkOpen(e) {
+    const cell = e.target && e.target.closest && e.target.closest('.status-cell[data-lp-link]');
+    if (!cell || !cell.hasAttribute('data-lp-ready')) return;
+    if (e.type === 'keydown' && e.key !== 'Enter') return;
+    e.preventDefault();
+    window.open(cell.getAttribute('data-lp-link'), '_blank', 'noopener');
+}
+document.addEventListener('click', schedStatusLinkOpen);
+document.addEventListener('keydown', schedStatusLinkOpen);
+
 // The cell's saved HTML is never changed here. When the Sheet's status is
 // synced, it is drawn over the cell (data-lp-ready="sheet", data-lp-text,
 // data-lp-tone from the Status badge rules; css/launchpad-schedule.css);
@@ -919,21 +942,27 @@ function schedPaintReadiness() {
     document.querySelectorAll('#main-content-area .cell-row').forEach(row => {
         const cell = row.querySelector('.status-cell[data-col-index="5"]');
         if (!cell) return;
-        if (!lpRowIsLine(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); return; }
+        if (!lpRowIsLine(row)) { ['data-lp-ready', 'data-lp-text', 'data-lp-tone', 'data-lp-rules', 'title'].forEach(a => cell.removeAttribute(a)); schedStatusLink(cell, ''); return; }
         const sheet = schedSheetStatus(schedCellValue(row, 3), schedCellValue(row, 4));
+        // The link saved in the cell (the per-line lookup's CxAlloy link).
+        const saved = cell.querySelector('a[href]');
+        const savedLink = saved ? saved.getAttribute('href') : '';
         if (sheet) {
             cell.setAttribute('data-lp-ready', 'sheet');
             cell.setAttribute('data-lp-text', sheet.status);
             const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(sheet.status) : '';
             if (tone) cell.setAttribute('data-lp-tone', tone); else cell.removeAttribute('data-lp-tone');
+            schedStatusLink(cell, sheet.link || savedLink);
         } else if (schedIsNoRule(cell.textContent)) {
             // The Status saved on the line says no rule matched: show Ready.
             cell.setAttribute('data-lp-ready', 'sheet');
             cell.setAttribute('data-lp-text', 'Ready');
             const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge('Ready') : '';
             if (tone) cell.setAttribute('data-lp-tone', tone); else cell.removeAttribute('data-lp-tone');
+            schedStatusLink(cell, savedLink);
         } else {
             ['data-lp-ready', 'data-lp-text', 'data-lp-tone'].forEach(a => cell.removeAttribute(a));
+            schedStatusLink(cell, ''); // the saved link shows as it is
         }
         if (!schedReady.loaded) { cell.removeAttribute('data-lp-rules'); cell.removeAttribute('title'); return; }
         const res = schedReadinessForRow(row);

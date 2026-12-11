@@ -761,6 +761,10 @@ html body #schedule-view .cell-row .status-cell[data-lp-ready="ready"]::after {
 }
 html body #schedule-view .cell-row .status-cell[data-lp-ready="open"]::after { color: #a32a2a; }
 html body #schedule-view .cell-row .status-cell[data-lp-ready="nomatch"]::after { color: #6a675f; font-style: italic; }
+/* A status drawn over the cell opens its CxAlloy link (ARC-708), as the saved link did. */
+html body #schedule-view .cell-row .status-cell[data-lp-ready][data-lp-link] { cursor: pointer !important; }
+html body #schedule-view .cell-row .status-cell[data-lp-ready][data-lp-link]::after { text-decoration: underline; text-underline-offset: 2px; text-decoration-thickness: 1px; }
+html body #schedule-view .cell-row .status-cell[data-lp-ready][data-lp-link]:focus-visible { outline: 2px solid #4ebd4f !important; outline-offset: 1px; }
 .lp-open-chip[hidden] { display: none !important; }
 
 /* Line panel: open items for this activity; asset panel lists. */
