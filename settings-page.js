@@ -533,7 +533,12 @@ async function stSetSource(v) {
         }
         C.value = v;
         C.msg = v === 'engine' ? 'Saved. The Schedule now uses the engine\'s status.' : 'Saved. The Schedule is back on the live open item rules.';
-        if (schedReady.key === key) { schedReady.engine = v === 'engine'; if (typeof autoCleanUI === 'function') autoCleanUI(); }
+        if (schedReady.key === key) {
+            schedReady.engine = v === 'engine';
+            // ARC-706: load (or drop) the synced LP_Data for the Status column.
+            if (typeof schedSheetLoad === 'function') await schedSheetLoad(key);
+            if (typeof autoCleanUI === 'function') autoCleanUI();
+        }
     } catch (e) {
         C.msg = 'Not saved: ' + ((e && e.message) || 'try again');
     } finally {
@@ -846,7 +851,7 @@ function stSourceHtml(admin) {
         ${C.failed ? stBanner('The current setting couldn\'t be read, so it can\'t be changed now. The Schedule stays on Live. Reload to try again.', 'warn') : ''}
         <div class="st-srcopts" role="radiogroup" aria-label="Schedule status source">
           ${opt('live', 'Live: open item rules (current)', 'LaunchPad\'s open item rules (Settings > Schedule > Phase rules) mark each line, as now.')}
-          ${opt('engine', 'Engine: phase rules', 'The line\'s status, worked out by the central engine from the phase rules on the project\'s Google Sheet (Phase Rules LP tab), marks it. Red statuses ("L2 Open: …", "Incomplete") are open. The open item rules are kept but not used.')}
+          ${opt('engine', 'Engine: central engine status', 'The status the central engine works out for each line (from the open item rules here for each level that has them, else the Sheet\'s Phase Rules LP tab), synced from the project\'s Google Sheet (LP_Data) every 30 minutes, shows in the Status column and marks the line. "L2 Open: …" and other red statuses are open. Until the first sync, lines show their saved status.')}
         </div>
         ${C.msg ? `<p class="cap${/^Not saved/.test(C.msg) ? ' st-err' : ''}" role="status">${stEsc(C.msg)}</p>` : ''}
         <div class="st-col" style="gap: 4px;"><span class="cap"><b>Before switching to Engine</b></span>
@@ -855,6 +860,8 @@ function stSourceHtml(admin) {
             ${tick(C.hasRules, 'Phase rules saved in LaunchPad earlier; if none, the engine uses the Sheet\'s Phase Rules LP tab', true)}
             ${tick(C.hasDur, 'Durations saved in LaunchPad (Settings > Schedule > Durations)', true)}
             <li class="unk"><span aria-hidden="true">•</span> The site is set to <b>live</b> on the Engine Sheet's Sites tab, and its shadow run matched (see the engine README)</li>
+            <li class="unk"><span aria-hidden="true">•</span> The site's script has <b>SiteReader.gs</b> (with getLpStatus) and is redeployed, and <code>sync/lp_status.sql</code> has been run</li>
+            ${schedReady.engine && schedReady.sheetKey === (window.LP_CONFIG && LP_CONFIG.projectKey) ? `<li class="${schedReady.sheet && schedReady.sheet.size ? 'ok' : 'unk'}"><span aria-hidden="true">${schedReady.sheet && schedReady.sheet.size ? '✓' : '?'}</span> ${schedReady.sheet && schedReady.sheet.size ? `Synced from the Sheet: ${schedReady.sheet.size} LP_Data rows${schedReady.sheetSyncedAt ? ', ' + stEsc(new Date(schedReady.sheetSyncedAt).toLocaleString()) : ''}` : 'Not synced from the Sheet yet (the sync runs every 30 minutes)'}</li>` : ''}
           </ul></div>
       </section>`;
 }

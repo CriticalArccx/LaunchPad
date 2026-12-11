@@ -2744,7 +2744,11 @@ function badgeFromColor(hex) {
 // line's Result by this same badge, so they always match the list.
 function scheduleValueBadge(text) {
     const v = String(text == null ? '' : text).trim();
-    const lower = v.toLowerCase();
+    // The engine lists what it found as bullet lines after its heading
+    // ("L2 Open:\n• Checklists: 4012, 4013\n• Issues: ..."). Only the heading
+    // is matched (ARC-706): a checklist number or an issue name in the list
+    // mustn't pick the colour (" 4", "pass" and "ready" are green keywords).
+    const lower = v.split('\u2022')[0].toLowerCase();
     if (!v || lower === 'select...' || lower === '...' || lower === 'na' || lower.includes('no rule matched')) return '';
     // A keyword right after "not" / "non-" doesn't count: "Not Ready - CL-4
     // open" isn't green for "ready" (it's red for "open").
