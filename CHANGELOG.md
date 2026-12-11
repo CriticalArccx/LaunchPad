@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.52.3](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.2...v1.52.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ARC-709:** clicking an asset's line in the Checklists view opens its panel ([2eda7ce](https://github.com/CriticalArccx/LaunchPad/commit/2eda7ce0d50756eb08b63ea2e7756b7982a52d34))
+* **ARC-709:** clicking an asset's line in the Checklists view opens its panel ([6dee40c](https://github.com/CriticalArccx/LaunchPad/commit/6dee40c852a0e915ce2e4aa465acddc842170983))
+
 ## [1.52.2](https://github.com/CriticalArccx/LaunchPad/compare/v1.52.1...v1.52.2) (2026-12-11)
 
 
