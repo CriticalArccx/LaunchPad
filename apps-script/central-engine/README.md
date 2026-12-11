@@ -388,7 +388,17 @@ fetching CxAlloy; only its computations stop.
    so the URL LaunchPad uses doesn't change.
 5. **Check LaunchPad.** Open the site's Equipment Tracker and Dashboard. They
    update after the next GitHub sync, within 30 minutes.
-6. **Optional:** delete the leftover **Engine ...** tabs in the site Sheet.
+6. **Schedule status from the engine (ARC-706).** Run `sync/schedule_status_source.sql` (if not run yet) and `sync/lp_status.sql`
+   in Supabase once (all projects). Then in LaunchPad, **Settings > Schedule >
+   Status source**, pick **Engine**. From the next sync, the sync job reads
+   the site's LP_Data through `?action=getLpStatus` (SiteReader.gs, part 2)
+   into `launchpad_lp_status`. The Schedule's Status column and open/ready
+   then come from those rows, with each status linked to its CxAlloy
+   equipment page. Until the first sync, the Status column is blank. The
+   sync job's log says "Schedule status: synced N LP_Data row(s)" for the project, or why
+   not. If a sync fails or returns no rows, the last good copy is kept. Pick
+   **Live** to go back to the site's own per-line lookup.
+7. **Optional:** delete the leftover **Engine ...** tabs in the site Sheet.
 
 **To switch back:**
 

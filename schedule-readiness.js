@@ -310,7 +310,6 @@ async function schedReadinessLoad() {
     schedReady.key = key;
     schedReady.error = '';
     schedReady.promise = (async () => {
-        await schedSheetLoad(key);
         try {
             const [rulesRes, dashRes, sealRes, groupsRes, sourceRes, lpRulesRes] = await Promise.all([
                 _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', key).maybeSingle(),
@@ -330,6 +329,7 @@ async function schedReadinessLoad() {
             ]);
             schedReady.lpRules = lpRulesRes && !lpRulesRes.error && lpRulesRes.data ? lpRulesRes.data.phase_rules || null : null;
             schedReady.engine = !!(sourceRes && !sourceRes.error && sourceRes.data && sourceRes.data.status_source === 'engine');
+            await schedSheetLoad(key); // ARC-706: the synced LP_Data, for an Engine project
             if (groupsRes && groupsRes.error) console.warn('Phase rules could not be loaded; using the built-in status lists', groupsRes.error);
             schedSetGroups(groupsRes && !groupsRes.error && groupsRes.data ? groupsRes.data.config : null);
             // A failed read must not look like "no open items" (every line Ready).
@@ -730,7 +730,15 @@ function schedEngineResult(r) {
     const text = schedStripHtml(schedLineStatus(r));
     if (!text) return { engine: true, ready: true, noStatus: true, status: '', items: [], warnings: [] };
     const tone = typeof scheduleValueBadge === 'function' ? scheduleValueBadge(text) : '';
-    const open = tone === 'failure';
+    // The engine's own wording (ARC-706; engine README, "Branch result") says
+    // what it is, whatever the Status badge keywords: "L2 Open: ..." is open;
+    // "L2 Ready", "L2 Ready - Warning: ...", "L2 Ready: ..." and
+    // "L2 Completed" are not. Other wording (a Text branch, Phase Rules LP
+    // results such as "L2 Incomplete") goes by the badge: red is open.
+    const engOpen = /^L[234] Open\b/i.test(text);
+    const engDone = /^L[234] Completed\b/i.test(text);
+    const engReady = engDone || /^L[234] Ready\b/i.test(text);
+    const open = engOpen || (!engReady && tone === 'failure');
     // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1", or
     // the engine's bullet lines from the Open item rules (ARC-681):
     // "L2 Open: • Checklists: 8728, 8729 • Issues: ISS-1"
@@ -740,7 +748,7 @@ function schedEngineResult(r) {
     // What the rule that gave this status asks to list (ARC-666), beyond the
     // engine's open checklists and Gating issues, which are in the text.
     const x = schedEngineExtras(r, text);
-    return { engine: true, ready: !open && !x.open.length, status: text, items: items.concat(x.open), info: x.info, warnings: [] };
+    return { engine: true, ready: !open && !x.open.length, complete: engDone && !x.open.length, status: text, items: items.concat(x.open), info: x.info, warnings: [] };
 }
 // The rule (Schedule status rules) whose Resulting Status starts this
 // line's status, for its phase, and what it asks to list; null if none.
@@ -849,15 +857,14 @@ function schedOpenByCat(rec, assetText) {
 
 // ---------- Sheet status ----------
 // The Status column shows the site Sheet's status for the line's Activity
-// (Level 2/3/4) and Asset. For now it is read exactly as the live version
-// reads it: the per-line Sheet lookup saved on the line (product owner,
-// 2026-12-03). The synced copy (launchpad_lp_status, filled by the sync job,
-// PR #85) is wired in below but switched off; turning SCHED_SYNCED_STATUS on
-// later moves the column over without other changes.
-const SCHED_SYNCED_STATUS = false;
+// (Level 2/3/4) and Asset. Live projects read it as the live version does:
+// the per-line Sheet lookup saved on the line (product owner, 2026-12-03).
+// A project whose Schedule status source is Engine (ARC-706) reads the synced
+// copy of the Sheet's LP_Data instead (launchpad_lp_status, filled by the
+// sync job every 30 minutes); a line it has no row for keeps its saved status.
 const schedSheetNorm = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toLowerCase();
 async function schedSheetLoad(key) {
-    if (!SCHED_SYNCED_STATUS) { schedReady.sheet = new Map(); schedReady.sheetSyncedAt = null; schedReady.sheetKey = key; return; }
+    if (!schedReady.engine) { schedReady.sheet = new Map(); schedReady.sheetSyncedAt = null; schedReady.sheetKey = key; return; }
     try {
         const { data, error } = await _supabase.from('launchpad_lp_status').select('rows, synced_at').eq('project_key', key).maybeSingle();
         if (error) throw error;
@@ -881,9 +888,18 @@ const SCHED_NO_RULE = /^\s*no rule matched/i;
 const schedIsNoRule = t => SCHED_NO_RULE.test(String(t == null ? '' : t).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' '));
 const schedShownStatus = t => schedIsNoRule(t) ? 'Ready' : t;
 // The Sheet's status for an Activity and Asset, or null if none is synced.
+// The phase the Sheet is asked for: "Level 2/3/4" for an activity listed as
+// equivalent to that level (Schedule settings), else the activity itself,
+// as the per-line lookup does.
+function schedSheetPhase(activity) {
+    const a = schedSheetNorm(activity);
+    const eq = typeof equivalentActivitiesConfig === 'object' && equivalentActivitiesConfig ? equivalentActivitiesConfig : {};
+    const lv = ['L2', 'L3', 'L4'].find(l => (eq[l] || []).some(v => schedSheetNorm(v) === a));
+    return lv ? 'level ' + lv.slice(1) : a;
+}
 function schedSheetStatus(activity, asset) {
     if (!schedReady.sheet || !schedReady.sheet.size || !asset) return null;
-    const s = schedReady.sheet.get(schedSheetNorm(activity) + '|' + schedSheetNorm(asset));
+    const s = schedReady.sheet.get(schedSheetPhase(activity) + '|' + schedSheetNorm(asset));
     return s && s.status ? Object.assign({}, s, { status: schedShownStatus(s.status) }) : null;
 }
 // A line's status text: the synced Sheet status, else what's saved on the line.

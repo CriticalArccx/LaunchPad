@@ -23,6 +23,11 @@
 // it also reads the tracker data the central engine built
 // (?action=getEngineEquipmentData, served by SiteReader.gs) into the
 // engine_* columns, beside the live data, never replacing it.
+//
+// Schedule status (ARC-706): for projects whose Schedule status source is
+// Engine (launchpad_schedule_config.status_source), it reads every LP_Data
+// row (?action=getLpStatus, SiteReader.gs) into launchpad_lp_status, which
+// the Schedule's Status column reads for those projects.
 
 const SUPABASE_URL = 'https://rcnxetcomdrlxvlarqoc.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
@@ -131,6 +136,39 @@ async function getEngineProjects() {
     }
 }
 
+// Projects whose Schedule status source is Engine (ARC-706). Before
+// sync/schedule_status_source.sql is run there are none.
+async function getEngineScheduleProjects() {
+    try {
+        const res = await supabaseRequest('launchpad_schedule_config?select=project_key&status_source=eq.engine');
+        return new Set((await res.json()).map(r => r.project_key));
+    } catch (e) {
+        if (/42703/.test(e.message)) { console.log('Schedule status: sync/schedule_status_source.sql not run yet, so no project reads it.'); return new Set(); }
+        throw e;
+    }
+}
+
+// Every LP_Data row of the site's Sheet (ARC-706), via SiteReader.gs's
+// getLpStatus, into launchpad_lp_status (sync/lp_status.sql).
+async function syncLpStatus(projectKey, scriptUrl) {
+    const data = await fetchAppsScriptJson(`${scriptUrl}?action=getLpStatus`);
+    if (data.error) throw new Error(`the site returned: ${data.error}`);
+    // A site without the action answers with its default data instead.
+    if (!Array.isArray(data.rows)) throw new Error("the site has no getLpStatus action. Add SiteReader.gs and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
+    const rows = data.rows
+        .filter(r => r && String(r.asset || '').trim())
+        .map(r => ({ phase: String(r.phase || '').trim(), asset: String(r.asset).trim(), status: String(r.status || '').trim(),
+            link: String(r.link || '').trim(), duration: String(r.duration || '').trim() }));
+    // An empty LP_Data would show every line with its saved status: keep the
+    // last good copy rather than replace it with nothing.
+    if (!rows.length) throw new Error('the site returned no LP_Data rows; the last synced copy is kept');
+    await supabaseRequest('launchpad_lp_status', {
+        method: 'POST',
+        body: JSON.stringify([{ project_key: projectKey, rows, synced_at: new Date().toISOString() }]),
+    });
+    console.log(`[${projectKey}] Schedule status: synced ${rows.length} LP_Data row(s)`);
+}
+
 // The engine's tracker data for a project (ARC-692), only if the engine
 // built it (its debug line says so), into the engine_* columns.
 async function syncEngineEquipment(projectKey, scriptUrl) {
@@ -203,6 +241,13 @@ async function main() {
     } catch (e) {
         console.warn('Engine output: the project switches could not be read (non-fatal):', e.message);
     }
+    let scheduleProjects = new Set();
+    try {
+        scheduleProjects = await getEngineScheduleProjects();
+        if (scheduleProjects.size) console.log(`Schedule status from the engine for: ${[...scheduleProjects].join(', ')}`);
+    } catch (e) {
+        console.warn('Schedule status: the project switches could not be read (non-fatal):', e.message);
+    }
     let hadCriticalError = false;
     for (const project of projects) {
         const projectKey = project.project_key;
@@ -224,6 +269,15 @@ async function main() {
                 await syncEngineEquipment(projectKey, project.google_script_url);
             } catch (e) {
                 console.warn(`[${projectKey}] engine output sync failed (non-fatal):`, e.message);
+            }
+        }
+        // Schedule status (ARC-706): non-fatal too. Until it syncs, the
+        // Schedule shows each line's saved status.
+        if (scheduleProjects.has(projectKey)) {
+            try {
+                await syncLpStatus(projectKey, project.google_script_url);
+            } catch (e) {
+                console.warn(`[${projectKey}] Schedule status sync failed (non-fatal):`, e.message);
             }
         }
     }
