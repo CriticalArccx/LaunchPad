@@ -30,8 +30,9 @@
 //   set by one person within ENTRY_WINDOW, plus that person's other entries
 //   from then. Older entries in the slot were to a line that was there
 //   before (one MSA3A line showed an October line's history).
-// - Status (worked out by the page, not typed), "this line stayed here"
-//   and saves that set a cell to the value it already had are left out.
+// - Status (worked out by the page, not typed), reordering a day (Order,
+//   drag to reorder: the line is still followed back through it) and saves
+//   that set a cell to the value it already had are left out.
 // - "Before" is the value the history had for that cell just before. The
 //   page logs a cell's value before the edit only after a first edit in
 //   that visit, so most stored entries say "" there.
@@ -192,14 +193,17 @@
     }
 
     // What is worth reading (ARC-719), newest first as given: no Status, no
-    // "stayed here", no saves of the value a cell already had; "old" is the
-    // value the history had for the cell just before.
+    // reordering (Order, drag to reorder), no saves of the value a cell
+    // already had; "old" is the value the history had for the cell just
+    // before.
     function clean(items) {
         const out = [];
         const last = {};
         for (let k = items.length - 1; k >= 0; k--) { // oldest first
             const it = items[k];
-            if (it.kind === 'reordered' && it.stayed) continue;
+            // Reordering a day (Order, drag) is not a change to the line: its
+            // history is still followed through it, but it isn't shown.
+            if (it.kind === 'reordered' || (it.kind === 'moved' && (it.how === 'order' || it.how === 'drag'))) continue;
             if (it.kind !== 'edit') { out.push(it); continue; }
             if (it.col === STATUS) continue;
             const v = trim(it.new);
