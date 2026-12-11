@@ -77,9 +77,20 @@
  * on each asset's LP_Data rows, are kept in LaunchPad too (Settings >
  * Schedule > Durations, launchpad_schedule_config.durations). The site
  * Sheet's "Duration" tab is used only when LaunchPad has none saved.
+ *
+ * Asset Matrix optional (ARC-711): with an Asset Matrix tab that lists
+ * assets, the tracker covers only those assets, with its checklist types per
+ * level, as before. With none (no tab, or no assets in it), every asset with
+ * checklists, tests or issues is covered, and each level has one Gate and
+ * one Support group ("L2 Gate CL 1", "L2 Support CL 1", ...), the layout the
+ * tracker shows when it is given no checklist types. A checklist's level is
+ * from its type name (L2 / Level 2), else its template or name; it is Gate
+ * when its type is one of LaunchPad's Gate checklist types (else has "Tag"
+ * or "Gate" in it) and the level's Gate switch is on, and Support otherwise.
+ * Tests are Level 4, Gate or Support by the L4 test keywords (ARC-701).
  */
 
-const ENGINE_VERSION = '3.18.0';
+const ENGINE_VERSION = '3.19.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -275,7 +286,7 @@ function runSite_(site, opts) {
 
     // 1. Equipment Status Tracker results.
     const inputs = readSiteInputs_(ss, { phaseRulesLP: lpRules.table, duration: durations.table });
-    const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, readiness: readiness.engine, estReadiness: readiness.est }));
+    const out = computeEquipment_(Object.assign(inputs, { cxHost: cxHost_(site.instance), statusLists: lists.config, trackerCfg: tracker.why ? null : tracker.value, readiness: readiness.engine, estReadiness: readiness.est }));
     // Nothing is written from a partial read (ARC-707): STY4's first live
     // run read about half its Checklists tab while the site's fetch wrote it.
     const countsAfter = siteDataCounts_(ss);
@@ -613,7 +624,7 @@ function readSiteInputs_(ss, opts) {
   if (!inputs.checklists) missing.push("'Checklists'");
   if (!inputs.phaseRules) missing.push("'Phase Rules'");
   if (!inputs.phaseRulesLP) missing.push("'Phase Rules LP'");
-  if (!inputs.assetMatrix) missing.push("'Asset Matrix'");
+  // No Asset Matrix tab is fine (ARC-711): Gate / Support by checklist type.
   if (missing.length) throw new Error('Site Sheet is missing tab(s): ' + missing.join(', '));
   return inputs;
 }
@@ -696,6 +707,45 @@ function detectTemplatePhaseMarker_(name) {
   return (m[1].toLowerCase() === 'i' ? 'I' : 'L') + m[2];
 }
 
+// With no Asset Matrix (ARC-711): each checklist's and test's level and
+// Gate / Support group, as LaunchPad's Open item rules sort them
+// (buildReadiness_'s isGate and testKind). trackerCfg: the tracker config
+// from LaunchPad, or null for the built-in rules. Returns
+// { checklist(typeName, templateName, name), test(name) }, each giving
+// { phase, label } ('Gate' or 'Support') or null when it fits no level.
+const LEGACY_GROUPS = ['Gate', 'Support'];
+function legacyGroups_(trackerCfg) {
+  const cfg = trackerCfg || {};
+  const gateOn = lv => cfg['showL' + lv + 'Gate'] !== false;
+  const ctg = cfg.checklistTypeGroups;
+  const gateNames = ctg && typeof ctg === 'object' ? ['l2Gate', 'l3Gate', 'l4Gate'].reduce((a, k) => a.concat(Array.isArray(ctg[k]) ? ctg[k] : []), []).map(x => rdLow(x && typeof x === 'object' ? x.name : x)).filter(Boolean) : [];
+  const gateTypes = gateNames.length ? new Set(gateNames) : null;
+  const tkw = cfg.testTypeKeywords;
+  const tGate = rdListNames_(tkw && tkw.l4Gate).map(rdLow).filter(Boolean), tSupp = rdListNames_(tkw && tkw.l4Supp).map(rdLow).filter(Boolean);
+  const levelOf = (typeName, templateName, name) => {
+    const t = String(typeName || '');
+    let m = t.match(/^L(\d)/i) || t.match(/Level\s*(\d)/i);
+    if (m) return m[1];
+    const marker = templateName ? detectTemplatePhaseMarker_(String(templateName)) : null;
+    if (marker) return marker.charAt(0) === 'L' ? marker.charAt(1) : null; // "i2" is not a Level
+    return rdLevelOf({ name: name });
+  };
+  return {
+    checklist: (typeName, templateName, name) => {
+      const lv = levelOf(typeName, templateName, name);
+      if (lv !== '2' && lv !== '3') return null; // Level 4 is tests
+      const t = rdLow(typeName);
+      const gate = gateOn(lv) && (gateTypes ? gateTypes.has(t) : /\b(tag|gate)\b/.test(t));
+      return { phase: 'L' + lv, label: gate ? 'Gate' : 'Support' };
+    },
+    test: name => {
+      const n = rdLow(name);
+      if (gateOn('4') && tGate.some(x => n.indexOf(x) > -1)) return { phase: 'L4', label: 'Gate' };
+      return (tSupp.length ? tSupp.some(x => n.indexOf(x) > -1) : true) ? { phase: 'L4', label: 'Support' } : null;
+    }
+  };
+}
+
 function computeEquipment_(inp) {
   const settingsData = inp.settings;
   const rawData = inp.checklists;
@@ -739,14 +789,17 @@ function computeEquipment_(inp) {
     }
   }
 
+  // With assets in the Asset Matrix, only those, with its checklist types;
+  // with none, every asset, Gate / Support per level (ARC-711).
   const assetMatrix = readAssetMatrix_(inp.assetMatrix);
-  if (assetMatrix.assets.size === 0) throw new Error("The 'Asset Matrix' tab is empty, so there is nothing to build.");
+  const useMatrix = assetMatrix.assets.size > 0;
+  const legacy = useMatrix ? null : legacyGroups_(inp.trackerCfg);
   const templateMapping = readChecklistTypeMapping_(inp.typeMapping);
 
   const activeCategories = [];
   ['L2', 'L3', 'L4'].forEach(phase => {
-    (assetMatrix.typesByPhase[phase] || []).forEach(label => {
-      activeCategories.push({ name: phase + ' ' + label, phase: phase, label: label, maxCols: 10, source: phase === 'L4' ? 'Tests' : 'Checklists', searchTerms: [label.toLowerCase()] });
+    (useMatrix ? assetMatrix.typesByPhase[phase] || [] : LEGACY_GROUPS).forEach(label => {
+      activeCategories.push({ name: phase + ' ' + label, phase: phase, label: label, gate: useMatrix ? label.toLowerCase() === 'tag' : label === 'Gate', maxCols: 10, source: phase === 'L4' ? 'Tests' : 'Checklists', searchTerms: [label.toLowerCase()] });
     });
   });
   if (activeCategories.length === 0 && issuesData.length === 0) throw new Error('No checklist types in the Asset Matrix tab and no Issues data.');
@@ -865,10 +918,10 @@ function computeEquipment_(inp) {
     return rawArea;
   }
 
-  // --- Assets (only those listed in the Asset Matrix) ---
+  // --- Assets (only those listed in the Asset Matrix, when it lists any) ---
   const assetMap = {};
   function initAsset(equipment) {
-    if (!assetMatrix.assets.has(equipment)) return false;
+    if (useMatrix && !assetMatrix.assets.has(equipment)) return false;
     if (!assetMap[equipment]) {
       const eq = equipMap[equipment];
       assetMap[equipment] = {
@@ -878,7 +931,7 @@ function computeEquipment_(inp) {
       };
       const required = assetMatrix.requirements[equipment] || {};
       activeCategories.forEach(cat => {
-        if (!required[cat.phase] || !required[cat.phase].has(cat.label)) return;
+        if (useMatrix && (!required[cat.phase] || !required[cat.phase].has(cat.label))) return;
         assetMap[equipment][cat.name] = [];
         assetMap[equipment].openCounts[cat.name] = 0;
         assetMap[equipment].pendingCxCounts[cat.name] = 0;
@@ -892,7 +945,7 @@ function computeEquipment_(inp) {
   // --- Checklists (L2, L3) ---
   if (rawData.length) {
     const h = rawData[0];
-    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iName = h.indexOf('name'), iTpl = h.indexOf('template_name'), iSt = h.indexOf('status');
+    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iName = h.indexOf('name'), iTpl = h.indexOf('template_name'), iSt = h.indexOf('status'), iType = h.indexOf('type_name');
     if (iId !== -1 && iEq !== -1 && iName !== -1) {
       for (let j = 1; j < rawData.length; j++) {
         const row = rawData[j];
@@ -906,13 +959,16 @@ function computeEquipment_(inp) {
         const mappedEntries = templateName ? (templateMapping[templateName] || null) : null;
         const marker = templateName ? detectTemplatePhaseMarker_(templateName) : null;
         const isNonLevelTemplate = !!marker && marker.charAt(0) === 'I';
+        const group = legacy ? legacy.checklist(iType !== -1 ? row[iType] : '', templateName, checklistName) : null;
         activeCategories.forEach(cat => {
           if (cat.source !== 'Checklists') return;
           if (!assetMap[equipment][cat.name]) return;
           if (isNonLevelTemplate) return;
-          const matches = mappedEntries
-            ? mappedEntries.some(m => m.phase === cat.phase && m.label.toLowerCase() === cat.label.toLowerCase())
-            : cat.searchTerms.some(term => checklistName.includes(term));
+          const matches = legacy
+            ? !!group && group.phase === cat.phase && group.label === cat.label
+            : mappedEntries
+              ? mappedEntries.some(m => m.phase === cat.phase && m.label.toLowerCase() === cat.label.toLowerCase())
+              : cat.searchTerms.some(term => checklistName.includes(term));
           if (!matches) return;
           assetMap[equipment][cat.name].push(id);
           if (checklistOpenStatuses.includes(status)) {
@@ -941,10 +997,11 @@ function computeEquipment_(inp) {
         const status = iSt !== -1 && row[iSt] ? row[iSt].toString().trim().toLowerCase() : '';
         if (equipment === '') continue;
         if (!initAsset(equipment)) continue;
+        const group = legacy ? legacy.test(nameStr) : null;
         activeCategories.forEach(cat => {
           if (cat.source !== 'Tests') return;
           if (!assetMap[equipment][cat.name]) return;
-          if (!cat.searchTerms.some(term => nameStr.includes(term))) return;
+          if (legacy ? !group || group.label !== cat.label : !cat.searchTerms.some(term => nameStr.includes(term))) return;
           assetMap[equipment][cat.name].push(id);
           if (testOpenStatuses.includes(status)) {
             assetMap[equipment].openCounts[cat.name]++;
@@ -992,7 +1049,7 @@ function computeEquipment_(inp) {
     activeCategories.forEach(cat => {
       if (cat.phase !== phase) return;
       if (a.openCounts[cat.name] === undefined) return;
-      if (cat.label.toLowerCase() === 'tag') gateCount += a.openCounts[cat.name] || 0;
+      if (cat.gate) gateCount += a.openCounts[cat.name] || 0;
       else { supportCount += a.openCounts[cat.name] || 0; pendingCxCount += a.pendingCxCounts[cat.name] || 0; }
     });
     const rules = ruleSet.filter(r => r.phase === phase);
@@ -1005,7 +1062,7 @@ function computeEquipment_(inp) {
         if (r.includeOpenCHKs) {
           let open = [];
           activeCategories.forEach(cat => {
-            if (cat.phase !== phase || cat.label.toLowerCase() === 'tag') return;
+            if (cat.phase !== phase || cat.gate) return;
             if (a.openChecklists[cat.name]) open = open.concat(a.openChecklists[cat.name]);
           });
           if (open.length > 0) details.push('Open CHK(s): ' + open.join(', '));
@@ -1671,7 +1728,12 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
   };
 
   const assetMatrix = readAssetMatrix_(read('Asset Matrix'));
-  config.checklistTypesByPhase = { L2: assetMatrix.typesByPhase.L2 || [], L3: assetMatrix.typesByPhase.L3 || [], L4: assetMatrix.typesByPhase.L4 || [] };
+  // No assets in the Asset Matrix (ARC-711): no checklist types, so the
+  // tracker shows its Gate / Support columns; cellTypes are the columns'
+  // groups either way.
+  const useMatrix = assetMatrix.assets.size > 0;
+  config.checklistTypesByPhase = useMatrix ? { L2: assetMatrix.typesByPhase.L2 || [], L3: assetMatrix.typesByPhase.L3 || [], L4: assetMatrix.typesByPhase.L4 || [] } : { L2: [], L3: [], L4: [] };
+  const cellTypes = useMatrix ? config.checklistTypesByPhase : { L2: LEGACY_GROUPS, L3: LEGACY_GROUPS, L4: LEGACY_GROUPS };
 
   if (phaseRulesData.length > 1) {
     for (let i = 1; i < phaseRulesData.length; i++) {
@@ -1747,14 +1809,14 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
   const assetHeaders = assetData[0].map(h => h.toString().trim());
   let assetColIdx = assetHeaders.findIndex(h => h.toLowerCase() === 'asset' || h.toLowerCase() === 'name' || h.toLowerCase() === 'equipment');
   if (assetColIdx === -1) assetColIdx = 0;
-  const validRows = assetData.slice(1).filter(row => row[assetColIdx] && String(row[assetColIdx]).trim() !== '' && assetMatrix.assets.has(String(row[assetColIdx]).trim()));
+  const validRows = assetData.slice(1).filter(row => row[assetColIdx] && String(row[assetColIdx]).trim() !== '' && (!useMatrix || assetMatrix.assets.has(String(row[assetColIdx]).trim())));
 
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const maxCols = { iss: 0 };
-  ['L2', 'L3', 'L4'].forEach(phase => (config.checklistTypesByPhase[phase] || []).forEach(label => { maxCols[phase + ' ' + label] = 1; }));
+  ['L2', 'L3', 'L4'].forEach(phase => (cellTypes[phase] || []).forEach(label => { maxCols[phase + ' ' + label] = 1; }));
   assetHeaders.forEach(h => {
     const mIss = h.match(/Issue.*?(\d+)/i); if (mIss) maxCols.iss = Math.max(maxCols.iss, parseInt(mIss[1]));
-    ['L2', 'L3', 'L4'].forEach(phase => (config.checklistTypesByPhase[phase] || []).forEach(label => {
+    ['L2', 'L3', 'L4'].forEach(phase => (cellTypes[phase] || []).forEach(label => {
       const key = phase + ' ' + label;
       const m = h.match(new RegExp('^' + phase + '\\s*' + esc(label) + '.*?(\\d+)$', 'i'));
       if (m) maxCols[key] = Math.max(maxCols[key] || 1, parseInt(m[1]));
@@ -1775,7 +1837,7 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
     }
     ['L2', 'L3', 'L4'].forEach(level => {
       const currentMap = level === 'L4' ? testMap : clMap;
-      (config.checklistTypesByPhase[level] || []).forEach(label => {
+      (cellTypes[level] || []).forEach(label => {
         const catKey = level + ' ' + label;
         const maxN = maxCols[catKey] || 1;
         for (let i = 1; i <= maxN; i++) {
