@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.20.1';
+const ENGINE_VERSION = '3.21.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -497,12 +497,32 @@ function writeTab_(ss, name, rows, opts) {
   const o = Object.assign({ empty: 'No data found.', bold: true }, opts || {});
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
-  sh.clear();
-  if (rows.length > 1) {
-    sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows.map(r => r.map(asText_)));
-    if (o.bold) sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
-  } else {
-    sh.getRange('A1').setValue(o.empty);
+  const values = rows.map(r => r.map(asText_));
+  withRetry_(() => {
+    sh.clear();
+    if (rows.length > 1) {
+      sh.getRange(1, 1, rows.length, rows[0].length).setValues(values);
+      if (o.bold) sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
+    } else {
+      sh.getRange('A1').setValue(o.empty);
+    }
+  });
+}
+
+// Runs a write again when Sheets times out or has a passing service error
+// (ARC-717): SAN's Sheet timed out writing its dashboard data once. Three
+// tries, 5 then 10 seconds apart; any other error is thrown at once. The
+// writes it wraps clear the tab first, so a second try starts clean.
+function withRetry_(fn, opts) {
+  const o = Object.assign({ tries: 3, waitMs: 5000, sleep: ms => Utilities.sleep(ms) }, opts || {});
+  for (let t = 1; ; t++) {
+    try {
+      return fn();
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      if (t >= o.tries || !/timed out|service error|try again/i.test(msg)) throw err;
+      o.sleep(o.waitMs * t);
+    }
   }
 }
 
@@ -1490,9 +1510,16 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
   const ctg = trackerCfg && trackerCfg.checklistTypeGroups;
   const gateNames = ctg && typeof ctg === 'object' ? ['l2Gate', 'l3Gate', 'l4Gate'].reduce((a, k) => a.concat(Array.isArray(ctg[k]) ? ctg[k] : []), []).map(rdLow).filter(Boolean) : [];
   const gateTypes = gateNames.length ? new Set(gateNames) : null;
+  // A checklist's level (ARC-717): the level whose Gate or Support types
+  // (Phase rules > Checklist types) list its type, else L2/L3/L4 in its
+  // type or name. SAN's types ("Pre-Functional") name no level, so its
+  // checklists were in no level and every checklist rule saw none.
+  const typeLevel = new Map();
+  if (ctg && typeof ctg === 'object') ['2', '3', '4'].forEach(lv => ['l' + lv + 'Gate', 'l' + lv + 'Supp'].forEach(k => rdListNames_(ctg[k]).forEach(n => { if (!typeLevel.has(rdLow(n))) typeLevel.set(rdLow(n), lv); })));
+  const clLevel = c => typeLevel.get(rdLow(c.type_name || c.checklist_type)) || rdLevelOf(c);
   const gateOn = lv => !(trackerCfg && trackerCfg['showL' + String(lv).replace(/^L/i, '') + 'Gate'] === false);
   const isGate = c => {
-    const lv = rdLevelOf(c);
+    const lv = clLevel(c);
     if (lv && !gateOn(lv)) return false;
     const t = rdLow(c.type_name || c.checklist_type);
     return gateTypes ? gateTypes.has(t) : /\b(tag|gate)\b/.test(t);
@@ -1508,7 +1535,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
     const lv = String(lf.level || '').replace(/\D/g, '');
     if (lf.item === 'checklist') {
       const want = RD_CL_STATE[state] || 'Open';
-      return cl.filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c) && (state === 'Not Cx complete' ? clBucket(c) !== 'Cx complete' : clBucket(c) === want));
+      return cl.filter(c => clLevel(c) === lv && typeMatch(lf.ctype, c) && (state === 'Not Cx complete' ? clBucket(c) !== 'Cx complete' : clBucket(c) === want));
     }
     if (lf.item === 'test') {
       const want = state === 'Complete' ? 'Complete' : 'Open';
@@ -1547,7 +1574,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
   // Every checklist / test of a check's level and type, any status (schedLeafAll).
   const allOf = (lf, rec) => {
     const lv = String(lf.level || '').replace(/\D/g, '');
-    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => rdLevelOf(c) === lv && typeMatch(lf.ctype, c));
+    if (lf.item === 'checklist') return ((rec && rec.checklists) || []).filter(c => clLevel(c) === lv && typeMatch(lf.ctype, c));
     if (lf.item === 'test') return ((rec && rec.tests) || []).filter(t => (rdLevelOf(t) || '4') === lv && testTypeMatch(lf.ctype, t));
     return [];
   };
@@ -2050,9 +2077,11 @@ function writeJsonTab_(ss, name, obj) {
   for (let i = 0; i < json.length; i += JSON_PIECE) rows.push(['|' + json.slice(i, i + JSON_PIECE)]);
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
-  sh.clear();
-  sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);
+  withRetry_(() => {
+    sh.clear();
+    sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);
+  });
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_ };
+if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_, withRetry_ };
