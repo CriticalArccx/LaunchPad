@@ -47,6 +47,7 @@
     const secIso = (iso, add) => new Date(Math.floor(ms(iso) / 1000) * 1000 + (add || 0) * 1000).toISOString();
     const GAP = 1500; // entries by one person this close together are one action
     const ENTRY_WINDOW = 30 * 60 * 1000; // a line typed in over up to 30 minutes
+    const EDIT_RUN = 2 * 60 * 1000; // the line panel: one person's edits this close are one row
     const STATUS = 5; // col_index of Status, which the page fills in itself
     const dayOf = slot => Math.floor(Number(slot) / 100);
     const trim = v => String(v == null ? '' : v).trim();
@@ -239,16 +240,20 @@
         for (let i = 0; i < end; i++) {
             const it = items[i];
             if (it.kind !== 'edit') { rows.push({ text: lineText(it), by: it.by, at: it.at }); continue; }
+            // One person's edits up to EDIT_RUN apart are one row, with the
+            // value each cell ended with, in column order: picking three
+            // trade partners is one change, not three.
             let j = i;
             while (j + 1 < items.length && items[j + 1].kind === 'edit' && items[j + 1].by === it.by
-                && ms(items[j].at) - ms(items[j + 1].at) <= GAP) j++;
+                && ms(items[j].at) - ms(items[j + 1].at) <= EDIT_RUN) j++;
             const group = items.slice(i, j + 1).reverse(); // in the order they were made
             const cols = new Set(group.map(g => g.col));
             const added = cols.has(3) && cols.has(4) && group.every(g => !trim(g.old));
-            if (added) group.sort((a, b) => a.col - b.col); // in column order
-            const parts = group.map(g => trim(g.new)
-                ? (added ? `${name(g.col)} ${trim(g.new)}` : `${name(g.col)} set to ${trim(g.new)}`)
-                : `${name(g.col)} cleared`);
+            const endVal = {};
+            group.forEach(g => { endVal[g.col] = trim(g.new); });
+            const parts = Object.keys(endVal).map(Number).sort((a, b) => a - b).map(c => endVal[c]
+                ? (added ? `${name(c)} ${endVal[c]}` : `${name(c)} set to ${endVal[c]}`)
+                : `${name(c)} cleared`);
             rows.push({ text: (added ? 'Line added: ' : '') + parts.join(added ? ', ' : '; '), by: it.by, at: it.at });
             i = j;
         }
