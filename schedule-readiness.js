@@ -766,6 +766,16 @@ function schedLineResult(act, rec, assetText) {
 // The live version stays exactly as it was until an admin switches a
 // project over, and can be switched back at any time.
 const schedStripHtml = t => String(t == null ? '' : t).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+// "L2", "L3", "L4" or a level's status name (Settings > Schedule >
+// Equivalent activity statuses, ARC-721), as a regular expression group.
+function schedLevelPrefix() {
+    const eq = typeof equivalentActivitiesConfig === 'object' && equivalentActivitiesConfig ? equivalentActivitiesConfig : {};
+    const names = Object.values((eq.names && typeof eq.names === 'object') ? eq.names : {})
+        .map(n => String(n || '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+        .map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'));
+    return '(?:L[234]' + names.map(n => '|' + n).join('') + ')';
+}
+
 function schedEngineResult(r) {
     const text = schedStripHtml(schedLineStatus(r));
     if (!text) return { engine: true, ready: true, noStatus: true, status: '', items: [], warnings: [] };
@@ -775,9 +785,11 @@ function schedEngineResult(r) {
     // "L2 Ready", "L2 Ready - Warning: ...", "L2 Ready: ..." and
     // "L2 Completed" are not. Other wording (a Text branch, Phase Rules LP
     // results such as "L2 Incomplete") goes by the badge: red is open.
-    const engOpen = /^L[234] Open\b/i.test(text);
-    const engDone = /^L[234] Completed\b/i.test(text);
-    const engReady = engDone || /^L[234] Ready\b/i.test(text);
+    // A level's status name (Settings, ARC-721) is read as its "L2".
+    const lvl = schedLevelPrefix();
+    const engOpen = new RegExp('^' + lvl + ' Open\\b', 'i').test(text);
+    const engDone = new RegExp('^' + lvl + ' Completed\\b', 'i').test(text);
+    const engReady = engDone || new RegExp('^' + lvl + ' Ready\\b', 'i').test(text);
     const open = engOpen || (!engReady && tone === 'failure');
     // "L2 Open: Open CHK(s): CL-1, CL-2 | Open Gating Issue(s): ISS-1", or
     // the engine's bullet lines from the Open item rules (ARC-681):
