@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.21.2';
+const ENGINE_VERSION = '3.21.3';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -801,7 +801,14 @@ function legacyGroups_(trackerCfg) {
   const gateTypes = gateNames.length ? new Set(gateNames) : null;
   const tkw = cfg.testTypeKeywords;
   const tGate = rdListNames_(tkw && tkw.l4Gate).map(rdLow).filter(Boolean), tSupp = rdListNames_(tkw && tkw.l4Supp).map(rdLow).filter(Boolean);
+  // A type listed under a level's Gate or Support (Phase rules > Checklist
+  // types) is in that level, as buildReadiness_'s clLevel. SAN's types
+  // ("Pre-Functional") name no level, so those assets got no tracker row.
+  const typeLevel = new Map();
+  if (ctg && typeof ctg === 'object') ['2', '3', '4'].forEach(lv => ['l' + lv + 'Gate', 'l' + lv + 'Supp'].forEach(k => rdListNames_(ctg[k]).forEach(n => { if (!typeLevel.has(rdLow(n))) typeLevel.set(rdLow(n), lv); })));
   const levelOf = (typeName, templateName, name) => {
+    const listed = typeLevel.get(rdLow(typeName));
+    if (listed) return listed;
     const t = String(typeName || '');
     let m = t.match(/^L(\d)/i) || t.match(/Level\s*(\d)/i);
     if (m) return m[1];
