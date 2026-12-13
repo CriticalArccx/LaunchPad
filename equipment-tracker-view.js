@@ -1392,6 +1392,15 @@ export class EquipmentTrackerView extends HTMLElement {
         return { display: openIds.join(', '), rawText: rawIds.join(', '), count: openIds.length };
     }
 
+    // A level's status name from LaunchPad (Settings > Schedule > Equivalent
+    // activity statuses, ARC-729) heads its columns, else the tracker's own
+    // phase name. The standalone tracker page has no such setting.
+    levelName(level, fallback) {
+        const eq = typeof equivalentActivitiesConfig === 'object' && equivalentActivitiesConfig ? equivalentActivitiesConfig : {};
+        const n = eq.names && typeof eq.names === 'object' ? String(eq.names[level] || '').replace(/\s+/g, ' ').trim() : '';
+        return n || fallback;
+    }
+
     updateHeaderElement(id, text, isSpan = false) {
         let el = this.$(id);
         if (el) {
@@ -1470,13 +1479,13 @@ export class EquipmentTrackerView extends HTMLElement {
                 // set here so it can't get clobbered back to a stale sheet value
                 // on every refresh.
                 this.updateHeaderElement('area-title', this.globalConfig.customHeaders.areaPrefix, true);
-                this.updateHeaderElement('group-l2', this.globalConfig.customHeaders.l2Phase);
+                this.updateHeaderElement('group-l2', this.levelName('L2', this.globalConfig.customHeaders.l2Phase));
                 this.updateHeaderElement('l2-gate-title', this.globalConfig.customHeaders.l2Gate, true);
                 this.updateHeaderElement('l2-status-title', this.globalConfig.customHeaders.l2Status, true);
-                this.updateHeaderElement('group-l3', this.globalConfig.customHeaders.l3Phase);
+                this.updateHeaderElement('group-l3', this.levelName('L3', this.globalConfig.customHeaders.l3Phase));
                 this.updateHeaderElement('l3-gate-title', this.globalConfig.customHeaders.l3Gate, true);
                 this.updateHeaderElement('l3-status-title', this.globalConfig.customHeaders.l3Status, true);
-                this.updateHeaderElement('group-l4', this.globalConfig.customHeaders.l4Phase);
+                this.updateHeaderElement('group-l4', this.levelName('L4', this.globalConfig.customHeaders.l4Phase));
                 this.updateHeaderElement('l4-gate-title', this.globalConfig.customHeaders.l4Gate, true);
                 this.updateHeaderElement('l4-status-title', this.globalConfig.customHeaders.l4Status, true);
                 this.updateHeaderElement('group-iss', this.globalConfig.customHeaders.issPhase);

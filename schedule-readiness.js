@@ -679,17 +679,25 @@ function schedLeafHitsFor(lf, state, rec, assetText, status) {
     return [];
 }
 
+// A level's status name (Settings > Schedule > Equivalent activity
+// statuses, ARC-721), else the level itself ("L2"). ARC-729.
+function schedLevelName(level) {
+    const eq = typeof equivalentActivitiesConfig === 'object' && equivalentActivitiesConfig ? equivalentActivitiesConfig : {};
+    const n = eq.names && typeof eq.names === 'object' ? String(eq.names[String(level || '').toUpperCase()] || '').replace(/\s+/g, ' ').trim() : '';
+    return n || level;
+}
+
 // "L2 checklists: 2 open", the Status column's wording.
 function schedLeafLabel(lf, n) {
     // "IF none exist" (ARC-710): "L2 Gate (Tag) checklists: none exist".
-    if (n === 'empty' && lf.item === 'checklist') return `${lf.level} ${lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : ''}checklists: none exist`;
-    if (n === 'empty' && lf.item === 'test') return `${lf.level} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: none exist`;
+    if (n === 'empty' && lf.item === 'checklist') return `${schedLevelName(lf.level)} ${lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : ''}checklists: none exist`;
+    if (n === 'empty' && lf.item === 'test') return `${schedLevelName(lf.level)} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: none exist`;
     if (lf.item === 'checklist') {
         const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
         const w = schedLeafStates(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
-        return `${lf.level} ${t}checklists: ${n} ${w}`;
+        return `${schedLevelName(lf.level)} ${t}checklists: ${n} ${w}`;
     }
-    if (lf.item === 'test') return `${lf.level} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ')}`;
+    if (lf.item === 'test') return `${schedLevelName(lf.level)} ${lf.ctype === SCHED_GATE_TYPE ? 'Gate ' : lf.ctype === SCHED_SUPPORT_TYPE ? 'Support ' : ''}tests: ${n} ${schedLeafStates(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ')}`;
     if (lf.item === 'issue') return `${lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues'}: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'seal') return `Tamper seals: ${n} ${schedLeafStates(lf).join(' or ').toLowerCase()}`;
     if (lf.item === 'phase') return `${lf.phase || 'Phase'} status ${n === 'none' ? 'is not' : 'is'} ${schedLeafStates(lf).join(' or ')}`;
