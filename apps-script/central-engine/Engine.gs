@@ -101,7 +101,7 @@
  * Ready), and the Run Log says so.
  */
 
-const ENGINE_VERSION = '3.21.3';
+const ENGINE_VERSION = '3.23.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -336,7 +336,7 @@ function runSite_(site, opts) {
     const statusCols = out.outputData[0].map((h, i) => (i === 0 || /Overall Status$/.test(String(h))) ? i : -1).filter(i => i > -1);
     const matrixRows = readBackRows_(read, tabs.matrix, out.outputData, statusCols);
     readBackRows_(read, tabs.lp, out.lpData, [0, 1, 2]);
-    const eqPayload = computeEquipmentPayload_(name => name === tabs.matrix ? matrixRows : read(name), tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones);
+    const eqPayload = computeEquipmentPayload_(name => name === tabs.matrix ? matrixRows : read(name), tabs.matrix, site.projectId, cxHost_(site.instance), lists.config, out.tones, readiness.levelNames);
     // The small summary first (ARC-717): a timeout on the big JSON tabs
     // left it empty.
     const summary = out.summary.slice();
@@ -451,6 +451,8 @@ function readOpenItemRules_(siteKey, tracker, dash) {
   return {
     engine: sch.rd,
     est: est.rd,
+    // The levels' status names, for the tracker's headers (ARC-729).
+    levelNames: equivalents && equivalents.names && typeof equivalents.names === 'object' ? equivalents.names : null,
     rest: sch.rest,
     estRest: est.rest,
     note: !sch.rd ? 'Phase Rules LP (no Open item rules for Level 2, 3 or 4 in LaunchPad, nor for their equivalent activities' + (eqRead.why ? ': ' + eqRead.why : '') + ')'
@@ -1340,6 +1342,12 @@ const rdLevelOf = x => {
   const m = String(x.level || x.type || x.name || '').match(/(?:level|lvl|\bl)\s*-?\s*([234])/i);
   return m ? m[1] : null;
 };
+// A level's status name from LaunchPad (Settings > Schedule > Equivalent
+// activity statuses, ARC-721), else the level itself ("L2").
+function rdLevelName_(level, names) {
+  const n = names && typeof names === 'object' ? String(names[String(level || '').toUpperCase()] || '').replace(/\s+/g, ' ').trim() : '';
+  return n || level;
+}
 function rdListNames_(l) {
   const seen = new Set(), out = [];
   (Array.isArray(l) ? l : []).forEach(x => {
@@ -1439,24 +1447,25 @@ const RD_EMPTY_ITEMS = ['checklist', 'test'];
 function rdCondOp_(c) {
   return c.op === 'empty' ? (RD_EMPTY_ITEMS.includes(c.item) ? 'empty' : 'none') : c.op === 'none' ? 'none' : 'any';
 }
-// "L2 checklists: 2 open", LaunchPad's wording (schedLeafLabel).
-function rdLeafLabel_(lf, n) {
-  if (n === 'empty' && lf.item === 'checklist') return lf.level + ' ' + (lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '') + 'checklists: none exist';
-  if (n === 'empty' && lf.item === 'test') return lf.level + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: none exist';
+// "L2 checklists: 2 open", LaunchPad's wording (schedLeafLabel). names:
+// the levels' status names (ARC-729), used in place of "L2".
+function rdLeafLabel_(lf, n, names) {
+  if (n === 'empty' && lf.item === 'checklist') return rdLevelName_(lf.level, names) + ' ' + (lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '') + 'checklists: none exist';
+  if (n === 'empty' && lf.item === 'test') return rdLevelName_(lf.level, names) + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: none exist';
   if (lf.item === 'checklist') {
     const t = lf.ctype && lf.ctype !== 'Any type' ? lf.ctype + ' ' : '';
     const w = rdLeafStates_(lf).map(s => s === 'Not Cx complete' ? 'not Cx complete' : s === 'Ready to walk' ? 'ready to walk' : s === 'Closed' ? 'closed' : 'open').join(' or ');
-    return lf.level + ' ' + t + 'checklists: ' + n + ' ' + w;
+    return rdLevelName_(lf.level, names) + ' ' + t + 'checklists: ' + n + ' ' + w;
   }
-  if (lf.item === 'test') return lf.level + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ');
+  if (lf.item === 'test') return rdLevelName_(lf.level, names) + ' ' + (lf.ctype === RD_GATE_TYPE ? 'Gate ' : lf.ctype === RD_SUPPORT_TYPE ? 'Support ' : '') + 'tests: ' + n + ' ' + rdLeafStates_(lf).map(s => s === 'Failed' ? 'failed' : s === 'Complete' ? 'complete' : 'open').join(' or ');
   if (lf.item === 'issue') return (lf.sev === 'Gating' ? 'Gating Issues' : lf.sev === 'Non-gating' ? 'Non-Gating Issues' : 'Issues') + ': ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'seal') return 'Tamper seals: ' + n + ' ' + rdLeafStates_(lf).join(' or ').toLowerCase();
   if (lf.item === 'phase') return (lf.phase || 'Phase') + ' status ' + (n === 'none' ? 'is not' : 'is') + ' ' + rdLeafStates_(lf).join(' or ');
   return lf.item + ': ' + n;
 }
-function rdBranchText_(b) {
+function rdBranchText_(b, names) {
   if (!b) return 'No branch matched this asset';
-  if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (RD_JOINS[c.join] || 'AND') + ' ' : '') + rdLeafLabel_(c, c.op === 'none' || c.op === 'empty' ? c.op : 'any')).join('') : 'IF ' + String(b.field || '').toLowerCase() + ' is ' + b.value;
+  if (b.kind === 'if') return b.conds && b.conds.length ? 'IF ' + b.conds.map((c, i) => (i ? ' ' + (RD_JOINS[c.join] || 'AND') + ' ' : '') + rdLeafLabel_(c, c.op === 'none' || c.op === 'empty' ? c.op : 'any', names)).join('') : 'IF ' + String(b.field || '').toLowerCase() + ' is ' + b.value;
   return b.kind === 'else' ? 'Otherwise' : 'Always';
 }
 
@@ -1649,7 +1658,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
     const hs = !branch || branch.out === 'ready' || branch.out === 'complete' || branch.out === 'text' ? [] : conds.map((c, i) => {
       if (!listed(c)) return null;
       const list = lists[i].filter(x => !seen.has(x) && seen.add(x));
-      return { item: c.item, list: list, label: rdLeafLabel_(c, list.length) };
+      return { item: c.item, list: list, label: rdLeafLabel_(c, list.length, eqv.names) };
     }).filter(Boolean);
     const counts = lists.map(l => l.length);
     const total = new Set([].concat(...lists.filter((l, i) => listed(conds[i])))).size;
@@ -1657,7 +1666,7 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
     const t = branch ? String(branch.text || '').trim() : '';
     const text = t ? t.replace(/\{n\}/gi, String(total)).replace(/\{(\d+)\}/g, (m, k) => String(counts[+k - 1] == null ? m : counts[+k - 1])) : '';
     const labels = hs.filter(h => h.list.length).map(h => h.label);
-    const shown = text ? [text] : (labels.length ? labels : (branch ? [rdBranchText_(branch).replace(/^IF /, '')] : []));
+    const shown = text ? [text] : (labels.length ? labels : (branch ? [rdBranchText_(branch, eqv.names).replace(/^IF /, '')] : []));
     // What the listed conditions found, one bullet line per kind (ARC-681):
     // "• Checklists: 8728, 8729". Items with no number are counted.
     const bullets = RD_LIST_KINDS.map(([item, name]) => {
@@ -1757,7 +1766,7 @@ function cxHost_(instance) {
 
 // tones: computeEquipment_'s status badges from LaunchPad's tracker phase
 // rules (ARC-691, ARC-693), by asset; none when it has none.
-function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists, tones) {
+function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusLists, tones, levelNames) {
   const host = 'https://' + (cxHost || 'google.cxalloy.com');
   const assetData = read(matrixTab);
   if (!assetData.length) return { error: "The '" + matrixTab + "' tab is missing." };
@@ -1897,6 +1906,8 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
       }
     }
   }
+  // A level's status name from LaunchPad heads its columns (ARC-729).
+  ['2', '3', '4'].forEach(lv => { if (levelNames) { const n = rdLevelName_('L' + lv, levelNames); if (n !== 'L' + lv) config.customHeaders['l' + lv + 'Phase'] = n; } });
   // LaunchPad's lists when it has them (ARC-632), colours included.
   if (statusLists) {
     const defaults = { openStatuses: '#fff9c4', closedStatuses: '#c8e6c9', cxCompleteStatuses: '#81c784', issueOpenStatuses: '#fff9c4', issueClosedStatuses: '#c8e6c9', gatingIssues: '#ffcdd2', nonGatingIssues: '#ffe0b2' };
