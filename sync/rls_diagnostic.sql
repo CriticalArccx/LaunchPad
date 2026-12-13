@@ -114,10 +114,20 @@ findings as (
        and (pol.roles && array['anon', 'public']::name[] or (pol.qual in ('', 'true') and pol.wc in ('', 'true')))
 
     union all
-    -- 7. Delete rules (LaunchPad is append-only: no hard deletes).
-    select 'medium', 'delete_allowed', pol.table_name, pol.policyname,
-           format('%s rule lets %s delete rows. LaunchPad is append-only.', pol.cmd, array_to_string(pol.roles, ', '))
-      from pol where pol.cmd in ('DELETE', 'ALL')
+    -- 7. Delete rules (LaunchPad is append-only: no hard deletes). Tables
+    --    whose delete trigger keeps a copy of each removed row are only info.
+    select case when kept.tgname is not null then 'info' else 'medium' end,
+           'delete_allowed', pol.table_name, pol.policyname,
+           format('%s rule lets %s delete rows. %s', pol.cmd, array_to_string(pol.roles, ', '),
+                  case when kept.tgname is not null then 'Each removed row is kept by trigger ' || kept.tgname || '.'
+                       else 'LaunchPad is append-only.' end)
+      from pol
+      left join lateral (
+          select g.tgname::text as tgname from tbl t join pg_trigger g on g.tgrelid = t.oid
+           where t.table_name = pol.table_name
+             and g.tgname in ('trg_keep_deleted_line', 'trg_log_deletion', 'trg_log_member_removal')
+           order by 1 limit 1) kept on true
+     where pol.cmd in ('DELETE', 'ALL')
 
     union all
     -- 8. Editors tables whose admin check reads another table (editor_policies.sql).
