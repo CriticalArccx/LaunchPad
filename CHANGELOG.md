@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.59.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.58.0...v1.59.0) (2026-12-13)
+
+
+### Features
+
+* **ARC-721:** rename the L2 / L3 / L4 status names per project ([b27bf30](https://github.com/CriticalArccx/LaunchPad/commit/b27bf30da8d0fd45a48bdc87238077096fdc8299))
+* **ARC-721:** rename the L2 / L3 / L4 status names per project ([d7555ab](https://github.com/CriticalArccx/LaunchPad/commit/d7555ab57b1e1bcf63867f6da08931fbf8e40eb0))
+
+
+### Bug Fixes
+
+* **ARC-722:** give assets a tracker row when their checklist type names no level ([2648c7c](https://github.com/CriticalArccx/LaunchPad/commit/2648c7c3a09addd0d52eedcedd8c199fc8b349d7))
+* **ARC-722:** give assets a tracker row when their checklist type names no level ([9c3975c](https://github.com/CriticalArccx/LaunchPad/commit/9c3975c19f09ca5684dd7f04a4971c05b3a6344c))
+
 ## [1.58.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.57.1...v1.58.0) (2026-12-11)
 
 
