@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.60.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.60.0...v1.60.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ARC-730:** access requests private, RLS on for open tables, working Remove member ([57e7452](https://github.com/CriticalArccx/LaunchPad/commit/57e7452d3e569e82fd4af1cd2e90cf8dd34a044b))
+* **ARC-730:** rls_fixes.sql no longer fails on a project without a schedule_items table ([aeca18b](https://github.com/CriticalArccx/LaunchPad/commit/aeca18b8c6bd6ea479f1360348e2aa13de56d06f))
+* **ARC-730:** Supabase rules that checked the wrong tables, plus a re-runnable RLS diagnostic ([6663d70](https://github.com/CriticalArccx/LaunchPad/commit/6663d702af4286a91b782d16b4e9680932c8470b))
+* **ARC-730:** Supabase rules: wrong-table checks, private access requests, RLS on, working Remove member ([eda2ba2](https://github.com/CriticalArccx/LaunchPad/commit/eda2ba2b3b902ee7e38a5ef330d5e0e7610e51c8))
+
 ## [1.60.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.59.0...v1.60.0) (2026-12-13)
 
 
