@@ -6400,9 +6400,17 @@ async function updateMemberRole(email, newRole) {
 async function removeMember(email) {
     if (!confirm(`Remove ${email}'s access to this project? This cannot be undone.`)) return;
 
-    const { error } = await _supabase.from(T('authorized_editors')).delete().eq('email', email);
+    // .select() returns the removed rows, so a refusal by the database's
+    // rules (which removes nothing and raises no error) can be reported.
+    // Each removed row is copied to launchpad_removed_members first
+    // (sync/rls_fixes.sql, ARC-730).
+    const { data: removed, error } = await _supabase.from(T('authorized_editors')).delete().eq('email', email).select('email');
     if (error) {
         alert('Could not remove member: ' + error.message);
+        return;
+    }
+    if (!removed || removed.length === 0) {
+        alert("Nothing was removed. This usually means you aren't an admin of this project, or its remove rule is missing — run sync/rls_fixes.sql.");
         return;
     }
 
@@ -13247,14 +13255,26 @@ async function submitAccessRequest() {
             return;
         }
 
-        // 1b. Check if a request for this email is already pending on THIS project
-        const { data: existingRequest, error: requestCheckErr } = await _supabase
-            .from(`${prefix}access_requests`)
-            .select('email')
-            .eq('email', email)
-            .maybeSingle();
-
-        if (requestCheckErr) throw requestCheckErr;
+        // 1b. Check if a request for this email is already pending on THIS project.
+        // access_requests is readable only by the project's admins and the
+        // requester (ARC-730), so ask lp_access_request_pending(), which needs
+        // the access code and answers only yes or no. Before
+        // sync/rls_fixes.sql is run that function doesn't exist yet, so fall
+        // back to reading the table the old way.
+        let existingRequest = false;
+        const { data: pending, error: pendingErr } = await _supabase
+            .rpc('lp_access_request_pending', { p_access_code: code, p_email: email });
+        if (!pendingErr) {
+            existingRequest = !!pending;
+        } else {
+            const { data: row, error: requestCheckErr } = await _supabase
+                .from(`${prefix}access_requests`)
+                .select('email')
+                .eq('email', email)
+                .maybeSingle();
+            if (requestCheckErr) throw requestCheckErr;
+            existingRequest = !!row;
+        }
 
         if (existingRequest) {
             errorEl.innerText = "You've already requested access to this project with this email. Please wait for an admin to review it.";
