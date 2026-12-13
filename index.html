@@ -1780,19 +1780,25 @@ body.help-docked #loading-overlay {
 
         <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="equiv">
             <h2 class="ds-section-title">Equivalent activity statuses</h2>
-            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Select which Activity Types apply to each Phase.</p>
+            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Select which Activity Types apply to each Phase. Status name replaces "L2", "L3" or "L4" at the start of the statuses the central engine writes, such as "Installation Verification Open" instead of "L2 Open". Leave it blank to keep the level.</p>
             
             <div style="display: flex; gap: 20px;">
                 <div style="flex: 1; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);">
                     <h3 class="ds-subsection-title">L2 activities</h3>
+                    <label for="eq-name-L2" style="display: block; font-size: 12px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 4px;">Status name</label>
+                    <input type="text" id="eq-name-L2" class="ds-input eq-status-name" placeholder="L2" maxlength="60" style="width: 100%; margin-bottom: 10px;">
                     <div id="eq-act-L2-list" style="max-height: 120px; overflow-y: auto; background: white; border: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); border-radius: 4px; padding: 5px;"></div>
                 </div>
                 <div style="flex: 1; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);">
                     <h3 class="ds-subsection-title">L3 activities</h3>
+                    <label for="eq-name-L3" style="display: block; font-size: 12px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 4px;">Status name</label>
+                    <input type="text" id="eq-name-L3" class="ds-input eq-status-name" placeholder="L3" maxlength="60" style="width: 100%; margin-bottom: 10px;">
                     <div id="eq-act-L3-list" style="max-height: 120px; overflow-y: auto; background: white; border: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); border-radius: 4px; padding: 5px;"></div>
                 </div>
                 <div style="flex: 1; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);">
                     <h3 class="ds-subsection-title">L4 activities</h3>
+                    <label for="eq-name-L4" style="display: block; font-size: 12px; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 4px;">Status name</label>
+                    <input type="text" id="eq-name-L4" class="ds-input eq-status-name" placeholder="L4" maxlength="60" style="width: 100%; margin-bottom: 10px;">
                     <div id="eq-act-L4-list" style="max-height: 120px; overflow-y: auto; background: white; border: 1px solid var(--neutrals-lightmode-light-mode-Subtle, #e7e5df); border-radius: 4px; padding: 5px;"></div>
                 </div>
             </div>
@@ -4102,6 +4108,12 @@ let equivalentActivitiesConfig = { L2: [], L3: [], L4: [] };
 // Helper to render the checklists
 function renderEquivalentActivitiesUI() {
     const phases = ['L2', 'L3', 'L4'];
+    // Each level's status name (ARC-721), saved with the activities.
+    const names = (equivalentActivitiesConfig && equivalentActivitiesConfig.names) || {};
+    phases.forEach(phase => {
+        const input = document.getElementById(`eq-name-${phase}`);
+        if (input) input.value = names[phase] || '';
+    });
     // Col 3 represents 'Activities' in the database
     const activities = (window.dropdownData && window.dropdownData.col3) ? window.dropdownData.col3 : [];
     
@@ -9209,6 +9221,14 @@ function gatherScheduleSetupForm() {
             equivalentActivitiesConfig[phase] = Array.from(checkedBoxes).map(cb => cb.value);
         }
     });
+    // Each level's status name (ARC-721): blank keeps "L2" / "L3" / "L4".
+    const statusNames = {};
+    ['L2', 'L3', 'L4'].forEach(phase => {
+        const input = document.getElementById(`eq-name-${phase}`);
+        const v = input ? input.value.replace(/\s+/g, ' ').trim() : ((equivalentActivitiesConfig.names || {})[phase] || '');
+        if (v) statusNames[phase] = v;
+    });
+    equivalentActivitiesConfig.names = statusNames;
 
     // 3b. Gather Reschedule Trigger Results
     rescheduleTriggerResults = Array.from(document.querySelectorAll('.reschedule-trigger-cb:checked')).map(cb => cb.value);
