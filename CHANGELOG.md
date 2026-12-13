@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.60.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.59.0...v1.60.0) (2026-12-13)
+
+
+### Features
+
+* **ARC-729:** use each level's status name in rule item lines and tracker headers ([d7d2064](https://github.com/CriticalArccx/LaunchPad/commit/d7d2064ddfb9d427c64451895f39c106deba034b))
+* **ARC-729:** use each level's status name in rule item lines and tracker headers ([7bac0c5](https://github.com/CriticalArccx/LaunchPad/commit/7bac0c59d8986be7ec170101377d20f603814d4d))
+
 ## [1.59.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.58.0...v1.59.0) (2026-12-13)
 
 
