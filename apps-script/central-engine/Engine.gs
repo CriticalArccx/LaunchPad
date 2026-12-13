@@ -1700,7 +1700,9 @@ function buildReadiness_(rulesRaw, trackerCfg, dash, sealRows, opts) {
       const act = actFor(phaseName);
       if (!act) return null;
       const lv = rdLevelOf({ name: phaseName });
-      const p = lv ? 'L' + lv + ' ' : '';
+      // The level's status name from LaunchPad (ARC-721), else "L2".
+      const named = lv && eqv.names && typeof eqv.names === 'object' ? String(eqv.names['L' + lv] || '').replace(/\s+/g, ' ').trim() : '';
+      const p = lv ? (named || 'L' + lv) + ' ' : '';
       const rec = byNorm.get(rdNorm(asset));
       // Not in the CxAlloy data (nor in the seal log), or no branch
       // followed: nothing holds the line back, so LaunchPad shows it as Ready.
