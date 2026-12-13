@@ -86,7 +86,7 @@ union all
 select 'D', t.tablename, 'trg_keep_deleted_line', 'trigger missing'
   from pg_tables t join proj on t.tablename = proj.table_prefix || 'BackEndData'
  where t.schemaname = 'public'
-   and not exists (select 1 from pg_trigger g where g.tgrelid = format('public.%I', t.tablename)::regclass
+   and not exists (select 1 from pg_trigger g where g.tgrelid = to_regclass(format('public.%I', t.tablename))
                       and g.tgname = 'trg_keep_deleted_line')
 union all
 -- E. deletion log trigger missing
@@ -94,7 +94,7 @@ select 'E', t.tablename, 'trg_log_deletion', 'trigger missing'
   from pg_tables t
   join proj on t.tablename in (proj.table_prefix || 'BackEndData', proj.table_prefix || 'schedule_items')
  where t.schemaname = 'public'
-   and not exists (select 1 from pg_trigger g where g.tgrelid = format('public.%I', t.tablename)::regclass
+   and not exists (select 1 from pg_trigger g where g.tgrelid = to_regclass(format('public.%I', t.tablename))
                       and g.tgname = 'trg_log_deletion')
 union all
 -- F. access_requests read rule not yet limited to admins and the requester
@@ -252,7 +252,7 @@ begin
         if exists (select 1 from information_schema.columns
                     where table_schema = 'public' and table_name = t and column_name = 'line_status')
            and not exists (select 1 from pg_trigger g
-                            where g.tgrelid = format('public.%I', t)::regclass and g.tgname = 'trg_keep_deleted_line') then
+                            where g.tgrelid = to_regclass(format('public.%I', t)) and g.tgname = 'trg_keep_deleted_line') then
             execute format(
                 'create trigger trg_keep_deleted_line before delete on public.%I
                  for each row execute function lp_schedule_keep_deleted_line()', t);
@@ -272,7 +272,7 @@ begin
         foreach t in array array[proj.table_prefix || 'BackEndData', proj.table_prefix || 'schedule_items'] loop
             if to_regclass(format('public.%I', t)) is not null
                and not exists (select 1 from pg_trigger g
-                                where g.tgrelid = format('public.%I', t)::regclass and g.tgname = 'trg_log_deletion') then
+                                where g.tgrelid = to_regclass(format('public.%I', t)) and g.tgname = 'trg_log_deletion') then
                 execute format(
                     'create trigger trg_log_deletion after delete on public.%I
                      for each row execute function log_backend_data_deletion(%L)', t, proj.project_key);
