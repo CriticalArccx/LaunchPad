@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.63.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.62.0...v1.63.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-753:** Summary categories "No result" row for blank Results ([bbf4ef7](https://github.com/CriticalArccx/LaunchPad/commit/bbf4ef7ad362bc0e6fd19e5c19b0b42575300b4e))
+* **ARC-753:** Summary categories "No result" row for lines with a blank Result ([1b43594](https://github.com/CriticalArccx/LaunchPad/commit/1b4359461118a3e0760440ecee7c267196932526))
+
 ## [1.62.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.61.0...v1.62.0) (2026-12-14)
 
 
