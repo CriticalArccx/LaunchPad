@@ -919,6 +919,13 @@ html body #schedule-view .cell-row .status-cell[data-lp-ready="sheet"][data-lp-t
 html body #schedule-view .cell-row .status-cell[data-lp-ready="sheet"][data-lp-tone="closed"]::after { box-shadow: inset 0 0 0 1.5px var(--workflow-closed-badgeborder, #8e94a0); }
 html body #schedule-view .cell-row .status-cell[data-lp-ready="sheet"][data-lp-tone="removed"]::after { text-decoration: line-through; }
 
+/* Summary categories (ARC-734), Settings > Schedule > General. */
+.lp-rcat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 16px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); }
+.lp-rcat-row { display: flex; align-items: center; gap: 10px; }
+.lp-rcat-row label { flex: 1 1 auto; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.lp-rcat-row select { flex: 0 0 215px; width: 215px; }
+body.dark-mode .lp-rcat-list { background: var(--lp-dark-page); border-color: var(--lp-dark-border); }
+
 /* Move activities picker (ARC-685). */
 .sched-move-back[hidden] { display: none !important; }
 .sched-move-back { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); z-index: 10000; display: flex; align-items: center; justify-content: center; }

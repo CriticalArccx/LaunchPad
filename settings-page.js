@@ -82,10 +82,10 @@ const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', d
 // the popup's own blocks (index.html, data-st-part), moved into the page
 // while shown and back into the (hidden) popup otherwise, so the popup's
 // fill and save code keeps working. Saved together by saveScheduleSetup().
-const ST_PARTS = { gen: ['layout', 'dropdowns', 'equiv', 'resched', 'days', 'refresh'] };
-const ST_PART_LABELS = { layout: 'Columns', dropdowns: 'Dropdown lists', equiv: 'Equivalent activity statuses', resched: 'Reschedule trigger results', days: 'Included days and blackout dates', refresh: 'Status refresh schedule' };
+const ST_PARTS = { gen: ['layout', 'dropdowns', 'equiv', 'resched', 'cats', 'days', 'refresh'] };
+const ST_PART_LABELS = { layout: 'Columns', dropdowns: 'Dropdown lists', equiv: 'Equivalent activity statuses', resched: 'Reschedule trigger results', cats: 'Summary categories', days: 'Included days and blackout dates', refresh: 'Status refresh schedule' };
 // The separate sections ARC-688 had: they open General at that card.
-const ST_PART_ALIAS = { cols: 'layout', dd: 'dropdowns', equiv: 'equiv', resched: 'resched', days: 'days', refresh: 'refresh' };
+const ST_PART_ALIAS = { cols: 'layout', dd: 'dropdowns', equiv: 'equiv', resched: 'resched', cats: 'cats', days: 'days', refresh: 'refresh' };
 function stSecAlias(sec) {
     if (!ST_PART_ALIAS[sec]) return sec;
     stUI.genFocus = ST_PART_ALIAS[sec];
