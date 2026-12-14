@@ -6920,8 +6920,13 @@ new MutationObserver(list => {
 }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['data-selected'] });
 
 // "Jane Smith" over "jane@acme.com" for lists; just the email when no name is known.
+// Who history credits with changes LaunchPad makes by itself, such as a
+// line's Status (ARC-754).
+const LP_SYSTEM_ACTOR = 'LaunchPad';
+
 function lpPersonHtml(email, knownName) {
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    if (email === LP_SYSTEM_ACTOR) return `LaunchPad <span style="font-weight:normal; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">automatic</span>`;
     const name = knownName || (email && window.lpNames[String(email).toLowerCase()]);
     return name
         ? `${esc(name)} <span style="font-weight:normal; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f);">${esc(email)}</span>`
@@ -10468,7 +10473,10 @@ function saveCell(cell, value, colIndex, isImmediate = false, opts = {}) {
                     col_index: colIndex,
                     old_value: oldValue,
                     new_value: currentValue,
-                    changed_by: localStorage.getItem('launchpad_email') || 'Unknown'
+                    // Status is worked out by LaunchPad (readiness, the engine,
+                    // the failsafe sync), not typed by whoever's screen saved
+                    // it, so its history says LaunchPad (ARC-754).
+                    changed_by: colIndex === 5 ? LP_SYSTEM_ACTOR : (localStorage.getItem('launchpad_email') || 'Unknown')
                 }]);
             }
             // Update the "before" value so the failsafe or next edit is accurate
