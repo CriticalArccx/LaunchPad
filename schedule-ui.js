@@ -430,7 +430,9 @@ function schedPinHeader() {
 }
 
 // Refresh once the page has finished its own start-up.
-// ---- Move activities (ARC-685) ----------------------------------------
+// ---- Edit activities (ARC-685, ARC-731) -------------------------------
+// The button was "Move activities"; ARC-731 renamed it and added Delete,
+// so the picker's footer offers both for the lines picked.
 // The redesign hid the tick boxes and the bulk bar that held "Move to"
 // (ARC-532), so the move had no way in. This picker lists the lines drawn
 // in the current view (what the filters show), lets the user tick one or
@@ -520,6 +522,25 @@ function schedMoveCount() {
     const n = Array.from(schedMovePicked).filter(id => document.getElementById(id)).length;
     document.getElementById('sched-move-count').textContent = n ? `${n} selected` : '';
     document.getElementById('sched-move-next').disabled = !n;
+    document.getElementById('sched-move-delete').disabled = !n;
+}
+
+// Delete the picked lines (ARC-731). Same path as a single line's Delete:
+// deleteFullRow() in index.html, so each line is kept with line_status
+// 'deleted' and can be restored from Deleted lines (ARC-298).
+async function schedEditDelete() {
+    const ids = Array.from(schedMovePicked).filter(id => document.getElementById(id));
+    if (!ids.length) return;
+    const msg = ids.length === 1
+        ? "Delete 1 line? It's kept, and you can restore it from Deleted lines."
+        : `Delete ${ids.length} lines? They're kept, and you can restore them from Deleted lines.`;
+    if (!confirm(msg)) return;
+    schedMoveClose();
+    const ind = document.getElementById('saveIndicator');
+    if (ind) { ind.innerText = 'Deleting...'; ind.style.display = 'inline-block'; }
+    for (const id of ids) await deleteFullRow(id, true);
+    schedMovePicked = new Set();
+    if (ind) ind.innerText = 'Saved';
 }
 
 function schedMoveNext() {

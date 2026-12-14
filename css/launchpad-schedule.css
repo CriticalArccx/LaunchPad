@@ -936,6 +936,12 @@ html body #schedule-view .cell-row .status-cell[data-lp-ready="sheet"][data-lp-t
 .sched-move-row small { color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size: 12px; }
 .sched-move-empty { padding: 16px 12px; margin: 0; }
 .sched-move-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/* Delete (ARC-731): failure colours, set apart on the left. */
+.sched-move-foot .sched-move-delete { margin-right: auto; color: var(--workflow-failure-badgetext, #a32a2a); border-color: var(--workflow-failure-badgetext, #a32a2a); }
+.sched-move-foot .sched-move-delete:hover:not(:disabled) { background: var(--workflow-closed-badgebg, #fce4e4); }
+.sched-move-foot .sched-move-delete:disabled { opacity: 0.5; cursor: not-allowed; }
+body.dark-mode .sched-move-foot .sched-move-delete { color: var(--workflow-failure-chart, #ee8080); border-color: var(--workflow-failure-chart, #ee8080); }
+body.dark-mode .sched-move-foot .sched-move-delete:hover:not(:disabled) { background: rgba(238, 128, 128, 0.12); }
 body.dark-mode .sched-move-help, body.dark-mode .sched-move-row small, body.dark-mode .sched-move-day { color: var(--lp-dark-text2); }
 body.dark-mode .sched-move-list { border-color: var(--lp-dark-border); }
 body.dark-mode .sched-move-day { background: var(--lp-dark-page); border-color: var(--lp-dark-border); }
