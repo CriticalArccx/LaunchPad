@@ -25,7 +25,7 @@
 .lp-si .si-hero { margin-top: auto; display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
 .lp-si .si-mark { width: 64px; height: 64px; border-radius: 14px; background: #1c1f21; display: inline-flex; align-items: center; justify-content: center; }
 .lp-si .si-hero h1 { margin: 0; font-size: 48px; font-weight: 600; line-height: 1.2; color: #ffffff; }
-.lp-si .si-hero p { margin: 0; font-size: 18px; line-height: 1.5; color: #eaf6ea; }
+.lp-si .si-hero p { margin: 0; font-size: 18px; line-height: 1.5; color: #ffffff; } /* white: #eaf6ea on the green is 4.1:1 (ARC-757) */
 .lp-si .si-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .lp-si .si-pills span { padding: 4px 12px; border-radius: 9999px; background: #1c1f21; font-size: 13px; font-weight: 600; line-height: 1.5; }
 
@@ -58,19 +58,38 @@
 .lp-si .si-note { margin: 0 !important; padding: 12px 14px !important; border-radius: 8px; background: #eaf6ea; color: #358537 !important; font: 430 14px/1.5 'Roboto', sans-serif !important; text-align: left !important; }
 .lp-si .si-resend { width: 100%; }
 .lp-si .si-foot { margin: 16px 0 0; text-align: center; font-size: 12px; line-height: 1.5; color: #6a675f; }
-@media (max-width: 768px) {
-  .lp-si .si-brand { min-height: 0; padding: 24px; gap: 16px; }
+/* iPad portrait and phones (ARC-757): the brand panel is a short band on
+   top and the form fills the rest of the screen, so the form is on the
+   first screen without scrolling. */
+@media (max-width: 1023px) {
+  #auth-prompt.lp-si[style*="block"] { flex-direction: column; flex-wrap: nowrap; }
+  .lp-si .si-brand { flex: none; min-height: 0; padding: 24px 32px; gap: 16px; }
+  .lp-si .si-hero { margin-top: 0; gap: 10px; }
   .lp-si .si-hero h1 { font-size: 32px; }
-  .lp-si .si-main { min-height: 0; padding: 24px 16px 48px; }
+  .lp-si .si-hero p { font-size: 16px; }
+  .lp-si .si-main { flex: 1 0 auto; min-height: 0; padding: 32px 16px 48px; }
+}
+@media (max-width: 600px) {
+  .lp-si .si-brand { padding: 16px; gap: 12px; }
+  .lp-si .si-mark { display: none; }
+  .lp-si .si-hero h1 { font-size: 26px; }
+  .lp-si .si-hero p { font-size: 14px; }
+  .lp-si .si-pills { display: none; }
+  .lp-si .si-main { align-items: flex-start; padding: 16px 12px 32px; }
+  .lp-si .si-card { padding: 8px; }
+  .lp-si .si-form { gap: 16px; }
+  .lp-si .si-head h2 { font-size: 26px !important; }
 }
 
 /* Project picker (ArcLab redesign, ARC-532): the canvas's card. */
-#loading-overlay:not(.hidden):not([style*="display: none"]):has(> #project-picker[style*="flex"]) { display: block !important; overflow: auto; padding: 48px 24px; box-sizing: border-box; }
+/* Fills the screen (ARC-757): header and the request access footer stay in
+   view, only the project list scrolls. */
+#loading-overlay:not(.hidden):not([style*="display: none"]):has(> #project-picker[style*="flex"]) { display: block !important; overflow: hidden; padding: 24px; box-sizing: border-box; }
 #project-picker.lp-pp {
   width: 100% !important;
   max-width: 880px !important;
-  max-height: none !important;
-  height: auto !important;
+  max-height: 100% !important;
+  height: 100% !important;
   margin: 0 auto !important;
   flex-direction: column;
   border-radius: 12px !important;
@@ -82,27 +101,30 @@
   color: #141718;
   text-align: left;
 }
-.lp-pp .pp-head { background: #358537; color: #ffffff; padding: 24px 32px; display: flex; flex-direction: column; gap: 20px; }
+.lp-pp .pp-head { flex: none; background: #358537; color: #ffffff; padding: 24px 32px; display: flex; flex-direction: column; gap: 20px; }
+#project-picker.pp-requesting #project-picker-list { min-height: 72px !important; }
+.lp-pp .pp-head-actions { display: inline-flex; align-items: center; gap: 8px; }
 .lp-pp .pp-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .lp-pp .pp-logo { display: inline-flex; align-items: center; height: 44px; padding: 0 14px; border-radius: 6px; background: #ffffff; }
 .lp-pp .pp-logo img { height: 28px; width: auto; display: block; }
 .lp-pp .pp-title h1 { margin: 0; font-size: 32px; font-weight: 600; line-height: 1.5; color: #ffffff; }
-.lp-pp .pp-title p { margin: 0; font-size: 16px; line-height: 1.5; color: #eaf6ea; }
+.lp-pp .pp-title p { margin: 0; font-size: 16px; line-height: 1.5; color: #ffffff; }
 .lp-pp .btn { min-height: 40px; padding: 0 16px; border-radius: 6px; font: 600 14px/1.5 'Roboto', sans-serif; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; white-space: nowrap; }
 .lp-pp .btn-ghost-light { min-height: 36px; background: transparent; border-color: rgba(255, 255, 255, .55); color: #ffffff; }
 .lp-pp .btn-ghost-light:hover { background: rgba(255, 255, 255, .12); }
 .lp-pp .btn-primary { background: var(--lp-ds-action, #4ebd4f); color: #141718; }
 .lp-pp .btn-primary:hover { filter: brightness(.86); color: #ffffff; }
-.lp-pp .btn-secondary { background: #eaf6ea; color: var(--lp-ink, #358537); }
+.lp-pp .btn-secondary { background: #eaf6ea; color: #22663b; } /* 6.4:1; Arc Green ink on #eaf6ea is 4.1:1 (ARC-757) */
 .lp-pp .btn-secondary:hover { background: #d5ecd5; }
 .lp-pp .input { min-height: 40px; border: 1px solid #b2aea4; border-radius: 6px; padding: 0 12px; font: 430 14px/1.5 'Roboto', sans-serif; background: #fff; color: #141718; width: 100%; box-sizing: border-box; margin: 0; }
 .lp-pp .lp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
-#project-picker-list { padding: 24px 32px !important; display: flex; flex-direction: column; gap: 16px; background: #f3f2ee !important; max-height: none !important; overflow: visible !important; }
-.lp-pp .pp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#project-picker-list { padding: 24px 32px !important; display: flex; flex-direction: column; gap: 16px; background: #f3f2ee !important; max-height: none !important; flex: 1 1 0 !important; min-height: min(220px, 40%) !important; overflow-y: auto !important; }
+/* The search stays at the top while the projects scroll under it. */
+.lp-pp .pp-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; position: sticky; top: -24px; z-index: 1; margin: -24px -8px 0; padding: 24px 8px 8px; background: #f3f2ee; }
 .lp-pp .pp-search { flex: 1 1 260px; position: relative; }
 .lp-pp .pp-note { font-size: 12px; line-height: 1.5; color: #6a675f; margin: 0; }
-.lp-pp .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; max-height: 470px; overflow-y: auto; padding: 4px; }
+.lp-pp .pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 12px; padding: 4px; }
 .lp-pp .proj { all: unset; box-sizing: border-box; display: flex; gap: 16px; align-items: flex-start; width: 100%; padding: 16px; border-radius: 12px; background: #ffffff; box-shadow: 0 1px 2px rgba(20, 23, 24, .06), 0 3px 0 #e0ded8; cursor: pointer; font-family: 'Roboto', sans-serif; color: #141718; }
 .lp-pp .proj[hidden] { display: none; }
 .lp-pp .proj:hover { box-shadow: 0 0 0 2px #b2aea4, 0 3px 0 #e0ded8; }
@@ -121,7 +143,7 @@
 .lp-pp .pp-empty { padding: 24px; font-size: 14px; color: #6a675f; }
 .lp-pp .pp-empty[hidden] { display: none; }
 
-#project-picker-footer { padding: 16px 32px 20px !important; border-top: 1px solid #e7e5df !important; background: #ffffff !important; display: flex; flex-direction: column; gap: 12px; max-height: none !important; }
+#project-picker-footer { padding: 16px 32px 20px !important; border-top: 1px solid #e7e5df !important; background: #ffffff !important; display: flex; flex-direction: column; gap: 12px; flex: 0 1 auto !important; min-height: 0; max-height: none !important; overflow-y: auto !important; }
 .lp-pp .pp-req-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; line-height: 1.5; color: #4e4c46; }
 .lp-pp .pp-req-row[hidden] { display: none; }
 .lp-pp .pp-req-form { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px 16px; }
@@ -141,6 +163,82 @@
 .lp-pp .link-btn { all: unset; cursor: pointer; font: 600 14px/1.5 'Roboto', sans-serif; color: var(--lp-ink, #358537); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 768px) {
   #loading-overlay:not(.hidden):not([style*="display: none"]):has(> #project-picker[style*="flex"]) { padding: 0; }
-  #project-picker.lp-pp { border-radius: 0 !important; }
+  #project-picker.lp-pp { border-radius: 0 !important; box-shadow: none !important; }
   .lp-pp .pp-head, #project-picker-list, #project-picker-footer { padding: 16px !important; }
+  .lp-pp .pp-head { gap: 12px; }
+  .lp-pp .pp-title h1 { font-size: 26px; }
+  .lp-pp .pp-title p { font-size: 14px; }
+  .lp-pp .pp-tools { top: -16px; margin: -16px -8px 0; padding: 16px 8px 8px; }
 }
+
+/* Light / dark mode on sign in and the project picker (ARC-757). The
+   toggle is the app's own (toggleDarkMode), so the choice carries into
+   LaunchPad. The green brand panel and header stay green in both modes;
+   the rest uses the ArcLab dark neutrals (page #141718, surface #1c1f21,
+   border #35342f, text #f3f2ee, secondary text #b2aea4) and the light
+   Arc Green #4ebd4f for links on dark. */
+.lp-si .si-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lp-si .btn-ghost-light { min-height: 36px; padding: 0 14px; font-size: 14px; background: transparent; border-color: rgba(255, 255, 255, .7); color: #ffffff; }
+.lp-si .btn-ghost-light:hover { background: rgba(255, 255, 255, .12); }
+.lp-theme-btn .lp-theme-sun { display: none; }
+body.dark-mode .lp-theme-btn .lp-theme-sun { display: block; }
+body.dark-mode .lp-theme-btn .lp-theme-moon { display: none; }
+.lp-theme-btn:focus-visible, .lp-pp .btn-ghost-light:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+@media (max-width: 480px) {
+  .lp-theme-btn .lp-theme-label { display: none; }
+  .lp-theme-btn { padding: 0 10px !important; }
+}
+
+/* Sign in, dark */
+body.dark-mode #auth-prompt.lp-si { background: #141718 !important; color: #f3f2ee; }
+body.dark-mode .lp-si .si-card { background: #1c1f21 !important; border-color: #35342f !important; box-shadow: none !important; }
+body.dark-mode .lp-si .si-head h2 { color: #f3f2ee !important; }
+body.dark-mode .lp-si .si-head p { color: #b2aea4 !important; }
+body.dark-mode .lp-si .si-field label { color: #f3f2ee; }
+body.dark-mode .lp-si .input { background: #141718 !important; border-color: #6a675f !important; color: #f3f2ee !important; }
+body.dark-mode .lp-si .input::placeholder { color: #b2aea4; opacity: 1; }
+body.dark-mode .lp-si .input:focus { border-color: #4ebd4f !important; }
+body.dark-mode .lp-si .si-links { border-top-color: #35342f; }
+body.dark-mode .lp-si .link-btn { color: #4ebd4f; }
+body.dark-mode .lp-si .link-btn:hover { color: #7fd480; }
+body.dark-mode .lp-si .btn-outline { background: transparent; border-color: #6a675f; color: #f3f2ee; }
+body.dark-mode .lp-si .si-alert { background-color: #3b1d1d; color: #f6b8b8 !important; }
+body.dark-mode .lp-si .si-note { background: #1d3320; color: #a5dba6 !important; }
+body.dark-mode .lp-si .si-foot { color: #b2aea4; }
+
+/* Project picker, dark */
+body.dark-mode #loading-overlay { background-color: #141718; }
+body.dark-mode #loading-overlay .loading-text { color: #b2aea4; }
+body.dark-mode #project-picker.lp-pp { background: #1c1f21 !important; color: #f3f2ee; box-shadow: 0 0 0 1px #35342f !important; }
+body.dark-mode #project-picker-list { background: #141718 !important; }
+body.dark-mode .lp-pp .pp-tools { background: #141718; }
+body.dark-mode .lp-pp .proj { background: #1c1f21; color: #f3f2ee; box-shadow: 0 0 0 1px #35342f; }
+body.dark-mode .lp-pp .proj:hover { box-shadow: 0 0 0 2px #6a675f; }
+body.dark-mode .lp-pp .proj.current { box-shadow: 0 0 0 2px #4ebd4f; }
+body.dark-mode .lp-pp .logo-frame { border-color: #35342f; }
+body.dark-mode .lp-pp .proj-key { color: #4ebd4f; }
+body.dark-mode .lp-pp .proj-sub, body.dark-mode .lp-pp .pp-note, body.dark-mode .lp-pp .pp-empty { color: #b2aea4; }
+body.dark-mode .lp-pp .chip { background: #1d3320; color: #a5dba6; }
+body.dark-mode .lp-pp .input { background: #141718 !important; border-color: #6a675f !important; color: #f3f2ee !important; }
+body.dark-mode .lp-pp .input::placeholder { color: #b2aea4; opacity: 1; }
+body.dark-mode .lp-pp .input:disabled { color: #b2aea4 !important; opacity: 1; }
+body.dark-mode .lp-pp select.input option { background: #1c1f21; color: #f3f2ee; }
+body.dark-mode #project-picker-footer { background: #1c1f21 !important; border-top-color: #35342f !important; }
+body.dark-mode .lp-pp .pp-req-row, body.dark-mode .lp-pp .pp-status, body.dark-mode .lp-pp .pp-as { color: #d6d3cb; }
+body.dark-mode .lp-pp .btn-secondary { background: #1d3320; color: #a5dba6; }
+body.dark-mode .lp-pp .btn-secondary:hover { background: #24422a; }
+body.dark-mode .lp-pp .pp-err { background: #3b1d1d; color: #f6b8b8; }
+body.dark-mode .lp-pp .pp-ok { background: #1d3320; color: #a5dba6; }
+body.dark-mode .lp-pp .link-btn { color: #4ebd4f; }
+/* The owner's "+ Add new project" button and an admin's pending requests
+   are drawn with inline light colours (project-setup.js, index.html). */
+body.dark-mode #picker-owner-actions button { background: transparent !important; color: #4ebd4f !important; border-color: #4ebd4f !important; }
+body.dark-mode #picker-access-requests details { background: #221a1a !important; border-color: #5c2b2b !important; }
+body.dark-mode #picker-access-requests summary { background: #3b1d1d !important; color: #f6b8b8 !important; }
+body.dark-mode #picker-access-requests details > div > div[style*="#fff8f8"] { background: #1c1f21 !important; border-color: #5c2b2b !important; }
+body.dark-mode #picker-access-requests [style*="#1b1b1b"] { color: #f3f2ee !important; }
+body.dark-mode #picker-access-requests [style*="Textsecondary"] { color: #b2aea4 !important; }
+body.dark-mode #picker-access-requests strong[style*="lp-action"] { color: #4ebd4f !important; }
+body.dark-mode #picker-access-requests [style*="border-bottom"] { border-bottom-color: #35342f !important; }
+body.dark-mode #picker-access-requests select { background: #141718; color: #f3f2ee; border-color: #6a675f !important; }
+
