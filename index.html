@@ -2238,7 +2238,10 @@ body.help-docked #loading-overlay {
     <header class="pp-head">
         <div class="pp-head-row">
             <span class="pp-logo"><img src="img/criticalarc-logo.png" alt="CriticalArc"></span>
+            <span class="pp-head-actions">
+            <button type="button" class="btn btn-ghost-light lp-theme-btn" data-lp-theme onclick="toggleDarkMode()" aria-pressed="false" aria-label="Dark mode" title="Switch between light and dark mode"><svg class="lp-theme-moon" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A6.8 6.8 0 0 1 7.8 3.5a6.8 6.8 0 1 0 8.7 8.7Z"/></svg><svg class="lp-theme-sun" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3 6 14M14 6l1.3-1.3"/></svg><span class="lp-theme-label">Dark mode</span></button>
             <button type="button" class="btn btn-ghost-light" onclick="logout()"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H4v14h4M13 6l4 4-4 4M17 10H8"/></svg>Log out</button>
+            </span>
         </div>
         <div class="pp-title">
             <h1>Select a project</h1>
@@ -2264,7 +2267,10 @@ body.help-docked #loading-overlay {
      invite and email-link code, so they must not change. -->
 <div id="auth-prompt" class="lp-si" style="display: none;">
   <section class="si-brand" aria-label="LaunchPad">
-    <span class="si-logo"><img src="img/criticalarc-logo.png" alt="CriticalArc"></span>
+    <div class="si-top">
+      <span class="si-logo"><img src="img/criticalarc-logo.png" alt="CriticalArc"></span>
+      <button type="button" class="btn btn-ghost-light lp-theme-btn" data-lp-theme onclick="toggleDarkMode()" aria-pressed="false" aria-label="Dark mode" title="Switch between light and dark mode"><svg class="lp-theme-moon" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 12.2A6.8 6.8 0 0 1 7.8 3.5a6.8 6.8 0 1 0 8.7 8.7Z"/></svg><svg class="lp-theme-sun" width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3 6 14M14 6l1.3-1.3"/></svg><span class="lp-theme-label">Dark mode</span></button>
+    </div>
     <div class="si-hero">
       <span class="si-mark" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 28 28" fill="none"><path d="M14 4.5c3.6 2.6 5.4 6.2 5.4 10.3V19h-10.8v-4.2C8.6 10.7 10.4 7.1 14 4.5Z" stroke="#4ebd4f" stroke-width="1.8" stroke-linejoin="round"/><path d="M11 19 9.2 23.2M17 19l1.8 4.2M14 19v5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/><circle cx="14" cy="12.5" r="2" stroke="#ffffff" stroke-width="1.6"/></svg></span>
       <h1>LaunchPad</h1>
@@ -2970,6 +2976,13 @@ function setChromeDark(isDark) {
     document.querySelectorAll('seal-form-view').forEach(el => el.classList.toggle('dark', isDark));
     const btn = document.getElementById('dark-mode-toggle');
     if (btn) btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+    // The sign in and project picker toggles (ARC-757): the label says
+    // what a press switches to.
+    document.querySelectorAll('[data-lp-theme]').forEach(b => {
+        b.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        const l = b.querySelector('.lp-theme-label');
+        if (l) l.textContent = isDark ? 'Light mode' : 'Dark mode';
+    });
     // The header logo's dark grey wordmark is white in dark mode.
     const logo = document.getElementById('alternate-header-img');
     if (logo) logo.src = isDark ? 'img/criticalarc-logo-dark.png' : 'img/criticalarc-logo.png';
@@ -7944,6 +7957,7 @@ function renderProjectPicker(projects, opts) {
     list.innerHTML = projectsHtml;
     if (window.LPProjectSetup) LPProjectSetup.mountPicker(_supabase, document.getElementById('picker-owner-actions'), opts.currentUserEmail);
     document.getElementById('project-picker-footer').innerHTML = requestAccessSection + cancelLink;
+    picker.classList.toggle('pp-requesting', !projects.length); // the form starts open with no projects
     picker.style.display = 'flex';
 }
 
@@ -7953,6 +7967,11 @@ function toggleAccessRequestForm() {
     form.style.display = open ? 'grid' : 'none';
     const row = document.getElementById('access-request-row');
     if (row) row.hidden = open;
+    // While the form is open the project list gives it room (ARC-757).
+    const picker = document.getElementById('project-picker');
+    if (picker) picker.classList.toggle('pp-requesting', open);
+    const code = open && document.getElementById('access-code-input');
+    if (code) code.focus({ preventScroll: true });
 }
 
 // Picker search: by project key, name or client.
