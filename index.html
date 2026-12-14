@@ -1810,6 +1810,13 @@ body.help-docked #loading-overlay {
             <div id="reschedule-trigger-list" style="display: flex; flex-wrap: wrap; gap: 10px; background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee); padding: 15px; border-radius: 6px; border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); max-height: 150px; overflow-y: auto;"></div>
         </div>
 
+        <!-- Summary categories (ARC-734): which Results count as which state in the Schedule's summary. -->
+        <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="cats">
+            <h2 class="ds-section-title">Summary categories</h2>
+            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Which category each Result counts in at the top of the Schedule: the Complete, In progress and Failed or partial cards, and the status bar. The same categories are used by the status filter, the Cards view, Present, the Dashboard and The Bridge. Automatic uses the Result's badge colour under Status badges. A line with no Result counts as Scheduled, or In progress when its Status says so.</p>
+            <div id="result-category-list" class="lp-rcat-list"></div>
+        </div>
+
         <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="days">
             <h2 class="ds-section-title">Included days</h2>
             <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Which days of the week are active schedule days for this project. Unchecked days are greyed out and unselectable in The Bridge, can't be picked when moving/rescheduling an activity in Schedule, and are skipped by Bridge's automatic downstream-move cascade.</p>
@@ -2882,6 +2889,11 @@ async function loadScheduleConfig() {
             rescheduleTriggerResults = row.reschedule_trigger_results || [];
             LP_CACHE.set('rescheduleTriggerResults', rescheduleTriggerResults);
         }
+        if (row && row.result_categories && typeof row.result_categories === 'object') {
+            resultCategories = row.result_categories;
+            LP_CACHE.set('resultCategories', resultCategories);
+            if (typeof schedRefreshTop === 'function') schedRefreshTop();
+        }
         if (row && row.status_color_rules && row.status_color_rules.length) {
             statusColorRules = row.status_color_rules;
             LP_CACHE.set('statusColorRules', statusColorRules);
@@ -3058,6 +3070,12 @@ function lpColsForSave(list) {
 // Schedule config modal, persisted on the same launchpad_schedule_config
 // row as column_config (see loadScheduleConfig()/saveAllSettings()).
 let rescheduleTriggerResults = [];
+
+// Which summary category each Result counts in (ARC-734), keyed by the
+// Result in lower case: { "pass": "success", "witnessed": "partial" }.
+// A Result not listed is Automatic (its Status badge). Set in Settings >
+// Schedule > General, saved on launchpad_schedule_config.result_categories.
+let resultCategories = {};
 
 function saveScheduleConfig() {
     localStorage.setItem('userScheduleConfig', JSON.stringify(scheduleColConfig));
@@ -8608,6 +8626,7 @@ async function continueStartAppAfterProject(user) {
             const cachedEqActivities = LP_CACHE.get('equivalentActivitiesConfig');
             const cachedDropdowns = LP_CACHE.get('dropdownData');
             const cachedRescheduleTriggers = LP_CACHE.get('rescheduleTriggerResults');
+            const cachedResultCategories = LP_CACHE.get('resultCategories');
             const cachedStatusColorRules = LP_CACHE.get('statusColorRules');
             const cachedIncludedDays = LP_CACHE.get('includedDays');
             const cachedBlackoutDates = LP_CACHE.get('blackoutDates');
@@ -8615,6 +8634,7 @@ async function continueStartAppAfterProject(user) {
 
             if (cachedColConfig) { scheduleColConfig = lpColsForDisplay(cachedColConfig); renderDynamicHeaders(); }
             if (cachedRescheduleTriggers) { rescheduleTriggerResults = cachedRescheduleTriggers; }
+            if (cachedResultCategories) { resultCategories = cachedResultCategories; }
             if (cachedStatusColorRules) { statusColorRules = cachedStatusColorRules; }
             if (cachedIncludedDays) { includedDays = cachedIncludedDays; }
             if (cachedBlackoutDates) { blackoutDates = cachedBlackoutDates; }
@@ -9021,6 +9041,7 @@ function fillScheduleConfig() {
     // The side menu and Bridge Milestones are in Settings > Project > Modules and The Bridge (ARC-705).
 
     renderRescheduleTriggerList();
+    renderResultCategoryList();
     renderIncludedDaysUI();
     __blackoutDatesDraft = blackoutDates.slice();
     renderBlackoutDatesUI();
@@ -9195,6 +9216,32 @@ function renderRescheduleTriggerList() {
     `).join('');
 }
 
+// Summary categories (ARC-734): one row per Result option, each with the
+// category it counts in. "Automatic" shows what the Result's badge gives.
+function renderResultCategoryList() {
+    const container = document.getElementById('result-category-list');
+    if (!container) return;
+    const options = (window.dropdownData?.col7 || []).filter(v => String(v).trim() !== '');
+    if (options.length === 0) {
+        container.innerHTML = '<span style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:13px;">No Result values defined yet. Add some under Dropdown lists first.</span>';
+        return;
+    }
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const cats = ['notStarted', 'inProgress', 'success', 'partial', 'failure', 'closed'];
+    const label = k => (typeof SCHED_STATE_LABELS !== 'undefined' && SCHED_STATE_LABELS[k]) || k;
+    container.innerHTML = options.map((val, i) => {
+        const chosen = resultCategories[String(val).trim().toLowerCase()] || '';
+        const auto = typeof schedAutoState === 'function' ? label(schedAutoState(val, '')) : '';
+        return `<div class="lp-rcat-row">
+            <label for="rcat-${i}">${esc(val)}</label>
+            <select id="rcat-${i}" class="ds-input result-category-sel" data-result="${esc(val)}">
+                <option value="">Automatic${auto ? ' (' + esc(auto) + ')' : ''}</option>
+                ${cats.map(k => `<option value="${k}"${chosen === k ? ' selected' : ''}>${esc(label(k))}</option>`).join('')}
+            </select>
+        </div>`;
+    }).join('');
+}
+
 // Helper to swap array items
 function moveCol(index, direction) {
     const target = index + direction;
@@ -9242,6 +9289,19 @@ function gatherScheduleSetupForm() {
     // 3b. Gather Reschedule Trigger Results
     rescheduleTriggerResults = Array.from(document.querySelectorAll('.reschedule-trigger-cb:checked')).map(cb => cb.value);
 
+    // 3b1. Summary categories (ARC-734). Only shown Results are read back;
+    // a choice for a Result no longer in the list is kept as it was.
+    const catSels = document.querySelectorAll('.result-category-sel');
+    if (catSels.length) {
+        const next = Object.assign({}, resultCategories);
+        catSels.forEach(sel => {
+            const k = String(sel.getAttribute('data-result') || '').trim().toLowerCase();
+            if (!k) return;
+            if (sel.value) next[k] = sel.value; else delete next[k];
+        });
+        resultCategories = next;
+    }
+
     // 3b2. Gather Included Days — refuses to save an empty selection
     // (every day unchecked would mean Bridge's cascade/nextIncludedDayIndex()
     // has nowhere to land, ever) and falls back to every day instead.
@@ -9281,9 +9341,18 @@ async function saveScheduleSetup() {
             included_days: includedDays,
             blackout_dates: blackoutDates,
             status_refresh_schedule: statusRefreshSchedule,
+            result_categories: resultCategories,
             updated_by: savedBy
         };
         let res = await _supabase.from('launchpad_schedule_config').upsert(payload, { onConflict: 'project_key' });
+        // result_categories needs sync/result_categories.sql (ARC-734): until
+        // it's run, save everything else and say so.
+        if (res.error && res.error.code === '42703' && /result_categories/.test(res.error.message || '')) {
+            console.warn('result_categories column not found yet; run sync/result_categories.sql. Saving the rest without it.', res.error);
+            delete payload.result_categories;
+            res = await _supabase.from('launchpad_schedule_config').upsert(payload, { onConflict: 'project_key' });
+            if (!res.error) alert('Saved, except Summary categories: the database needs sync/result_categories.sql run first.');
+        }
         if (res.error && res.error.code === '42703') {
             console.warn('included_days/blackout_dates/status_refresh_schedule column not found yet; saving the rest without them.', res.error);
             const { included_days, blackout_dates, status_refresh_schedule, ...rest } = payload;
@@ -9301,6 +9370,7 @@ async function saveScheduleSetup() {
         LP_CACHE.set('appConfig', appConfig);
         LP_CACHE.set('equivalentActivitiesConfig', equivalentActivitiesConfig);
         LP_CACHE.set('rescheduleTriggerResults', rescheduleTriggerResults);
+        LP_CACHE.set('resultCategories', resultCategories);
         LP_CACHE.set('includedDays', includedDays);
         LP_CACHE.set('blackoutDates', blackoutDates);
         LP_CACHE.set('statusRefreshSchedule', statusRefreshSchedule);

@@ -31,7 +31,18 @@ const SCHED_STATE_ORDER = ['notStarted', 'inProgress', 'success', 'partial', 'fa
 // Cards view always agree with the Result column (product owner,
 // 2026-12-01). A Result with no badge counts by its Status, like a blank one.
 const SCHED_BADGE_STATE = { success: 'success', inProgress: 'inProgress', failure: 'failure', partial: 'partial', notStarted: 'notStarted', closed: 'closed', draft: 'notStarted', removed: 'closed' };
+// An admin's choice in Settings > Schedule > General > Summary categories
+// (ARC-734, resultCategories in index.html) comes first; a Result with no
+// choice is Automatic, as below.
 function schedStateFrom(resultText, statusText) {
+    const r = String(resultText || '').trim().toLowerCase();
+    const cats = typeof resultCategories !== 'undefined' && resultCategories ? resultCategories : null;
+    if (r && cats && SCHED_STATE_ORDER.includes(cats[r])) return cats[r];
+    return schedAutoState(resultText, statusText);
+}
+
+// The Automatic category: the Result's badge, else its Status.
+function schedAutoState(resultText, statusText) {
     const r = String(resultText || '').trim().toLowerCase();
     if (r && typeof scheduleValueBadge === 'function' && typeof statusColorRules !== 'undefined') {
         const st = SCHED_BADGE_STATE[scheduleValueBadge(resultText)];
