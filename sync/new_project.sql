@@ -19,6 +19,9 @@
 --     4. whichever settings you tick, copied from a project you pick
 --        (lp_copy_project_settings below).
 --
+--   lp_save_setup_checklist(p_key, p_items)   ticks items of the project's
+--     setup checklist (ARC-728, docs/specs/ARC-728-new-project-requirements.md).
+--
 --   lp_copy_project_settings(p_from, p_to, p_parts, p_lists)
 --     Copies settings rows (schedule config, navigation, equivalent
 --     activities, tamper seals, equipment tracker) the same way Save already
@@ -51,6 +54,15 @@ as $$
     select exists (select 1 from launchpad_platform_owners
                     where email = lower(coalesce(auth.email(), '')))
 $$;
+
+-- What a site needs besides its tables (ARC-728): its Google Sheet, its
+-- CxAlloy project and instance (google or tq), and the setup checklist that
+-- Add new project starts, as { "<item id>": { "done": true, "by": email,
+-- "at": time } }. ADR 0006 planned the Sheet and CxAlloy columns.
+alter table public.launchpad_projects add column if not exists sheet_id text;
+alter table public.launchpad_projects add column if not exists cxalloy_project_id text;
+alter table public.launchpad_projects add column if not exists cxalloy_instance text;
+alter table public.launchpad_projects add column if not exists setup_checklist jsonb;
 
 -- 2. Helpers (not callable from the browser) ---------------------------------
 
@@ -414,6 +426,11 @@ end $$;
 --   company            the admins' company (default 'CriticalArc')
 --   settings_from      project to copy settings from (default structure_from)
 --   copy_parts, copy_lists   what to copy (see lp_copy_project_settings)
+--   sheet_id, cxalloy_project_id, cxalloy_instance ('google' or 'tq'),
+--   setup_checklist    what a site needs (ARC-728, all optional)
+--   modules            { schedule: true, powerFlow: false, ... } for the side
+--                      menu, applied over any copied settings (optional)
+--   dropdown_source    'shared' or 'legacy' (optional)
 -- Returns { project_key, access_code, tables, settings }.
 create or replace function public.lp_create_project(p jsonb)
 returns jsonb
@@ -435,6 +452,7 @@ declare
     company text := coalesce(nullif(btrim(p ->> 'company'), ''), 'CriticalArc');
     admin_email text := lower(coalesce(nullif(btrim(p ->> 'admin_email'), ''), me));
     settings jsonb := '[]'::jsonb;
+    mods jsonb;
 begin
     if not public.lp_is_platform_owner() then
         raise exception 'Only the platform owner can create projects' using errcode = '42501';
@@ -461,6 +479,9 @@ begin
     end if;
     if admin_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then
         raise exception 'Admin email % is not a valid email', admin_email;
+    end if;
+    if coalesce(p ->> 'cxalloy_instance', '') not in ('', 'google', 'tq') then
+        raise exception 'CxAlloy instance must be google or tq';
     end if;
     select * into src from launchpad_projects where project_key = src_key;
     if src.project_key is null then
@@ -491,7 +512,13 @@ begin
         'theme_color', coalesce(nullif(btrim(p ->> 'theme_color'), ''), to_jsonb(src) ->> 'theme_color'),
         'admin_email', admin_email,
         'access_code', code,
-        'unified_schedule', to_jsonb(src) -> 'unified_schedule'));
+        'unified_schedule', to_jsonb(src) -> 'unified_schedule',
+        -- What the site needs (ARC-728); lp__insert_json skips them where
+        -- the columns don't exist.
+        'sheet_id', nullif(btrim(p ->> 'sheet_id'), ''),
+        'cxalloy_project_id', nullif(btrim(p ->> 'cxalloy_project_id'), ''),
+        'cxalloy_instance', nullif(btrim(p ->> 'cxalloy_instance'), ''),
+        'setup_checklist', case when jsonb_typeof(p -> 'setup_checklist') = 'object' then p -> 'setup_checklist' end));
     if exists (select 1 from information_schema.columns
                 where table_schema = 'public' and table_name = 'launchpad_projects' and column_name = 'public_uuid') then
         proj := proj || jsonb_build_object('public_uuid', gen_random_uuid());
@@ -538,9 +565,67 @@ begin
             coalesce(array(select jsonb_array_elements_text(p -> 'copy_lists')), '{}'));
     end if;
 
+    -- 5. Modules and dropdown table (ARC-728), over any copied navigation
+    -- settings. Only the side menu's own switches, as true or false.
+    if to_regclass('public.launchpad_nav_config') is not null
+       and (jsonb_typeof(p -> 'modules') = 'object' or p ->> 'dropdown_source' in ('shared', 'legacy')) then
+        select coalesce(jsonb_object_agg(m.key, m.value), '{}'::jsonb) into mods
+          from jsonb_each(case when jsonb_typeof(p -> 'modules') = 'object' then p -> 'modules' else '{}'::jsonb end) m
+         where m.key in ('schedule', 'equipment', 'attributes', 'dashboard', 'bridge', 'tamperSeals', 'sealForm', 'feedback', 'powerFlow')
+           and jsonb_typeof(m.value) = 'boolean';
+        if not exists (select 1 from launchpad_nav_config where project_key = new_key) then
+            perform public.lp__insert_json('launchpad_nav_config',
+                jsonb_build_object('project_key', new_key, 'sidebar_config', '{}'::jsonb, 'updated_by', me));
+        end if;
+        update launchpad_nav_config
+           set sidebar_config = coalesce(sidebar_config::jsonb, '{}'::jsonb)
+                                || case when mods = '{}'::jsonb then '{}'::jsonb
+                                   else jsonb_build_object('sidebar', coalesce(sidebar_config::jsonb -> 'sidebar', '{}'::jsonb) || mods) end
+                                || case when p ->> 'dropdown_source' in ('shared', 'legacy')
+                                   then jsonb_build_object('dropdownSource', p ->> 'dropdown_source') else '{}'::jsonb end
+         where project_key = new_key;
+        settings := settings || jsonb_build_object('part', 'modules', 'result',
+            'set' || case when p ->> 'dropdown_source' = 'shared' then ', on the shared dropdown table' else '' end);
+    end if;
+
     return jsonb_build_object('project_key', new_key, 'access_code', code,
                               'tables', to_jsonb(tables), 'admins', to_jsonb(admins),
                               'settings', settings);
+end $$;
+
+-- Ticks or unticks items of a project's setup checklist (ARC-728). p_items
+-- is { "<item id>": true | false }; each keeps who changed it and when.
+-- Items not named are left as they are.
+create or replace function public.lp_save_setup_checklist(p_key text, p_items jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    me text := lower(coalesce(auth.email(), ''));
+    cur jsonb;
+    i record;
+begin
+    if not public.lp_is_platform_owner() then
+        raise exception 'Only the platform owner can change the setup checklist' using errcode = '42501';
+    end if;
+    if jsonb_typeof(p_items) is distinct from 'object' then
+        raise exception 'Nothing to save';
+    end if;
+    select coalesce(setup_checklist, '{}'::jsonb) into cur
+      from launchpad_projects where project_key = p_key for update;
+    if not found then
+        raise exception 'No project %', p_key;
+    end if;
+    for i in select key, value from jsonb_each(p_items) loop
+        if i.key !~ '^[a-z]+\.[a-z]+$' or jsonb_typeof(i.value) <> 'boolean' then
+            continue;
+        end if;
+        cur := cur || jsonb_build_object(i.key, jsonb_build_object('done', i.value, 'by', me, 'at', now()));
+    end loop;
+    update launchpad_projects set setup_checklist = cur where project_key = p_key;
+    return cur;
 end $$;
 
 revoke all on function public.lp_is_platform_owner() from public;
@@ -551,3 +636,5 @@ grant execute on function public.lp_is_platform_owner() to authenticated;
 grant execute on function public.lp_owner_projects() to authenticated;
 grant execute on function public.lp_copy_project_settings(text, text, text[], text[]) to authenticated;
 grant execute on function public.lp_create_project(jsonb) to authenticated;
+revoke all on function public.lp_save_setup_checklist(text, jsonb) from public;
+grant execute on function public.lp_save_setup_checklist(text, jsonb) to authenticated;
