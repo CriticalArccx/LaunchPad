@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.66.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.65.0...v1.66.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-757:** sign in and project picker fit each device, light/dark mode ([5f5b6dd](https://github.com/CriticalArccx/LaunchPad/commit/5f5b6ddad9588ac2f7da8224b0be594bdf0956dd))
+* **ARC-757:** sign in and project picker fit each device, light/dark mode ([c3feaf8](https://github.com/CriticalArccx/LaunchPad/commit/c3feaf8bc9620ec6b9fd71ab069149a3db42dbbe))
+
 ## [1.65.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.64.0...v1.65.0) (2026-12-14)
 
 
