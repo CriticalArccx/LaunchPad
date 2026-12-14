@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.61.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.60.1...v1.61.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-731:** Edit activities replaces Move activities, with Move and Delete ([f01f0d7](https://github.com/CriticalArccx/LaunchPad/commit/f01f0d7f7a62027346a3ab6f892b5acc77e45c6b))
+* **ARC-731:** Edit activities, with Move and Delete for picked lines ([4be24e9](https://github.com/CriticalArccx/LaunchPad/commit/4be24e951bcc1c3a6fbfc19070db24b048ee655c))
+
 ## [1.60.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.60.0...v1.60.1) (2026-12-13)
 
 
