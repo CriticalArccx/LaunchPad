@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.62.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.61.0...v1.62.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-734:** admins choose which Results count in each Schedule summary category ([90df583](https://github.com/CriticalArccx/LaunchPad/commit/90df583e712c861c4345bcbf5d4e66264a8bd757))
+* **ARC-734:** admins choose which Results count in each Schedule summary category ([f15d566](https://github.com/CriticalArccx/LaunchPad/commit/f15d566c81e8b067ebe44175220be21958f9a59e))
+
 ## [1.61.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.60.1...v1.61.0) (2026-12-14)
 
 
