@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.65.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.64.0...v1.65.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-755:** copy phase rules from another project ([3ad2469](https://github.com/CriticalArccx/LaunchPad/commit/3ad24691dd152e8a6fc2503e9729c635f3749b3a))
+* **ARC-755:** copy phase rules from another project ([2331af6](https://github.com/CriticalArccx/LaunchPad/commit/2331af6580bd90aa5fb55e08f35141ca9aea9811))
+
 ## [1.64.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.63.0...v1.64.0) (2026-12-14)
 
 
