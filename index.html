@@ -1813,7 +1813,7 @@ body.help-docked #loading-overlay {
         <!-- Summary categories (ARC-734): which Results count as which state in the Schedule's summary. -->
         <div style="border-top: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb); padding-top: 20px; margin-bottom: 30px;" data-st-part="cats">
             <h2 class="ds-section-title">Summary categories</h2>
-            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Which category each Result counts in at the top of the Schedule: the Complete, In progress and Failed or partial cards, and the status bar. The same categories are used by the status filter, the Cards view, Present, the Dashboard and The Bridge. Automatic uses the Result's badge colour under Status badges. A line with no Result counts as Scheduled, or In progress when its Status says so.</p>
+            <p style="font-size:12px; color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); margin-bottom: 15px;">Which category each Result counts in at the top of the Schedule: the Complete, In progress and Failed or partial cards, and the status bar. The same categories are used by the status filter, the Cards view, Present, the Dashboard and The Bridge. Automatic uses the Result's badge colour under Status badges. No result covers lines whose Result is blank; on Automatic they count as Scheduled, or In progress when their Status says so.</p>
             <div id="result-category-list" class="lp-rcat-list"></div>
         </div>
 
@@ -9222,24 +9222,25 @@ function renderResultCategoryList() {
     const container = document.getElementById('result-category-list');
     if (!container) return;
     const options = (window.dropdownData?.col7 || []).filter(v => String(v).trim() !== '');
-    if (options.length === 0) {
-        container.innerHTML = '<span style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:13px;">No Result values defined yet. Add some under Dropdown lists first.</span>';
-        return;
-    }
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const cats = ['notStarted', 'inProgress', 'success', 'partial', 'failure', 'closed'];
     const label = k => (typeof SCHED_STATE_LABELS !== 'undefined' && SCHED_STATE_LABELS[k]) || k;
-    container.innerHTML = options.map((val, i) => {
-        const chosen = resultCategories[String(val).trim().toLowerCase()] || '';
-        const auto = typeof schedAutoState === 'function' ? label(schedAutoState(val, '')) : '';
+    const row = (id, key, name, auto) => {
+        const chosen = resultCategories[key] || '';
         return `<div class="lp-rcat-row">
-            <label for="rcat-${i}">${esc(val)}</label>
-            <select id="rcat-${i}" class="ds-input result-category-sel" data-result="${esc(val)}">
+            <label for="${id}">${name}</label>
+            <select id="${id}" class="ds-input result-category-sel" data-result="${esc(key)}">
                 <option value="">Automatic${auto ? ' (' + esc(auto) + ')' : ''}</option>
                 ${cats.map(k => `<option value="${k}"${chosen === k ? ' selected' : ''}>${esc(label(k))}</option>`).join('')}
             </select>
         </div>`;
-    }).join('');
+    };
+    // Lines with a blank Result (ARC-753), first and always shown.
+    const blank = row('rcat-blank', SCHED_BLANK_RESULT, '<em>No result</em>', 'by Status');
+    container.innerHTML = blank + options.map((val, i) =>
+        row(`rcat-${i}`, String(val).trim().toLowerCase(), esc(val),
+            typeof schedAutoState === 'function' ? label(schedAutoState(val, '')) : '')).join('')
+        + (options.length ? '' : '<span style="color:var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size:13px;">No Result values defined yet. Add some under Dropdown lists first.</span>');
 }
 
 // Helper to swap array items
