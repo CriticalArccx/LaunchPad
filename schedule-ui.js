@@ -34,10 +34,14 @@ const SCHED_BADGE_STATE = { success: 'success', inProgress: 'inProgress', failur
 // An admin's choice in Settings > Schedule > General > Summary categories
 // (ARC-734, resultCategories in index.html) comes first; a Result with no
 // choice is Automatic, as below.
+// A blank Result is set under the key SCHED_BLANK_RESULT ("No result",
+// ARC-753); on Automatic it counts by its Status, as before.
+const SCHED_BLANK_RESULT = '__blank__';
 function schedStateFrom(resultText, statusText) {
     const r = String(resultText || '').trim().toLowerCase();
     const cats = typeof resultCategories !== 'undefined' && resultCategories ? resultCategories : null;
-    if (r && cats && SCHED_STATE_ORDER.includes(cats[r])) return cats[r];
+    const key = r || SCHED_BLANK_RESULT;
+    if (cats && SCHED_STATE_ORDER.includes(cats[key])) return cats[key];
     return schedAutoState(resultText, statusText);
 }
 
