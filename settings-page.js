@@ -26,6 +26,11 @@
 //                             L2/L3/L4 Overall Status; a level with none keeps
 //                             the project Sheet's Phase Rules tab, still shown
 //                             read-only below them.
+//   Copy from another project (ARC-755): on both phase rule editors an
+//                             admin can copy rules from one of their other
+//                             projects (read only there) into this draft.
+//                             Same-named activities / levels are replaced,
+//                             the rest added; Save keeps them.
 //                             Status source (ARC-692): Live (the Sheet's own
 //                             tracker data, default) or Engine (the data the
 //                             central engine built), per project, in
@@ -126,6 +131,9 @@ const stUI = {
     eset: { key: null, loading: false, loaded: false, err: '', draft: null, base: '', saving: false, status: '' },
     // Project > Modules and The Bridge (ARC-705): the side menu switches and Bridge features.
     nav: { key: null, draft: null, base: '', saving: false, status: '' },
+    // Copy phase rules from another project (ARC-755). est: which editor
+    // the panel was opened on; src: the other project's tree; pick: index -> on.
+    copy: { open: false, est: false, key: null, projects: null, projectsFor: null, loading: false, err: '', from: '', src: null, srcLoading: false, pick: {} },
     tsEl: null,
     appStatus: ''
 };
@@ -1220,6 +1228,141 @@ function stMut(fn, msg) {
     stRender();
 }
 
+// ---------- Copy phase rules from another project (ARC-755) ----------
+// Read only on the other project: its launchpad_schedule_config row is read,
+// and the picked activities (Schedule) or levels (Equipment Status Tracker)
+// go into this project's draft. Nothing is written until Save.
+const stCopyOn = () => {
+    const C = stUI.copy;
+    return C.open && C.est === stEstScope() && C.key === (window.LP_CONFIG && LP_CONFIG.projectKey);
+};
+// One of this editor's activities / levels, copied with new ids.
+function stCopyAct(a) {
+    const x = stClone(a);
+    x.id = schedNid('ac');
+    (x.branches || []).forEach(b => {
+        b.id = schedNid('br');
+        (b.conds || []).forEach(c => { c.id = schedNid('cd'); });
+        (b.leaves || []).forEach(l => { l.id = schedNid('lf'); });
+    });
+    return x;
+}
+
+async function stCopyOpen() {
+    const C = stUI.copy;
+    const key = window.LP_CONFIG && LP_CONFIG.projectKey;
+    if (!stIsAdmin() || !key || typeof _supabase === 'undefined') return;
+    Object.assign(C, { open: true, est: stEstScope(), key, from: '', src: null, pick: {}, err: '' });
+    if (C.projects && C.projectsFor === key) { stRender(); return; }
+    C.loading = true; C.projects = null;
+    stRender();
+    try {
+        // The projects this person is a member of, as the project picker lists them.
+        const email = (localStorage.getItem('launchpad_email') || '').toLowerCase();
+        const { data: mem, error } = await _supabase.from('launchpad_memberships').select('project_key').eq('email', email);
+        if (error) throw error;
+        const keys = [...new Set((mem || []).map(m => m.project_key))].filter(k => k && k !== key);
+        let list = [];
+        if (keys.length) {
+            const { data: pr, error: e2 } = await _supabase.from('launchpad_projects').select('project_key, project_name').in('project_key', keys);
+            if (e2) throw e2;
+            list = (pr || []).map(p => ({ key: p.project_key, name: p.project_name || '' }));
+        }
+        list.sort((x, y) => x.key.localeCompare(y.key));
+        C.projects = list; C.projectsFor = key;
+    } catch (e) {
+        console.warn('Projects to copy from could not be loaded', e);
+        C.err = 'Your other projects could not be loaded. Check your connection and try again.';
+    } finally {
+        C.loading = false;
+        stRender();
+    }
+}
+
+async function stCopyFrom(fromKey) {
+    const C = stUI.copy;
+    C.from = fromKey; C.src = null; C.pick = {}; C.err = '';
+    if (!fromKey) { stRender(); return; }
+    C.srcLoading = true;
+    stRender();
+    try {
+        const { data, error } = await _supabase.from('launchpad_schedule_config').select('readiness_rules').eq('project_key', fromKey).maybeSingle();
+        if (error) throw error;
+        if (C.from !== fromKey) return; // another project was picked meanwhile
+        const c = schedRulesToV2((data && data.readiness_rules) || {});
+        C.src = C.est ? c.est.tree.filter(a => ST_EST_LEVELS.some(n => schedLow(n) === schedLow(a.name))) : c.tree;
+        C.src.forEach((a, i) => { C.pick[i] = true; });
+    } catch (e) {
+        console.warn('Phase rules to copy could not be loaded', e);
+        if (C.from === fromKey) C.err = 'That project\'s phase rules could not be loaded. Check your connection and try again.';
+    } finally {
+        if (C.from === fromKey) { C.srcLoading = false; stRender(); }
+    }
+}
+
+function stCopyApply() {
+    const C = stUI.copy, S = stUI.sched;
+    if (!stIsAdmin() || !S.draft || !C.src || !stCopyOn()) return;
+    const picked = C.src.filter((a, i) => C.pick[i]);
+    if (!picked.length) return;
+    const has = new Set(stTree(S.draft).map(a => schedLow(a.name)));
+    const over = picked.filter(a => has.has(schedLow(a.name))).map(a => a.name);
+    if (over.length && !window.confirm('Replace this project\'s rules for ' + over.join(', ') + ' with ' + C.from + '\'s? Nothing is saved until you press Save.')) return;
+    const copied = picked.map(stCopyAct);
+    const word = C.est ? (copied.length === 1 ? 'level' : 'levels') : (copied.length === 1 ? 'activity' : 'activities');
+    stMut(d => {
+        const T = C.est ? d.est.tree : d.tree;
+        copied.forEach(x => {
+            const i = T.findIndex(a => schedLow(a.name) === schedLow(x.name));
+            if (i >= 0) T[i] = x; else T.push(x);
+        });
+        if (C.est) T.sort((x, y) => ST_EST_LEVELS.indexOf(x.name) - ST_EST_LEVELS.indexOf(y.name));
+    }, 'Copied ' + copied.length + ' ' + word + ' from ' + C.from + '. Press Save to keep ' + (copied.length === 1 ? 'it.' : 'them.'));
+    S.open = Object.assign({}, S.open, ...copied.map(x => ({ [x.id]: true })));
+    C.open = false;
+    stRender();
+}
+
+function stCopyPanel() {
+    const C = stUI.copy, S = stUI.sched;
+    if (!stCopyOn()) return '';
+    const est = C.est;
+    let body = '';
+    if (C.loading) body = '<p class="cap">Loading your projects…</p>';
+    else if (C.err && !C.projects) body = `<p class="cap st-cperr">${stEsc(C.err)}</p>`;
+    else if (C.projects && !C.projects.length) body = '<p class="cap">You aren\'t a member of any other project to copy from.</p>';
+    else if (C.projects) {
+        const sel = `<div class="st-row"><label class="cap" for="st-cp-proj">Copy from</label>
+          <select id="st-cp-proj" class="sel st-cpsel" data-stc="cpProj" data-fk="cpProj"><option value="">Pick one of your projects…</option>${C.projects.map(p => `<option value="${stEsc(p.key)}"${p.key === C.from ? ' selected' : ''}>${stEsc(p.key + (p.name ? ' · ' + p.name : ''))}</option>`).join('')}</select></div>`;
+        let list = '';
+        if (C.srcLoading) list = '<p class="cap">Loading its phase rules…</p>';
+        else if (C.err) list = `<p class="cap st-cperr">${stEsc(C.err)}</p>`;
+        else if (C.src && !C.src.length) list = `<p class="cap">${stEsc(C.from)} has no ${est ? 'Equipment Status Tracker phase rules for Level 2, 3 or 4' : 'Schedule phase rules'} yet.</p>`;
+        else if (C.src) {
+            const has = new Set(stTree(S.draft).map(a => schedLow(a.name)));
+            const acts = new Set(((window.dropdownData && window.dropdownData.col3) || []).map(schedLow));
+            const n = C.src.filter((a, i) => C.pick[i]).length;
+            const all = n === C.src.length;
+            list = `<p class="cap">Pick the ${est ? 'levels' : 'activities'} to copy. One this project already has rules for is replaced; the others are added. Checklist types and status groups stay this project's own. Nothing is saved until you press Save.</p>
+              <div class="st-cplist" role="group" aria-label="${est ? 'Levels' : 'Activities'} in ${stEsc(C.from)}">${C.src.map((a, i) => {
+                const nb = (a.branches || []).length;
+                const tags = [has.has(schedLow(a.name)) ? 'replaces this project\'s rules' : 'new here']
+                    .concat(!est && acts.size && !acts.has(schedLow(a.name)) ? ['not in this project\'s Activities list'] : []);
+                return `<label class="st-modrow"><input type="checkbox" data-stc="cpPick" data-i="${i}" data-fk="cp-${i}"${C.pick[i] ? ' checked' : ''}><span class="st-col" style="gap: 2px;"><b>${stEsc(a.name)}</b><span class="cap">${nb} ${nb === 1 ? 'branch' : 'branches'} · ${stEsc(tags.join(' · '))}</span></span></label>`;
+              }).join('')}</div>
+              <div class="st-row">
+                <button type="button" class="btn btn-primary" data-st="cpApply" data-fk="cpApply"${n ? '' : ' disabled'}>Copy ${n} selected</button>
+                <button type="button" class="btn btn-outline" data-st="cpAll" data-fk="cpAll">${all ? 'Select none' : 'Select all'}</button>
+              </div>`;
+        }
+        body = sel + list;
+    }
+    return `<div class="st-copy" role="region" aria-label="Copy phase rules from another project">
+        <div class="st-row st-between"><b>Copy from another project</b><button type="button" class="btn btn-outline" data-st="cpClose" data-fk="cpClose">Cancel</button></div>
+        ${body}
+      </div>`;
+}
+
 // ---------- Equipment Status Tracker phase rules (ARC-691) ----------
 // Copy the Schedule's phase rules for Level 2 / 3 / 4 into the tracker's
 // (the draft; Save keeps them). A Schedule activity counts for a level when
@@ -1477,6 +1620,18 @@ function stOnClick(e) {
         case 'epv': stUI.eq.pv = +t.dataset.i; stRender(); break;
         case 'eqSheet': stUI.eq.sheetOpen = !stUI.eq.sheetOpen; stRender(); break;
         case 'estCopy': stEstCopy(); break;
+        case 'cpOpen': stCopyOpen(); break;
+        case 'cpClose': stUI.copy.open = false; stRender(); break;
+        case 'cpApply': stCopyApply(); break;
+        case 'cpAll': {
+            const C = stUI.copy;
+            if (!C.src) break;
+            const all = C.src.every((x, i) => C.pick[i]);
+            C.pick = {};
+            if (!all) C.src.forEach((x, i) => { C.pick[i] = true; });
+            stRender();
+            break;
+        }
     }
 }
 
@@ -1498,6 +1653,8 @@ function stOnChange(e) {
             else { stAction(v); t.value = 'sec:' + stUI.sec; }
             break;
         case 'newAct': S.newAct = v; stRender(); break;
+        case 'cpProj': stCopyFrom(v); break;
+        case 'cpPick': stUI.copy.pick = Object.assign({}, stUI.copy.pick, { [t.dataset.i]: t.checked }); stRender(); break;
         case 'phase': stMovePhase(t.dataset.p, t.dataset.v, v); break;
         case 'ctgroup': stMoveType(t.dataset.v, v); break;
         case 'phshow': if (stIsAdmin() && stUI.phase.draft) { stUI.phase.draft.shows[t.dataset.k] = t.checked; stUI.phase.status = ''; stRender(); } break;
@@ -1999,8 +2156,10 @@ function stSchedHtml(admin) {
             <p class="cap">${est ? 'For each asset and level, the level\'s branches are tried from the top. The first whose conditions hold sets the level\'s Overall Status in the Equipment Status Tracker: Ready, Complete, Open (with what it found), Warning, Info or your own Text. Conditions use the same checklist types, issue types and status groups as the Schedule\'s rules.' : 'When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Complete (the work is done), Open item (the line isn\'t ready), Warning or Info (listed, the line stays Ready).'}</p>
           </div>
           ${est && admin ? `<button type="button" class="btn btn-outline" data-st="estCopy" data-fk="estCopy" title="Copy the Schedule's phase rules for Level 2, 3 and 4 here, replacing the tracker's rules for those levels">Copy from Schedule phase rules</button>` : ''}
+          ${admin && !stCopyOn() ? `<button type="button" class="btn btn-outline" data-st="cpOpen" data-fk="cpOpen" title="Copy ${est ? 'Equipment Status Tracker' : 'Schedule'} phase rules from one of your other projects into this one">Copy from another project</button>` : ''}
           ${T.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>
+        ${admin ? stCopyPanel() : ''}
         ${T.length ? `<div class="tree" role="tree" aria-label="${est ? 'Phase rules by level' : 'Open item rules by activity'}">${acts}</div>` : `<p class="t-leaf empty cap">${est ? 'No rules yet, so every level keeps the Sheet\'s Phase Rules tab. Add a level, or copy the Schedule\'s phase rules.' : 'No rules yet. Lines show Ready until an activity has rules that find open items.'}</p>`}
         ${addRow}
         ${admin && !stUI.sched.colMissing ? `<div class="st-row st-schedbar"><span class="st-grow"></span><span data-acts="-b" style="display: contents;">${stSchedActs('-b')}</span></div>` : ''}
