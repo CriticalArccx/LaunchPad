@@ -320,7 +320,8 @@ async function stLoadPhase(force) {
     try {
         const [res] = await Promise.all([
             _supabase.from('launchpad_equipment_tracker_config').select('config').eq('project_key', key).maybeSingle(),
-            typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null
+            typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null,
+            stCxSettings(force)
         ]);
         if (res.error) throw res.error;
         const saved = (res.data && res.data.config) || null;
@@ -350,13 +351,20 @@ async function stLoadPhase(force) {
         ST_SHOW_KEYS.forEach(k => { draft.shows[k] = !(from && from[k] === false); });
         const savedTypes = saved && saved.checklistTypeGroups && typeof saved.checklistTypeGroups === 'object' ? saved.checklistTypeGroups : null;
         P.typesSource = savedTypes ? 'saved' : 'suggested';
-        draft.types = savedTypes ? stTypesClean(savedTypes) : stSuggestTypes(Object.keys((schedReady.values || {}).checklistType || {}));
+        // With no saved groups, the types (from CxAlloy Settings and the data) are placed by name.
+        const typeNames = Object.keys((schedReady.values || {}).checklistType || {});
+        (stCxList('ctype') || []).forEach(o => { if (!typeNames.some(x => schedLow(x) === schedLow(o.name))) typeNames.push(o.name); });
+        draft.types = savedTypes ? stTypesClean(savedTypes) : stSuggestTypes(typeNames);
         draft.testKeys = stTestKeysClean(saved && saved.testTypeKeywords);
-        P.draft = draft;
         // A start from the Sheet or the built-in lists is unsaved until an
         // admin saves it; so are suggested checklist type groups.
         P.base = P.source === 'saved' && savedTypes && !testSheet ? JSON.stringify(draft) : '';
+        // Colours from the API Sheet's CxAlloy Settings tab (ARC-759). If
+        // CxAlloy changed one since the last save, the page has a change to save.
+        const cxChanged = stApplyCx(draft);
+        P.draft = draft;
         if (testSheet) P.status = 'Test statuses copied from the Sheet. Check and save.';
+        else if (cxChanged && P.base) P.status = `${cxChanged} colour${cxChanged === 1 ? '' : 's'} changed in CxAlloy since the last save. ${stIsAdmin() ? 'Save to use them on the Schedule and tracker.' : 'A project admin needs to save them.'}`;
         P.added = { checklist: [], issueStatus: [], issuePriority: [], testStatus: [], ctype: [] };
         P.loaded = true;
     } catch (e) {
@@ -366,6 +374,99 @@ async function stLoadPhase(force) {
         P.loading = false;
         stRender();
     }
+}
+
+// ---------- CxAlloy Settings tab (ARC-759) ----------
+// The project's API Sheet keeps a "CxAlloy Settings" tab that its script
+// fills from CxAlloy: checklist status names and colours, checklist type
+// names, issue status names and colours, issue priority names and colours.
+// The Settings page reads it live (?action=getCxAlloySettings) every time
+// the phase rules load, so those names and colours come from CxAlloy, not
+// from LaunchPad. Which group each name is in (Open / Closed, Gate /
+// Support) is still set here: CxAlloy doesn't have it.
+// CxAlloy colour names, as the soft fills the tracker and Schedule use.
+const ST_CX_COLOR = {
+    gray: '#e0e0e0', grey: '#e0e0e0', red: '#ffcdd2', orange: '#ffe0b2', yellow: '#fff9c4', green: '#c8e6c9',
+    blue: '#bbdefb', purple: '#e1bee7', pink: '#f8bbd0', teal: '#b2dfdb', brown: '#d7ccc8', black: '#9e9e9e', white: '#ffffff'
+};
+function stCxColor(c) {
+    const s = String(c || '').trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s.slice(1).split('').map(x => x + x).join('');
+    return ST_CX_COLOR[s] || '';
+}
+// The parts the tab covers, and its columns for each.
+const ST_CX_PARTS = {
+    checklist: ['Checklist Status Name', 'Checklist Status Color'],
+    ctype: ['Checklist Type Name', ''],
+    issueStatus: ['Issue Status Name', 'Issue Status Color'],
+    issuePriority: ['Issue Priority Name', 'Issue Priority Color']
+};
+// { checklist: [{name, color}], ctype, issueStatus, issuePriority, at }, or
+// null when the project's script doesn't serve the tab (no such action, or
+// no such tab), so the page keeps working as before.
+async function stCxSettings(force) {
+    const P = stUI.phase;
+    const url = window.GOOGLE_SCRIPT_URL;
+    if (!url) { P.cx = null; P.cxUrl = ''; return null; }
+    if (!force && P.cxUrl === url && P.cx !== undefined) return P.cx;
+    let cx = null;
+    try {
+        const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'action=getCxAlloySettings');
+        const j = await r.json();
+        const rows = j && Array.isArray(j.data) ? j.data : null;
+        if (rows && rows.some(x => x && typeof x === 'object' && 'Checklist Status Name' in x)) {
+            cx = { at: Date.now() };
+            Object.keys(ST_CX_PARTS).forEach(part => {
+                const [nCol, cCol] = ST_CX_PARTS[part];
+                const out = [];
+                rows.forEach(x => {
+                    const name = String((x && x[nCol]) || '').trim();
+                    if (name && !out.some(o => schedLow(o.name) === schedLow(name))) out.push({ name, color: cCol ? stCxColor(x[cCol]) : '' });
+                });
+                cx[part] = out;
+            });
+        }
+    } catch (e) {
+        console.warn('The API Sheet\'s CxAlloy Settings tab could not be read', e);
+    }
+    if (window.GOOGLE_SCRIPT_URL !== url) return null; // project changed meanwhile
+    P.cx = cx; P.cxUrl = url;
+    return cx;
+}
+const stCxList = part => { const cx = stUI.phase.cx; return cx && Array.isArray(cx[part]) && cx[part].length ? cx[part] : null; };
+const stCxHit = (part, v) => { const l = stCxList(part); return l ? l.find(o => schedLow(o.name) === schedLow(v)) || null : null; };
+// Puts the tab's colours on the draft. Returns how many changed.
+function stApplyCx(draft) {
+    let n = 0;
+    ['checklist', 'issueStatus', 'issuePriority'].forEach(part => (stCxList(part) || []).forEach(o => {
+        if (!o.color) return;
+        const k = part + '|' + schedLow(o.name);
+        if (draft.colors[k] !== o.color) { draft.colors[k] = o.color; n++; }
+    }));
+    return n;
+}
+async function stCxRefresh() {
+    const P = stUI.phase;
+    if (!P.draft) return;
+    P.status = 'Reading the CxAlloy Settings tab…';
+    stRender();
+    const cx = await stCxSettings(true);
+    if (!cx) { P.status = 'The CxAlloy Settings tab couldn’t be read'; stRender(); return; }
+    const n = stApplyCx(P.draft);
+    P.status = n ? `${n} colour${n === 1 ? '' : 's'} updated from CxAlloy. ${stIsAdmin() ? 'Save to use them on the Schedule and tracker.' : 'A project admin needs to save them.'}` : 'Up to date with the CxAlloy Settings tab.';
+    stRender();
+}
+// One line above the status cards saying where the names and colours come from.
+function stCxRowHtml(admin) {
+    const P = stUI.phase;
+    if (P.cx) {
+        const at = new Date(P.cx.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        return `<div class="st-row"><span class="cap">Status, checklist type and priority names and colours come from the API Sheet’s CxAlloy Settings tab (read ${stEsc(at)}). Change them in CxAlloy. </span><button type="button" class="btn btn-outline" data-st="cxRefresh" data-fk="cxRefresh">Read again</button></div>`;
+    }
+    const why = window.GOOGLE_SCRIPT_URL ? 'This project’s API Sheet doesn’t share a CxAlloy Settings tab yet, so names and colours are set here.' : '';
+    return admin ? `<div class="st-row"><span class="cap">${why ? stEsc(why) + ' ' : ''}Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>`
+        : (why ? `<p class="cap">${stEsc(why)}</p>` : '');
 }
 
 // ---------- Colours and checklist types (ARC-665) ----------
@@ -439,6 +540,7 @@ function stTypesHtml(admin) {
     const seen = (schedReady.values || {}).checklistType || {};
     const names = [];
     const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
+    (stCxList('ctype') || []).forEach(o => add(o.name)); // the CxAlloy Settings tab's order first (ARC-759)
     Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
     ST_TYPE_GROUPS.forEach(([k]) => (T[k] || []).forEach(add));
     (P.added.ctype || []).forEach(add);
@@ -453,12 +555,13 @@ function stTypesHtml(admin) {
     const rows = names.map((v, i) => {
         const nKey = Object.keys(seen).find(x => schedLow(x) === schedLow(v));
         const cur = stTypeGroupOf(T, v);
-        return `<tr><th scope="row">${stEsc(v)}</th><td class="cap">${nKey ? seen[nKey] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
+        const notCx = stCxList('ctype') && !stCxHit('ctype', v) ? ' <span class="cap" title="Not in the API Sheet’s CxAlloy Settings tab">(not in CxAlloy settings)</span>' : '';
+        return `<tr><th scope="row">${stEsc(v)}${notCx}</th><td class="cap">${nKey ? seen[nKey] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
           <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="ctgroup" data-v="${stEsc(v)}" data-fk="ct-${i}"${dis}>
             ${ST_TYPE_GROUPS.map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
             <option value=""${cur ? '' : ' selected'}>Not assigned (Other)</option></select></td></tr>`;
     }).join('');
-    const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a checklist type" placeholder="Add a checklist type not in the data yet" value="${stEsc(P.newVal.ctype || '')}" data-sti="phaseNew" data-p="ctype" data-fk="phnew-ctype"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="ctype" data-fk="phadd-ctype">Add</button></div>` : '';
+    const addRow = admin && !stCxList('ctype') ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a checklist type" placeholder="Add a checklist type not in the data yet" value="${stEsc(P.newVal.ctype || '')}" data-sti="phaseNew" data-p="ctype" data-fk="phnew-ctype"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="ctype" data-fk="phadd-ctype">Add</button></div>` : '';
     return `<section class="card" aria-labelledby="st-ph-ctype-h">
         <div class="st-col" style="gap: 4px;"><h2 id="st-ph-ctype-h" class="h2">Checklist types</h2>
           <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Levels 2 and 3 only: Level 4 is tests, set by keyword below. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the open item rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
@@ -969,6 +1072,7 @@ function stPhaseHtml(admin) {
         const seen = vals[part] || {};
         const names = [];
         const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
+        (stCxList(part) || []).forEach(o => add(o.name)); // the CxAlloy Settings tab's order first (ARC-759)
         Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
         SCHED_GROUPS[part].forEach(([k]) => (g[k] || []).forEach(add));
         (P.added[part] || []).forEach(add);
@@ -982,13 +1086,16 @@ function stPhaseHtml(admin) {
             const via = !cur && part === 'issuePriority' ? (g.gating || []).find(x => schedLow(x) && schedLow(v).includes(schedLow(x))) : null;
             const noneLabel = via ? `Not assigned (Gating: contains “${via}”)` : none;
             const col = stColorOf(P, part, v);
-            return `<tr><th scope="row"><span class="st-sw" style="background: ${stEsc(col)};" aria-hidden="true"></span>${stEsc(v)}</th><td class="cap">${n ? seen[n] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
+            const cxHit = stCxHit(part, v);
+            const notCx = stCxList(part) && !cxHit ? ' <span class="cap" title="Not in the API Sheet’s CxAlloy Settings tab">(not in CxAlloy settings)</span>' : '';
+            return `<tr><th scope="row"><span class="st-sw" style="background: ${stEsc(col)};" aria-hidden="true"></span>${stEsc(v)}${notCx}</th><td class="cap">${n ? seen[n] : '<span title="Not in the CxAlloy data right now">0</span>'}</td>
               <td><select class="sel" aria-label="Group for ${stEsc(v)}" data-stc="phase" data-p="${part}" data-v="${stEsc(v)}" data-fk="ph-${part}-${i}"${dis}>
                 ${SCHED_GROUPS[part].map(([k, label]) => `<option value="${k}"${cur === k ? ' selected' : ''}>${stEsc(label)}</option>`).join('')}
                 <option value=""${cur ? '' : ' selected'}>${stEsc(noneLabel)}</option></select></td>
-              <td><input type="color" class="st-color" aria-label="Colour for ${stEsc(v)}" value="${stEsc(/^#[0-9a-f]{6}$/i.test(col) ? col : '#e0e0e0')}" data-stc="phcolor" data-p="${part}" data-v="${stEsc(v)}" data-fk="pc-${part}-${i}"${dis}></td></tr>`;
+              <td><input type="color" class="st-color" aria-label="Colour for ${stEsc(v)}" value="${stEsc(/^#[0-9a-f]{6}$/i.test(col) ? col : '#e0e0e0')}" data-stc="phcolor" data-p="${part}" data-v="${stEsc(v)}" data-fk="pc-${part}-${i}"${dis || (cxHit && cxHit.color ? ' disabled title="Set in CxAlloy (API Sheet, CxAlloy Settings tab)"' : '')}></td></tr>`;
         }).join('');
-        const addRow = admin ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a ${stEsc(colName.toLowerCase())}" placeholder="Add a ${stEsc(colName.toLowerCase())} not in the data yet" value="${stEsc(P.newVal[part] || '')}" data-sti="phaseNew" data-p="${part}" data-fk="phnew-${part}"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="${part}" data-fk="phadd-${part}">Add</button></div>` : '';
+        // A list from the CxAlloy Settings tab is complete: names are added in CxAlloy.
+        const addRow = admin && !stCxList(part) ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a ${stEsc(colName.toLowerCase())}" placeholder="Add a ${stEsc(colName.toLowerCase())} not in the data yet" value="${stEsc(P.newVal[part] || '')}" data-sti="phaseNew" data-p="${part}" data-fk="phnew-${part}"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="${part}" data-fk="phadd-${part}">Add</button></div>` : '';
         return `<section class="card" aria-labelledby="${id}-h">
             <div class="st-col" style="gap: 4px;"><h2 id="${id}-h" class="h2">${stEsc(title)}</h2><p class="cap">${stEsc(hint)}</p></div>
             ${summary}
@@ -996,7 +1103,7 @@ function stPhaseHtml(admin) {
             ${addRow}
           </section>`;
     }).join('');
-    const colorsRow = admin ? `<div class="st-row"><span class="cap">Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>` : '';
+    const colorsRow = stCxRowHtml(admin);
     return notes + srcCard + colorsRow + cards + stTypesHtml(admin) + stTestKeysHtml(admin);
 }
 
@@ -1557,6 +1664,7 @@ function stOnClick(e) {
             break;
         }
         case 'sheetColors': stSheetColors(); break;
+        case 'cxRefresh': stCxRefresh(); break;
         case 'resync': stRunResync(); break;
         case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
