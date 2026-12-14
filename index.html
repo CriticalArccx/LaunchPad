@@ -13464,11 +13464,13 @@ function buildDayRows(rowsDiv, dayLabel) {
 }
 
 // "3 Activities" on the right of each day header, from the last schedule load.
+// Counts what lpRowIsLine() calls a line: an activity or an asset (ARC-758).
+// A slot left with only a note, trade partner or status after its line moved
+// away is not an activity.
 function refreshDayLineCounts() {
     const counts = {};
     (__lastScheduleData || []).forEach(r => {
-        if (r && r.day_label && ['time', 'place', 'activity', 'asset', 'trade_partners', 'result', 'notes', 'people']
-                .some(k => String(r[k] || '').trim())) {
+        if (r && r.day_label && ['activity', 'asset'].some(k => String(r[k] || '').trim())) {
             counts[r.day_label] = (counts[r.day_label] || 0) + 1;
         }
     });
@@ -13642,6 +13644,18 @@ function removeCriticalPathNote(notesEl) {
     saveCell(notesEl, updated, 8, true);
 }
 
+// Takes the "🔥 Critical Path" tag off any built slot that no longer holds a
+// line (no activity, no asset). Those were left behind when a critical line
+// moved off a day and the tag was written back onto the slot it left
+// (ARC-758). Only the exact tag is removed, never other notes text.
+function clearStrayCriticalPathNotes() {
+    document.querySelectorAll('.cell-row').forEach(row => {
+        if (lpRowIsLine(row)) return;
+        const notesEl = row.querySelector('[data-col-index="8"]');
+        if (notesEl && /🔥\s*Critical Path/i.test(notesEl.value || '')) removeCriticalPathNote(notesEl);
+    });
+}
+
 // Marks every Schedule row currently on Bridge's critical path: lights up
 // its 🔥 icon, outlines the whole line in orange (see addRowsToContainer()
 // for where both get created, hidden/unstyled by default), and appends a
@@ -13657,6 +13671,7 @@ function removeCriticalPathNote(notesEl) {
 async function refreshCriticalPathIndicators() {
     document.querySelectorAll('.critical-path-icon').forEach(el => el.style.display = 'none');
     document.querySelectorAll('.cell-row.critical-path-row').forEach(el => el.classList.remove('critical-path-row'));
+    clearStrayCriticalPathNotes();
     if (!appConfig?.sidebar?.bridge) { if (isCriticalPathFilterActive) autoCleanUI(); return; }
     await ensureViewMounted('bridge');
     const bridgeEl = document.querySelector('bridge-view');
@@ -13669,6 +13684,10 @@ async function refreshCriticalPathIndicators() {
         const isCritical = f !== null && f !== undefined && f <= 0.01;
         const rowWrapper = document.getElementById(`row-wrapper-${it.launchpad_id}`);
         if (!rowWrapper) return;
+        // The Bridge list is read before this runs, so a line moved or
+        // deleted meanwhile can still point at the slot it left. Never
+        // mark or write into a slot that no longer holds a line (ARC-758).
+        if (!lpRowIsLine(rowWrapper)) return;
         const notesEl = rowWrapper.querySelector('[data-col-index="8"]');
         if (isCritical) {
             rowWrapper.classList.add('critical-path-row');
