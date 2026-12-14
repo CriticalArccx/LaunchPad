@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.67.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.66.0...v1.67.0) (2026-12-14)
+
+
+### Features
+
+* **ARC-759:** Phase rules read CxAlloy names and colours from the API Sheet ([f87773e](https://github.com/CriticalArccx/LaunchPad/commit/f87773e8f02ca62b346dc562ec6601cbbe24338c))
+* **ARC-759:** phase rules read CxAlloy names and colours from the API Sheet's CxAlloy Settings tab ([6fd0cea](https://github.com/CriticalArccx/LaunchPad/commit/6fd0cea8a8ce14cedcbf8b47852039c214edf313))
+
+
+### Bug Fixes
+
+* **ARC-758:** day header counts only real lines; stop critical-path tag landing on emptied slots ([90d9996](https://github.com/CriticalArccx/LaunchPad/commit/90d99961be913c7ed88eeed7e12cc4d56d0b9617))
+* **ARC-758:** Schedule day header over-counts activities ([b06137b](https://github.com/CriticalArccx/LaunchPad/commit/b06137befd1443eca4148b5b9cc9536d888bb280))
+
 ## [1.66.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.65.0...v1.66.0) (2026-12-14)
 
 
