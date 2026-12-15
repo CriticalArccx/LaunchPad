@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.68.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.68.0...v1.68.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ARC-761:** Settings titles, buttons and text match the menu names ([6d51732](https://github.com/CriticalArccx/LaunchPad/commit/6d51732ec3560689530d49d084236fc956b79093))
+
 ## [1.68.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.67.0...v1.68.0) (2026-12-15)
 
 
