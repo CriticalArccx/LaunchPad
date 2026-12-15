@@ -457,15 +457,92 @@ async function stCxRefresh() {
     P.status = n ? `${n} colour${n === 1 ? '' : 's'} updated from CxAlloy. ${stIsAdmin() ? 'Save to use them on the Schedule and tracker.' : 'A project admin needs to save them.'}` : 'Up to date with the CxAlloy Settings tab.';
     stRender();
 }
+// "Collect settings": reads this project's CxAlloy Settings tab again and
+// brings everything in it onto the page, unsaved until Save:
+// - colours for checklist statuses, issue statuses and priorities;
+// - each CxAlloy name that's in no group takes the group of the LaunchPad
+//   entry it stands for ("P0 - Critical" takes "P0"'s), and that older
+//   entry, which CxAlloy doesn't have, is replaced by the CxAlloy name;
+// - each checklist type that's in no group is placed from its name.
+// Names CxAlloy doesn't have and nothing replaces are kept, marked.
+// A whole word of one name inside the other ("P0" in "P0 - Critical").
+function stCxStandsFor(cxName, old) {
+    const a = schedLow(cxName), b = schedLow(old);
+    if (!a || !b || a === b) return false;
+    const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const has = (hay, w) => new RegExp('(^|[^a-z0-9])' + esc(w) + '([^a-z0-9]|$)').test(hay);
+    return has(a, b) || has(b, a);
+}
+function stCxPlace(draft) {
+    const n = { placed: 0, replaced: 0, types: 0 };
+    ['checklist', 'issueStatus', 'issuePriority'].forEach(part => {
+        const list = stCxList(part);
+        if (!list) return;
+        const g = draft[part];
+        const groups = SCHED_GROUPS[part].map(([k]) => k);
+        const inCx = v => list.some(o => schedLow(o.name) === schedLow(v));
+        const gone = new Set();
+        list.forEach(o => {
+            if (stGroupOf(draft, part, o.name)) return;
+            let to = '';
+            groups.some(k => (g[k] || []).some(x => {
+                if (inCx(x) || !stCxStandsFor(o.name, x)) return false;
+                to = k; gone.add(schedLow(x)); return true;
+            }));
+            if (!to) return;
+            g[to] = (g[to] || []).concat(o.name);
+            n.placed++;
+        });
+        if (gone.size) groups.forEach(k => {
+            const before = (g[k] || []).length;
+            g[k] = (g[k] || []).filter(x => !gone.has(schedLow(x)));
+            n.replaced += before - g[k].length;
+        });
+    });
+    (stCxList('ctype') || []).forEach(o => {
+        if (stTypeGroupOf(draft.types, o.name)) return;
+        const k = stSuggestType(o.name);
+        draft.types[k] = (draft.types[k] || []).concat(o.name);
+        n.types++;
+    });
+    return n;
+}
+async function stCxCollect() {
+    const P = stUI.phase;
+    if (!stIsAdmin() || !P.draft || P.collecting) return;
+    P.collecting = true;
+    P.status = 'Collecting settings from the CxAlloy Settings tab…';
+    stRender();
+    try {
+        const cx = await stCxSettings(true);
+        if (!cx) { P.status = 'Nothing collected: this project’s API Sheet doesn’t share a CxAlloy Settings tab (or its script is an older one).'; return; }
+        const c = stApplyCx(P.draft);
+        const n = stCxPlace(P.draft);
+        const bits = [];
+        if (n.placed) bits.push(`${n.placed} name${n.placed === 1 ? '' : 's'} placed in groups`);
+        if (n.replaced) bits.push(`${n.replaced} older name${n.replaced === 1 ? '' : 's'} replaced`);
+        if (n.types) bits.push(`${n.types} checklist type${n.types === 1 ? '' : 's'} placed`);
+        if (c) bits.push(`${c} colour${c === 1 ? '' : 's'} updated`);
+        P.status = bits.length ? `Collected from CxAlloy: ${bits.join(', ')}. Check them and save.`
+            : (stPhaseDirty() ? 'Collected. Nothing new in CxAlloy; save to keep the earlier changes.' : 'Collected. Already up to date with CxAlloy.');
+    } finally {
+        P.collecting = false;
+        stRender();
+    }
+}
 // One line above the status cards saying where the names and colours come from.
 function stCxRowHtml(admin) {
     const P = stUI.phase;
+    const btn = (label) => window.GOOGLE_SCRIPT_URL
+        ? (admin ? `<button type="button" class="btn btn-primary" data-st="cxCollect" data-fk="cxCollect"${P.collecting ? ' disabled' : ''}>${label}</button>`
+            : `<button type="button" class="btn btn-outline" data-st="cxRefresh" data-fk="cxRefresh">Read again</button>`)
+        : '';
     if (P.cx) {
         const at = new Date(P.cx.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        return `<div class="st-row"><span class="cap">Status, checklist type and priority names and colours come from the API Sheet’s CxAlloy Settings tab (read ${stEsc(at)}). Change them in CxAlloy. </span><button type="button" class="btn btn-outline" data-st="cxRefresh" data-fk="cxRefresh">Read again</button></div>`;
+        return `<div class="st-row"><span class="cap">Status, checklist type and priority names and colours come from the API Sheet’s CxAlloy Settings tab (read ${stEsc(at)}). Change them in CxAlloy.${admin ? ' Collect settings brings in new names and colours.' : ''} </span>${btn('Collect settings')}</div>`;
     }
     const why = window.GOOGLE_SCRIPT_URL ? 'This project’s API Sheet doesn’t share a CxAlloy Settings tab yet, so names and colours are set here.' : '';
-    return admin ? `<div class="st-row"><span class="cap">${why ? stEsc(why) + ' ' : ''}Status colours start from the Sheet's Settings tab. </span><button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>`
+    return admin ? `<div class="st-row"><span class="cap">${why ? stEsc(why) + ' ' : ''}Status colours start from the Sheet's Settings tab. </span>${btn('Collect settings')}<button type="button" class="btn btn-outline" data-st="sheetColors" data-fk="sheetColors">Copy colours from the Sheet</button></div>`
         : (why ? `<p class="cap">${stEsc(why)}</p>` : '');
 }
 
@@ -1665,6 +1742,7 @@ function stOnClick(e) {
         }
         case 'sheetColors': stSheetColors(); break;
         case 'cxRefresh': stCxRefresh(); break;
+        case 'cxCollect': stCxCollect(); break;
         case 'resync': stRunResync(); break;
         case 'resyncStop': stResync.stop = true; stRender(); break;
         case 'theme': stSetTheme(t.dataset.v === 'dark'); break;
