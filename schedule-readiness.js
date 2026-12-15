@@ -1032,7 +1032,7 @@ function schedPaintReadiness() {
         const w = (res && res.warnings) || [];
         const open = res && !res.noMatch && !res.ready;
         cell.setAttribute('data-lp-rules', open ? 'open' : res && res.complete ? 'complete' : 'ready');
-        const by = res && res.engine ? 'the engine\'s status (phase rules)' : 'LaunchPad\'s open item rules';
+        const by = res && res.engine ? 'the engine\'s status (phase rules)' : 'LaunchPad\'s phase rules';
         const info = (res && res.info) || [];
         cell.setAttribute('title', open
             ? 'Open items (' + by + '):\n' + res.items.map(i => '• ' + i).join('\n') + (w.length ? '\n' + w.map(i => '⚠ ' + i).join('\n') : '')
@@ -1170,7 +1170,7 @@ function schedRenderDrawerOpenItems(el, row) {
         box.style.borderColor = res.ready ? '#74c690' : '#ee8080';
         box.style.background = res.ready ? '#f4faf6' : '#fff7f7';
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3><span class="cnt-chip${res.items.length ? ' alert' : ''}">${res.items.length}</span></div>
-          <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Open item rules &amp; checklist types in Settings</button>' : ''}</span>
+          <span class="lp-oi-sub">From the line's status, worked out by the engine from the Schedule phase rules${isAdmin ? ' · <button type="button" class="fb-link lp-oi-edit">Phase rules in Settings</button>' : ''}</span>
           ${res.noStatus ? `<span class="lp-oi-sub">This line has no status yet, so it shows Ready.</span>`
             : res.ready ? `<span class="lp-oi-ok"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing open for this line (${schedEsc(res.status)}).</span>`
             : res.items.map(i => `<div class="lp-oi-row"><span class="lp-oi-t"><span>${schedEsc(i)}</span></span></div>`).join('')}
@@ -1178,13 +1178,13 @@ function schedRenderDrawerOpenItems(el, row) {
         const ed = box.querySelector('.lp-oi-edit');
         if (ed) ed.onclick = () => {
             if (typeof schedCloseDrawer === 'function') schedCloseDrawer();
-            if (typeof lpOpenSettings === 'function') lpOpenSettings('phase');
+            if (typeof lpOpenSettings === 'function') lpOpenSettings('sched');
         };
         return;
     }
     if (!res) {
         box.innerHTML = `<div class="lp-oi-h"><h3>Open items for this activity</h3></div>
-          <span class="lp-oi-sub">No open item rules are set for ${schedEsc(activity || 'this activity')} yet, so the line shows Ready.</span>
+          <span class="lp-oi-sub">No phase rules are set for ${schedEsc(activity || 'this activity')} yet, so the line shows Ready.</span>
           ${isAdmin ? `<button type="button" class="btn btn-secondary lp-oi-edit">Add rules in Settings</button>` : ''}`;
     } else {
         const open = [], warn = [], info = [];

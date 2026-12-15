@@ -80,7 +80,7 @@ const ST_MODULES = [
     ['dashboard', 'Dashboard', 'Dashboard settings'],
     ['powerflow', 'Power Flow', 'Match-up settings']
 ];
-const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Schedule settings', dur: 'Schedule durations', eq: 'Equipment Status Tracker settings', eqset: 'Equipment Status Tracker setup', app: 'Appearance', mods: 'Modules', bridge: 'The Bridge', ts: 'Tamper Seals settings',
+const ST_TITLES = { sched: 'Schedule phase rules', phase: 'Open item rules &amp; checklist types', dur: 'Schedule durations', eq: 'Equipment Status Tracker phase rules', eqset: 'Equipment Status Tracker phase setup &amp; toggles', app: 'Appearance', mods: 'Modules', bridge: 'The Bridge', ts: 'Tamper Seals settings',
     gen: 'Schedule general settings' };
 // Schedule > General (ARC-690): the blocks moved here from the Schedule's
 // config popup (ARC-688), admins only, one card each on one page. They are
@@ -158,7 +158,7 @@ const stOpt = (list, cur) => {
 };
 
 if (typeof PAGE_BANDS === 'object' && PAGE_BANDS && !PAGE_BANDS.settings) {
-    PAGE_BANDS.settings = { title: 'Settings', desc: 'Open item rules and appearance for this project; admins also see phase rules and each module\'s own settings.' };
+    PAGE_BANDS.settings = { title: 'Settings', desc: 'Rules, lists and module settings for this project. Everyone can view the Schedule\'s rules and choose a theme; project admins make the changes.' };
 }
 
 // ---------- Mount and routing ----------
@@ -254,7 +254,7 @@ async function stLoadSched(force) {
         S.loaded = true;
     } catch (e) {
         console.warn('Open item rules could not be loaded', e);
-        S.err = 'The open item rules could not be loaded. Check your connection and try again.';
+        S.err = 'The phase rules could not be loaded. Check your connection and try again.';
     } finally {
         S.loading = false;
         stApplyWant();
@@ -369,7 +369,7 @@ async function stLoadPhase(force) {
         P.loaded = true;
     } catch (e) {
         console.warn('Schedule phase rules could not be loaded', e);
-        P.err = 'The phase rules could not be loaded. Check your connection and try again.';
+        P.err = 'The open item rules could not be loaded. Check your connection and try again.';
     } finally {
         P.loading = false;
         stRender();
@@ -641,7 +641,7 @@ function stTypesHtml(admin) {
     const addRow = admin && !stCxList('ctype') ? `<div class="st-row"><input class="input st-typein" type="text" aria-label="Add a checklist type" placeholder="Add a checklist type not in the data yet" value="${stEsc(P.newVal.ctype || '')}" data-sti="phaseNew" data-p="ctype" data-fk="phnew-ctype"><button type="button" class="btn btn-outline" data-st="phaseAdd" data-p="ctype" data-fk="phadd-ctype">Add</button></div>` : '';
     return `<section class="card" aria-labelledby="st-ph-ctype-h">
         <div class="st-col" style="gap: 4px;"><h2 id="st-ph-ctype-h" class="h2">Checklist types</h2>
-          <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Levels 2 and 3 only: Level 4 is tests, set by keyword below. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the open item rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
+          <p class="cap">Sort each CxAlloy checklist type into its level's Gate or Support, as in the Sheet's Settings tab. Levels 2 and 3 only: Level 4 is tests, set by keyword below. Other is only for keeping a type somewhere; it isn't used. Untick a column to turn it off (the Equipment Status Tracker hides it). On the Schedule, the phase rules' “${stEsc(SCHED_GATE_TYPE)}” checks use the Gate types.</p></div>
         ${P.typesSource === 'suggested' ? stBanner('No checklist type groups are saved yet, so each type is placed from its name (its level, and Gate if it says Tag or Gate). Check them and save.', 'warn') : ''}
         <div class="st-tggrid">${cols}</div>
         <div class="st-phtable"><table><thead><tr><th scope="col">Checklist type</th><th scope="col">In CxAlloy</th><th scope="col">Group</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="cap">No checklist types yet.</td></tr>`}</tbody></table></div>
@@ -681,7 +681,7 @@ function stTestKeysHtml(admin) {
         : (schedReady.loaded ? 'No Level 4 tests in the CxAlloy data yet.' : 'The project’s CxAlloy data isn’t loaded, so its tests can’t be shown.');
     return `<section class="card" aria-labelledby="st-ph-tk-h">
         <div class="st-col" style="gap: 4px;"><h2 id="st-ph-tk-h" class="h2">Level 4 tests: Gate and Support</h2>
-          <p class="cap">Level 4 is tests, so its Gate and Support come from words in each test’s title, not from a checklist type. A test is L4 Gate when its title contains a Gate keyword, and L4 Support when it contains a Support keyword. With no Support keywords, every Level 4 test that isn’t Gate is Support. Case is ignored. Untick a column to turn it off. The open item rules’ Gate and Support test checks use these.</p></div>
+          <p class="cap">Level 4 is tests, so its Gate and Support come from words in each test’s title, not from a checklist type. A test is L4 Gate when its title contains a Gate keyword, and L4 Support when it contains a Support keyword. With no Support keywords, every Level 4 test that isn’t Gate is Support. Case is ignored. Untick a column to turn it off. The phase rules’ Gate and Support test checks use these.</p></div>
         <div class="st-tggrid st-tkgrid">${cols}</div>
         <p class="cap" role="status">${summary}</p>
         ${names.length ? `<div class="st-phtable"><table><thead><tr><th scope="col">Level 4 test</th><th scope="col">Group</th></tr></thead><tbody>${rows}</tbody></table></div>${names.length > shown.length ? `<p class="cap">The first ${shown.length} are shown.</p>` : ''}` : ''}
@@ -720,7 +720,7 @@ async function stSetSource(v) {
             return;
         }
         C.value = v;
-        C.msg = v === 'engine' ? 'Saved. The Schedule now uses the engine\'s status.' : 'Saved. The Schedule is back on the live open item rules.';
+        C.msg = v === 'engine' ? 'Saved. The Schedule now uses the engine\'s status.' : 'Saved. The Schedule is back on Live: LaunchPad\'s phase rules.';
         if (schedReady.key === key) {
             schedReady.engine = v === 'engine';
             // ARC-706: load (or drop) the synced LP_Data for the Status column.
@@ -1038,8 +1038,8 @@ function stSourceHtml(admin) {
         ${C.colMissing ? stBanner('This can\'t be switched yet: run <code>sync/schedule_status_source.sql</code> in Supabase once. Until then the Schedule stays on Live.', 'warn') : ''}
         ${C.failed ? stBanner('The current setting couldn\'t be read, so it can\'t be changed now. The Schedule stays on Live. Reload to try again.', 'warn') : ''}
         <div class="st-srcopts" role="radiogroup" aria-label="Schedule status source">
-          ${opt('live', 'Live: open item rules (current)', 'LaunchPad\'s open item rules (Settings > Schedule > Phase rules) mark each line, as now.')}
-          ${opt('engine', 'Engine: central engine status', 'The status the central engine works out for each line (from the open item rules here for each level that has them, else the Sheet\'s Phase Rules LP tab), synced from the project\'s Google Sheet (LP_Data) every 30 minutes, shows in the Status column and marks the line. "L2 Open: …" and other red statuses are open. Until the first sync, lines show their saved status.')}
+          ${opt('live', 'Live: phase rules (current)', 'LaunchPad\'s phase rules (Settings > Schedule > Phase rules) mark each line, as now.')}
+          ${opt('engine', 'Engine: central engine status', 'The status the central engine works out for each line (from LaunchPad\'s phase rules for each level that has them, else the Sheet\'s Phase Rules LP tab), synced from the project\'s Google Sheet (LP_Data) every 30 minutes, shows in the Status column and marks the line. "L2 Open: …" and other red statuses are open. Until the first sync, lines show their saved status.')}
         </div>
         ${C.msg ? `<p class="cap${/^Not saved/.test(C.msg) ? ' st-err' : ''}" role="status">${stEsc(C.msg)}</p>` : ''}
         <div class="st-col" style="gap: 4px;"><span class="cap"><b>Before switching to Engine</b></span>
@@ -1135,13 +1135,13 @@ function stDiscardPhase() {
 function stPhaseHtml(admin) {
     const P = stUI.phase;
     if (P.err) return `<div class="lp-empty">${stEsc(P.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
-    if (!P.draft) return `<div class="lp-empty">${P.loading ? 'Loading the phase rules…' : 'Open a project to see its phase rules.'}</div>`;
+    if (!P.draft) return `<div class="lp-empty">${P.loading ? 'Loading the open item rules…' : 'Open a project to see its open item rules.'}</div>`;
     const dis = admin ? '' : ' disabled';
     const vals = schedReady.values || {};
-    const notes = stBanner('Phase rules decide which CxAlloy statuses count as open on the Schedule. The Equipment Status Tracker and the central Google Sheet engine use the same lists for their output.')
+    const notes = stBanner('Open item rules decide which CxAlloy statuses count as open on the Schedule. The Equipment Status Tracker and the central Google Sheet engine use the same lists for their output.')
         + (P.source === 'sheet' ? stBanner('These lists were read from this project\'s Google Sheet (Settings tab) and aren\'t saved in LaunchPad yet. Check them and save.', 'warn') : '')
         + (P.source === 'default' ? stBanner('This project has no status lists saved yet, so LaunchPad\'s built-in lists are shown. Check them and save.', 'warn') : '')
-        + (!admin ? stBanner('Only project admins can change the phase rules.') : '')
+        + (!admin ? stBanner('Only project admins can change the open item rules.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so only the statuses already in the lists are shown.', 'warn') : '');
     const srcCard = stSourceHtml(admin);
     const cards = ST_GROUP_CARDS.map(([part, title, colName, hint, none]) => {
@@ -2037,7 +2037,7 @@ function stRender() {
         : (sec === 'sched' || sec === 'eq') && admin && S.draft && !S.colMissing
         ? `<span data-acts="" style="display: contents;">${stSchedActs('')}</span>`
         : sec === 'phase' && admin && P.draft
-        ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save rules</button>`
+        ? `${stPhaseDirty() && !P.saving && P.base ? '<button type="button" class="btn btn-outline" data-st="discard" data-fk="discard">Discard changes</button>' : ''}<button type="button" class="btn btn-primary" data-st="save" data-fk="save"${!stPhaseDirty() || P.saving ? ' disabled' : ''}>Save open item rules</button>`
         : '';
     box.innerHTML = `<div class="st-wrap">
         ${stNavHtml(admin)}
@@ -2229,15 +2229,15 @@ async function stRunResync() {
 function stSchedHtml(admin) {
     const S = stUI.sched;
     if (S.err) return `<div class="lp-empty">${stEsc(S.err)}<div style="margin-top: 12px;"><button type="button" class="btn btn-outline" data-st="retry">Try again</button></div></div>`;
-    if (!S.draft) return `<div class="lp-empty">${S.loading ? 'Loading the open item rules…' : 'Open a project to see its rules.'}</div>`;
+    if (!S.draft) return `<div class="lp-empty">${S.loading ? 'Loading the phase rules…' : 'Open a project to see its phase rules.'}</div>`;
     const D = S.draft;
     // On Equipment Status Tracker > Phase rules (ARC-691): the tracker's tree.
     const est = stEstScope(), T = stTree(D);
     const where = est ? 'the Equipment Status Tracker' : 'the Schedule';
     const dis = admin ? '' : ' disabled';
     const pv = est ? stEstPreview() : stPreview();
-    const notes = (!est && schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these open item rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
-        + (S.colMissing ? stBanner('Open item rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
+    const notes = (!est && schedReady.engine ? stBanner('This project\'s Schedule uses the engine\'s status (<button type="button" class="st-inlink" data-st="go" data-sec="phase">Open item rules &amp; checklist types</button> > Schedule status source), so these phase rules aren\'t used on the Schedule right now. They\'re kept, and are used again if the project is switched back to Live.', 'warn') : '')
+        + (S.colMissing ? stBanner('Phase rules can\'t be saved yet: an admin must run <code>sync/readiness_rules.sql</code> in Supabase first.', 'warn') : '')
         + (!admin ? stBanner('Only project admins can change these rules. This is how LaunchPad decides the Schedule\'s open items for this project.') : '')
         + (est ? stBanner('The central engine uses these rules for the Equipment Status Tracker\'s L2, L3 and L4 Overall Status, for each level that has rules here, on its next run. A level with no rules here keeps the project Sheet\'s Phase Rules tab (shown at the bottom). The tracker shows the engine\'s results when its Status source (above) is Engine; on Live it shows the Sheet\'s own.') : '')
         + (!schedReady.loaded ? stBanner('The project\'s CxAlloy data isn\'t loaded, so branch values and the preview are limited.', 'warn') : '');
@@ -2268,7 +2268,7 @@ function stSchedHtml(admin) {
     // A check's controls: item, type, level and its states. Used for the
     // checks at the end of a branch and for an IF's own check.
     const checkCtl = (lf, da, fk, own) => `<select class="sel" aria-label="Item" data-stc="kind" ${da} ${fk('k')}${dis}>${stOpt(stKindsShown(lf), stKindName(lf))}</select>
-                    ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own open item rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
+                    ${lf.item === 'phase' ? `<span class="cap">of</span><select class="sel" aria-label="Phase" title="That phase's result for the same asset, from its own phase rules" data-stc="cphase" ${da} ${fk('ph')}${dis}>${stOpt(stPhaseChoices(T, own, lf.phase), lf.phase || '')}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">type</span><select class="sel" aria-label="${lf.item === 'test' ? 'Test type (by title keyword)' : 'Checklist type'}" data-stc="ctype" ${da} ${fk('t')}${dis}>${typeSel(lf)}</select>` : ''}
                     ${lf.item === 'checklist' || lf.item === 'test' ? `<span class="cap">at</span><select class="sel" aria-label="Level" data-stc="level" ${da} ${fk('lv')}${dis}>${stOpt(lf.item === 'test' ? (lf.level === 'L3' ? ['L3', 'L4'] : ['L4']) : ['L2', 'L3'], lf.level || (lf.item === 'test' ? 'L4' : 'L2'))}</select>` : ''}
                     ${lf.op === 'empty' && SCHED_EMPTY_ITEMS.includes(lf.item) ? '<span class="cap" title="Holds when the asset has no checklists / tests of this type at this level, whatever their status">at all, any status</span>' : `<span class="cap">is</span>${stStatesHtml(lf, da, dis)}`}`;
@@ -2303,7 +2303,7 @@ function stSchedHtml(admin) {
                     <span class="then">THEN</span>
                     <select class="sel o-${o}" aria-label="Result for lines on this branch" title="Ready: nothing to show. Complete: the line's work is done. Open item: the line isn't ready. Warning: flagged, the line stays Ready. Info: listed only, not an issue. Text: the line shows only the text typed next to it (open if the text shows as a red Status badge)." data-stc="bout" ${bda} data-fk="bo-${b.id}"${dis}>${[['ready', 'Ready'], ['complete', 'Complete'], ['open', 'Open item'], ['warn', 'Warning'], ['info', 'Info (not an issue)'], ['text', 'Text']].map(([v, l]) => `<option value="${v}"${o === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
                     ${o !== 'ready' && o !== 'complete' && (admin || b.text) ? `<span class="cap">show</span><input class="input st-brin" type="text" aria-label="Text shown on the Schedule (optional; {n} is the count)" title="Shown on the Schedule instead of the conditions' wording. {n} is the number of items found; {1}, {2}, ... the number the 1st, 2nd, ... condition found." placeholder="${o === 'text' ? 'Text to show ({n} = count found)' : 'Optional text ({n} = count found)'}" value="${stEsc(b.text || '')}" data-sti="brText" ${bda} data-fk="bt-${b.id}"${dis}>` : ''}
-                    <span class="cap">badge</span><select class="sel st-brbadge" aria-label="${est ? 'Status badge in the Equipment Status Tracker for assets on this branch' : 'Cx Status badge on the Schedule for lines on this branch'}" title="${est ? 'The design system status badge the level\'s Overall Status shows in the Equipment Status Tracker for assets on this branch. Tracker colours: as before, from the status lists.' : 'The design system status badge the Cx Status shows on the Schedule for lines on this branch. Status badge rules: from the keywords in Schedule config > Status badges, as before.'}" data-stc="bbadge" ${bda} data-fk="bb-${b.id}"${dis}>${[['', est ? 'Tracker colours' : 'Status badge rules']].concat(SCHED_BADGES).map(([v, l]) => `<option value="${v}"${(b.badge || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.badge ? stBadge(b.badge, schedBadgeLabel(b.badge)) : ''}
+                    <span class="cap">badge</span><select class="sel st-brbadge" aria-label="${est ? 'Status badge in the Equipment Status Tracker for assets on this branch' : 'Cx Status badge on the Schedule for lines on this branch'}" title="${est ? 'The design system status badge the level\'s Overall Status shows in the Equipment Status Tracker for assets on this branch. Tracker colours: as before, from the status lists.' : 'The design system status badge the Cx Status shows on the Schedule for lines on this branch. Status badge rules: from the project\'s saved status badge keywords, as before.'}" data-stc="bbadge" ${bda} data-fk="bb-${b.id}"${dis}>${[['', est ? 'Tracker colours' : 'Status badge rules']].concat(SCHED_BADGES).map(([v, l]) => `<option value="${v}"${(b.badge || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${b.badge ? stBadge(b.badge, schedBadgeLabel(b.badge)) : ''}
                     ${nHit ? `<span class="hitn">${nHit} found</span>` : ''}
                   </div>`;
             return `<div class="t-br${isHit ? ' hit' : ''}" role="treeitem" aria-expanded="true" aria-label="${stEsc(b.kind === 'if' ? schedBranchText(b) : pill)}">
@@ -2338,7 +2338,7 @@ function stSchedHtml(admin) {
     const treeCard = `<section class="card" aria-labelledby="st-tree-h">
         <div class="st-row st-between">
           <div class="st-col" style="gap: 4px; flex: 1 1 280px;">
-            <h2 id="st-tree-h" class="h2">${est ? 'Phase rules' : 'Open item rules'}</h2>
+            <h2 id="st-tree-h" class="h2">Phase rules</h2>
             <p class="cap">${est ? 'For each asset and level, the level\'s branches are tried from the top. The first whose conditions hold sets the level\'s Overall Status in the Equipment Status Tracker: Ready, Complete, Open (with what it found), Warning, Info or your own Text. Conditions use the same checklist types, issue types and status groups as the Schedule\'s rules.' : 'When a schedule line has this activity, its branches are tried from the top. The first whose conditions hold gives the line its result: Ready, Complete (the work is done), Open item (the line isn\'t ready), Warning or Info (listed, the line stays Ready).'}</p>
           </div>
           ${est && admin ? `<button type="button" class="btn btn-outline" data-st="estCopy" data-fk="estCopy" title="Copy the Schedule's phase rules for Level 2, 3 and 4 here, replacing the tracker's rules for those levels">Copy from Schedule phase rules</button>` : ''}
@@ -2346,7 +2346,7 @@ function stSchedHtml(admin) {
           ${T.length ? `<button type="button" class="btn btn-outline" data-st="expandAll" data-fk="expandAll">${allOpen ? 'Collapse all' : 'Expand all'}</button>` : ''}
         </div>
         ${admin ? stCopyPanel() : ''}
-        ${T.length ? `<div class="tree" role="tree" aria-label="${est ? 'Phase rules by level' : 'Open item rules by activity'}">${acts}</div>` : `<p class="t-leaf empty cap">${est ? 'No rules yet, so every level keeps the Sheet\'s Phase Rules tab. Add a level, or copy the Schedule\'s phase rules.' : 'No rules yet. Lines show Ready until an activity has rules that find open items.'}</p>`}
+        ${T.length ? `<div class="tree" role="tree" aria-label="${est ? 'Phase rules by level' : 'Phase rules by activity'}">${acts}</div>` : `<p class="t-leaf empty cap">${est ? 'No rules yet, so every level keeps the Sheet\'s Phase Rules tab. Add a level, or copy the Schedule\'s phase rules.' : 'No rules yet. Lines show Ready until an activity has rules that find open items.'}</p>`}
         ${addRow}
         ${admin && !stUI.sched.colMissing ? `<div class="st-row st-schedbar"><span class="st-grow"></span><span data-acts="-b" style="display: contents;">${stSchedActs('-b')}</span></div>` : ''}
       </section>`;
