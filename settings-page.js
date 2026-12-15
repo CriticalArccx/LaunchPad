@@ -473,38 +473,48 @@ function stCxStandsFor(cxName, old) {
     const has = (hay, w) => new RegExp('(^|[^a-z0-9])' + esc(w) + '([^a-z0-9]|$)').test(hay);
     return has(a, b) || has(b, a);
 }
+// After it, each list holds only the tab's names (ARC-759: the lists
+// mirror CxAlloy). A tab name in no group takes, in turn: the group of the
+// older entry it stands for; the built-in group with that exact name; else
+// none (left for the admin to place).
 function stCxPlace(draft) {
-    const n = { placed: 0, replaced: 0, types: 0 };
+    const n = { placed: 0, removed: 0, unplaced: 0, types: 0 };
+    const defaults = schedDefaultGroups();
     ['checklist', 'issueStatus', 'issuePriority'].forEach(part => {
         const list = stCxList(part);
         if (!list) return;
         const g = draft[part];
         const groups = SCHED_GROUPS[part].map(([k]) => k);
         const inCx = v => list.some(o => schedLow(o.name) === schedLow(v));
-        const gone = new Set();
         list.forEach(o => {
             if (stGroupOf(draft, part, o.name)) return;
-            let to = '';
-            groups.some(k => (g[k] || []).some(x => {
-                if (inCx(x) || !stCxStandsFor(o.name, x)) return false;
-                to = k; gone.add(schedLow(x)); return true;
-            }));
-            if (!to) return;
+            let to = groups.find(k => (g[k] || []).some(x => !inCx(x) && stCxStandsFor(o.name, x)))
+                || groups.find(k => (defaults[part][k] || []).some(x => schedLow(x) === schedLow(o.name)));
+            if (!to) { n.unplaced++; return; }
             g[to] = (g[to] || []).concat(o.name);
             n.placed++;
         });
-        if (gone.size) groups.forEach(k => {
+        groups.forEach(k => {
             const before = (g[k] || []).length;
-            g[k] = (g[k] || []).filter(x => !gone.has(schedLow(x)));
-            n.replaced += before - g[k].length;
+            g[k] = (g[k] || []).filter(inCx);
+            n.removed += before - g[k].length;
+            g[k] = g[k].map(x => list.find(o => schedLow(o.name) === schedLow(x)).name); // CxAlloy's spelling
         });
     });
-    (stCxList('ctype') || []).forEach(o => {
-        if (stTypeGroupOf(draft.types, o.name)) return;
-        const k = stSuggestType(o.name);
-        draft.types[k] = (draft.types[k] || []).concat(o.name);
-        n.types++;
-    });
+    const types = stCxList('ctype');
+    if (types) {
+        types.forEach(o => {
+            if (stTypeGroupOf(draft.types, o.name)) return;
+            const k = stSuggestType(o.name);
+            draft.types[k] = (draft.types[k] || []).concat(o.name);
+            n.types++;
+        });
+        ST_TYPE_GROUPS.forEach(([k]) => {
+            const before = (draft.types[k] || []).length;
+            draft.types[k] = (draft.types[k] || []).filter(v => stCxHit('ctype', v)).map(v => stCxHit('ctype', v).name);
+            n.removed += before - draft.types[k].length;
+        });
+    }
     return n;
 }
 async function stCxCollect() {
@@ -520,10 +530,11 @@ async function stCxCollect() {
         const n = stCxPlace(P.draft);
         const bits = [];
         if (n.placed) bits.push(`${n.placed} name${n.placed === 1 ? '' : 's'} placed in groups`);
-        if (n.replaced) bits.push(`${n.replaced} older name${n.replaced === 1 ? '' : 's'} replaced`);
         if (n.types) bits.push(`${n.types} checklist type${n.types === 1 ? '' : 's'} placed`);
+        if (n.removed) bits.push(`${n.removed} name${n.removed === 1 ? '' : 's'} not in CxAlloy removed`);
         if (c) bits.push(`${c} colour${c === 1 ? '' : 's'} updated`);
-        P.status = bits.length ? `Collected from CxAlloy: ${bits.join(', ')}. Check them and save.`
+        const left = n.unplaced ? ` ${n.unplaced} name${n.unplaced === 1 ? '' : 's'} still need${n.unplaced === 1 ? 's' : ''} a group.` : '';
+        P.status = bits.length ? `Collected from CxAlloy: ${bits.join(', ')}.${left} Check them and save.`
             : (stPhaseDirty() ? 'Collected. Nothing new in CxAlloy; save to keep the earlier changes.' : 'Collected. Already up to date with CxAlloy.');
     } finally {
         P.collecting = false;
@@ -617,10 +628,13 @@ function stTypesHtml(admin) {
     const seen = (schedReady.values || {}).checklistType || {};
     const names = [];
     const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
-    (stCxList('ctype') || []).forEach(o => add(o.name)); // the CxAlloy Settings tab's order first (ARC-759)
-    Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
+    // With the CxAlloy Settings tab (ARC-759): its types, in its order, plus
+    // any older type still in a group (marked) until Collect settings.
+    const cxl = stCxList('ctype');
+    (cxl || []).forEach(o => add(o.name));
+    if (!cxl) Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
     ST_TYPE_GROUPS.forEach(([k]) => (T[k] || []).forEach(add));
-    (P.added.ctype || []).forEach(add);
+    if (!cxl) (P.added.ctype || []).forEach(add);
     const cols = ST_TYPE_GROUPS.map(([k, label, show]) => {
         const on = show ? P.draft.shows[show] !== false : true;
         const tick = show
@@ -1149,10 +1163,13 @@ function stPhaseHtml(admin) {
         const seen = vals[part] || {};
         const names = [];
         const add = v => { if (v && !names.some(x => schedLow(x) === schedLow(v))) names.push(v); };
-        (stCxList(part) || []).forEach(o => add(o.name)); // the CxAlloy Settings tab's order first (ARC-759)
-        Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
+        // With the CxAlloy Settings tab (ARC-759): its names, in its order,
+        // plus any older name still in a group (marked) until Collect settings.
+        const cxl = stCxList(part);
+        (cxl || []).forEach(o => add(o.name));
+        if (!cxl) Object.keys(seen).sort((a, b) => a.localeCompare(b)).forEach(add);
         SCHED_GROUPS[part].forEach(([k]) => (g[k] || []).forEach(add));
-        (P.added[part] || []).forEach(add);
+        if (!cxl) (P.added[part] || []).forEach(add);
         const id = 'st-ph-' + part;
         const summary = `<div class="stbuckets">${SCHED_GROUPS[part].map(([k, label]) => `<div class="bk"><span class="bk-h">${stEsc(label)}</span><span class="cap">${stEsc((g[k] || []).join(', ') || 'None')}</span></div>`).join('')}</div>`;
         const rows = names.map((v, i) => {
