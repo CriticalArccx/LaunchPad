@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.68.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.67.0...v1.68.0) (2026-12-15)
+
+
+### Features
+
+* **ARC-759:** Collect settings button pulls the CxAlloy Settings tab into the phase rules ([947e31d](https://github.com/CriticalArccx/LaunchPad/commit/947e31d791a75c8942cd9a9f203cc7bf6c965eb3))
+* **ARC-759:** Collect settings button pulls the CxAlloy Settings tab… ([8de40cc](https://github.com/CriticalArccx/LaunchPad/commit/8de40cc7607266e06d8a118c08338c3cf257a764))
+
 ## [1.67.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.66.0...v1.67.0) (2026-12-14)
 
 
