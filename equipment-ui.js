@@ -506,12 +506,12 @@ function eqViewHtml(list) {
         const nG = l => eqShowGate(l) ? 1 : 0;
         const cols = ['140px', '160px'].concat(lv.flatMap(l => (nG(l) ? ['120px'] : []).concat(['170px']))).concat(eqUI.groups.ISS ? ['110px', '110px'] : []).join(' ');
         return `${eqGroupToggles()}<div class="view-box eq-mx-box"><div class="mx" role="table" aria-label="Equipment status matrix">
-          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">${eqEsc(eqAreaHead())}</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span ${1 + nG(l)};">${eqEsc(eqLvName(l))}</span>`).join('')}${eqUI.groups.ISS ? `<span class="mx-cell mx-gap lbl" style="grid-column: span 2;">${eqEsc(eqIssName())}</span>` : ''}</div>
-          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => (nG(l) ? `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateHead(l))}</span><span class="mx-cell lbl">` : '<span class="mx-cell lbl mx-gap">') + `${eqEsc(eqStatusHead(l, 'Overall'))}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Gating Issues</span><span class="mx-cell lbl">Non-Gating Issues</span>' : ''}</div>
+          <div class="mx-line mx-headrow" style="grid-template-columns: ${cols};"><span class="mx-cell lbl">Asset</span><span class="mx-cell lbl">${eqEsc(eqAreaHead())}</span>${lv.map(l => `<span class="mx-cell mx-gap lbl" style="grid-column: span ${1 + nG(l)};">${eqEsc(eqLvName(l))}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell mx-gap lbl">Gating Issues</span><span class="mx-cell mx-gap lbl">Non-Gating Issues</span>' : ''}</div>
+          <div class="mx-line mx-subrow" style="grid-template-columns: ${cols};"><span class="mx-cell"></span><span class="mx-cell"></span>${lv.map(l => (nG(l) ? `<span class="mx-cell lbl mx-gap">${eqEsc(eqGateHead(l))}</span><span class="mx-cell lbl">` : '<span class="mx-cell lbl mx-gap">') + `${eqEsc(eqStatusHead(l, 'Overall'))}</span>`).join('')}${eqUI.groups.ISS ? '<span class="mx-cell lbl mx-gap">Open</span><span class="mx-cell lbl mx-gap">Open</span>' : ''}</div>
           ${list.map(r => `<div class="mx-line mx-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}">
             <span class="mx-cell"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</span><span class="mx-cell eq-ell">${eqEsc(r.area)}</span>
             ${lv.map(l => { const g = eqGates(r.row, l)[0]; return (nG(l) ? `<span class="mx-cell mx-gap eq-mono">${g ? (g.id ? eqIdHtml(g, 'eq-gid') : eqEsc(g.text)) : '–'}</span><span class="mx-cell">` : '<span class="mx-cell mx-gap">') + `${eqLvBadgeRow(r.row, l)}</span>`; }).join('')}
-            ${eqUI.groups.ISS ? `<span class="mx-cell mx-gap eq-mono">${r.gating}</span><span class="mx-cell eq-mono">${r.nonGating}</span>` : ''}
+            ${eqUI.groups.ISS ? `<span class="mx-cell mx-gap eq-mono">${r.gating}</span><span class="mx-cell mx-gap eq-mono">${r.nonGating}</span>` : ''}
           </div>`).join('')}
         </div></div><span class="lp-muted">Gate CL is the checklist that gates each level. Status words come from the project sheet.</span>`;
     }
@@ -525,19 +525,21 @@ function eqViewHtml(list) {
         MS[l] = eqShowSupp(l) && eqUI.open[l] ? mx(r => eqSupports(r.row, l).length) : 0;
     });
     const maxG = l => MG[l], maxS = l => MS[l];
-    const maxI = eqUI.groups.ISS && eqUI.open.ISS ? mx(r => eqIssues(r.row).length) : 0;
+    const issG = row => eqIssues(row).filter(i => eqGating(i.text)), issN = row => eqIssues(row).filter(i => !eqGating(i.text));
+    const maxIG = eqUI.groups.ISS && eqUI.open.ISS ? mx(r => issG(r.row).length) : 0;
+    const maxIN = eqUI.groups.ISS && eqUI.open.ISS ? mx(r => issN(r.row).length) : 0;
     const colsFor = l => Array(maxG(l)).fill('128px').concat(['150px']).concat(Array(maxS(l)).fill('128px'));
-    const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px', '110px'].concat(Array(maxI).fill('128px')) : []).join(' ');
+    const cols = ['140px', '150px'].concat(lv.flatMap(colsFor)).concat(eqUI.groups.ISS ? ['110px'].concat(Array(maxIG).fill('128px'), ['110px'], Array(maxIN).fill('128px')) : []).join(' ');
     const tile = (c, type) => { if (!c) return '<span class="ck-blank" aria-label="None">–</span>'; const t = eqTone(c.text, type); return `<span class="ck-tile" title="${eqEsc((c.type ? c.type + ': ' : '') + (c.id ? c.id + ' - ' : '') + c.text)}">${eqIdHtml(c, 'ck-id')}<span class="ck-st ck-${t}">${eqEsc(eqStatusWord(c.text))}</span></span>`; };
     // The level's status as its design system badge (ARC-693).
     const sum = (row, l) => `<span class="ck-sum ck-badge">${row[`${l} Overall Status`] ? eqLvBadgeRow(row, l) : '–'}</span>`;
     const expBtn = l => eqShowSupp(l) ? `<button type="button" class="ck-exp" data-eqopen="${l}" aria-expanded="${!!eqUI.open[l]}">${eqUI.open[l] ? '−' : '+'}</button>` : '';
     const head = `<div class="ck-line ck-headrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz">Asset</span><span class="ck-h ck-frz2">${eqEsc(eqAreaHead())}</span>
       ${lv.map(l => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${maxG(l) + 1 + maxS(l)};">${expBtn(l)}${eqEsc(eqLvName(l))}</span>`).join('')}
-      ${eqUI.groups.ISS ? `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${2 + maxI};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}">${eqUI.open.ISS ? '−' : '+'}</button>${eqEsc(eqIssName())}</span>` : ''}</div>`;
+      ${eqUI.groups.ISS ? [['Gating Issues', maxIG], ['Non-Gating Issues', maxIN]].map(([t, n]) => `<span class="ck-h ck-grp ck-gap" style="grid-column: span ${1 + n};"><button type="button" class="ck-exp" data-eqopen="ISS" aria-expanded="${!!eqUI.open.ISS}" aria-label="${eqUI.open.ISS ? 'Close' : 'Open'} the issues">${eqUI.open.ISS ? '−' : '+'}</button>${t}</span>`).join('') : ''}</div>`;
     const sub = `<div class="ck-line ck-subrow" style="grid-template-columns: ${cols};"><span class="ck-h ck-frz"></span><span class="ck-h ck-frz2"></span>
       ${lv.map(l => (maxG(l) ? `<span class="ck-h ck-gap" style="grid-column: span ${maxG(l)};">${eqEsc(eqGateHead(l))}</span><span class="ck-h">` : '<span class="ck-h ck-gap">') + `${eqEsc(eqStatusHead(l, 'Overall status'))}</span>${maxS(l) ? `<span class="ck-h" style="grid-column: span ${maxS(l)};">Support checklists</span>` : ''}`).join('')}
-      ${eqUI.groups.ISS ? `<span class="ck-h ck-gap">Open Gating</span><span class="ck-h">Open Non-Gating</span>${maxI ? `<span class="ck-h" style="grid-column: span ${maxI};">${eqEsc(eqIssName())}</span>` : ''}` : ''}</div>`;
+      ${eqUI.groups.ISS ? [maxIG, maxIN].map(n => `<span class="ck-h ck-gap">Open</span>${n ? `<span class="ck-h" style="grid-column: span ${n};">${eqEsc(eqIssName())}</span>` : ''}`).join('') : ''}</div>`;
     const rows = list.map(r => {
         const cells = lv.map(l => {
             const g = eqGates(r.row, l), s = eqSupports(r.row, l);
@@ -545,8 +547,9 @@ function eqViewHtml(list) {
                 `<span class="ck-c${maxG(l) ? '' : ' ck-gap'}">${sum(r.row, l)}</span>` +
                 Array.from({ length: maxS(l) }, (_, i) => `<span class="ck-c">${tile(s[i])}</span>`).join('');
         }).join('');
-        const iss = eqIssues(r.row);
-        const issCells = eqUI.groups.ISS ? `<span class="ck-c ck-gap"><span class="ck-sum ck-${r.gating ? 'bad' : 'ok'}">${r.gating}</span></span><span class="ck-c"><span class="ck-sum ck-${r.nonGating ? 'warn' : 'ok'}">${r.nonGating}</span></span>` + Array.from({ length: maxI }, (_, i) => `<span class="ck-c">${tile(iss[i], 'issue')}</span>`).join('') : '';
+        const tiles = (list, n) => Array.from({ length: n }, (_, i) => `<span class="ck-c">${tile(list[i], 'issue')}</span>`).join('');
+        const issCells = eqUI.groups.ISS ? `<span class="ck-c ck-gap"><span class="ck-sum ck-${r.gating ? 'bad' : 'ok'}">${r.gating}</span></span>` + tiles(issG(r.row), maxIG) +
+            `<span class="ck-c ck-gap"><span class="ck-sum ck-${r.nonGating ? 'warn' : 'ok'}">${r.nonGating}</span></span>` + tiles(issN(r.row), maxIN) : '';
         return `<div class="ck-line ck-row${eqUI.sel === r.ref ? ' sel' : ''}" style="grid-template-columns: ${cols};" data-asset="${eqEsc(r.ref)}"><span class="ck-c ck-frz"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</span><span class="ck-c ck-frz2 ck-area">${eqEsc(r.area)}</span>${cells}${issCells}</div>`;
     }).join('');
     return `${eqGroupToggles(true)}<div class="view-box eq-ck-box"><div class="ck" role="table" aria-label="Checklists by asset">${head}${sub}${rows}</div></div>
