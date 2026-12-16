@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.72.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.71.0...v1.72.0) (2026-12-16)
+
+
+### Features
+
+* **ARC-808:** tracker's top header splits Issues into Gating and Non-Gating ([72ffb95](https://github.com/CriticalArccx/LaunchPad/commit/72ffb95cf74609e36367368407692ed9200a6f0d))
+* **ARC-808:** tracker's top header splits Issues into Gating and Non-Gating ([2db60e6](https://github.com/CriticalArccx/LaunchPad/commit/2db60e689d18524b1ae71ec0baf979548dcc90dd))
+
 ## [1.71.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.70.0...v1.71.0) (2026-12-16)
 
 
