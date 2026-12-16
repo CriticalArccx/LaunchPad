@@ -1,24 +1,11 @@
 /**
- * CxAlloyFetch.gs: the CxAlloy side of a site's Apps Script (ARC-778).
+ * CxAlloyFetch.gs: pulls a project's CxAlloy data into this site's API Sheet
+ * (ARC-778). The same for every site.
  *
- * Two parts, one file, the same for every site:
- *   1. The CxAlloy fetch: pulls the project's CxAlloy data into this Sheet's
- *      raw data tabs. It is the only part of a site's script that talks to
- *      CxAlloy.
- *   2. The engine reader (SiteReader, at the bottom): serves LaunchPad what
- *      the central engine builds in this Sheet (Equipment Tracker data,
- *      Dashboard data, LP_Data statuses). The engine itself builds Output,
- *      Open Counts, LP_Data, LP_EST_Data and the LP ... tabs, so none of that
- *      is here.
- *
- * The reader needs one line as the very first line of the site's doGet(e),
- * then a redeploy (Deploy > Manage deployments > Edit > New version):
- *
- *     var fromEngine = lpEngineServe_(e); if (fromEngine) return fromEngine;
- *
- * Until the engine has written this Sheet's LP ... tabs, that line changes
- * nothing: the site's own doGet answers as before. Do not also add
- * SiteReader.gs as its own file; this file already has it.
+ * It is the only part of a site's script that talks to CxAlloy, and it only
+ * fills the raw data tabs. The central engine builds Output, Open Counts,
+ * LP_Data, LP_EST_Data and the LP ... tabs from them, and SiteWebApp.gs (the
+ * site's doGet, with the engine reader) answers LaunchPad. Neither is here.
  *
  * Tabs written (each one is left as it was if its fetch fails):
  *   Projects, Equipment, Attributes, Checklist Templates, Checklists, Tests,
@@ -61,10 +48,8 @@
  * fetchPaginatedPostData, sendRequest, populateSheetWithData, ifareaserved,
  * moveColumnData, combineColumnsWithPrefix, createAllSpreadsheets,
  * createSpreadsheet, getChecklistTemplateNameMap_, debugChecklistFields and the
- * CXALLOY_IDENTIFIER / CXALLOY_SECRET constants), and any copy of the engine
- * reader (a SiteReader file, or lpEngineServe_, lpStatusRows_ and
- * lpEngineTab_ pasted into another file). Two functions with the same name in
- * one project means only one of them runs.
+ * CXALLOY_IDENTIFIER / CXALLOY_SECRET constants). Two functions with the
+ * same name in one project means only one of them runs.
  */
 
 // --- Entry points ------------------------------------------------------------
@@ -553,80 +538,3 @@ function cxWriteTab_(name, records) {
   const values = [headers].concat(list.map(r => headers.map(h => cell(r[h]))));
   sheet.getRange(1, 1, values.length, headers.length).setValues(values);
 }
-
-// === Engine reader (SiteReader) =============================================
-// The same functions as apps-script/central-engine/SiteReader.gs, which older
-// sites add as its own file. Keep the two identical: change both in the same
-// PR (see the engine README, "Changing anything").
-//
-// What it serves, once doGet starts with the lpEngineServe_ line:
-//   - no action (Equipment Tracker data)     <- tab "LP Equipment Data"
-//   - action=getDashboardData                <- tab "LP Dashboard Data"
-//   - action=getEngineEquipmentData (ARC-692) <- the newer of "LP Equipment
-//     Data" (live) and "Engine LP Equipment Data" (shadow); { error } with
-//     neither
-//   - action=getLpStatus (ARC-706)           <- every LP_Data row:
-//     { rows: [{ phase, asset, status, link, duration }] }
-// Any other action, or a missing or empty tab, falls through to the site's
-// own doGet code.
-
-function lpEngineServe_(e) {
-  var action = (e && e.parameter && e.parameter.action) || '';
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var json = function (text) { return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON); };
-  if (action === 'getEngineEquipmentData') {
-    var best = null;
-    ['LP Equipment Data', 'Engine LP Equipment Data'].forEach(function (name) {
-      var t = lpEngineTab_(ss, name);
-      if (t && (!best || t.built > best.built)) best = t;
-    });
-    return json(best ? best.text : JSON.stringify({ error: 'No engine Equipment Tracker data in this Sheet yet. Is the site in shadow or live mode on the Engine Sheet?' }));
-  }
-  if (action === 'getLpStatus') return json(JSON.stringify(lpStatusRows_(ss)));
-  var tab = action === 'getDashboardData' ? 'LP Dashboard Data' : (action === '' ? 'LP Equipment Data' : null);
-  if (!tab) return null;
-  var found = lpEngineTab_(ss, tab);
-  return found ? json(found.text) : null;
-}
-
-// Every LP_Data row (ARC-706): what the site's own ?action=lookup reads, one
-// line at a time. The engine writes each Status as =HYPERLINK("<CxAlloy
-// asset link>", "<status>"): the link comes from that formula, else from a
-// link on the cell's text. Duration as the Schedule shows it ("4 hours").
-function lpStatusRows_(ss) {
-  var sh = ss.getSheetByName('LP_Data');
-  if (!sh || sh.getLastRow() < 2) return { rows: [] };
-  var range = sh.getDataRange();
-  var shown = range.getDisplayValues();
-  var formulas = range.getFormulas();
-  var rich = null;
-  try { rich = range.getRichTextValues(); } catch (err) { rich = null; }
-  var head = shown[0].map(function (h) { return String(h).trim().toLowerCase(); });
-  var iPhase = head.indexOf('phase'), iAsset = head.indexOf('asset'), iStatus = head.indexOf('status'), iDur = head.indexOf('duration');
-  if (iPhase < 0 || iAsset < 0 || iStatus < 0) return { rows: [], error: 'LP_Data needs Phase, Asset and Status columns' };
-  var rows = [];
-  for (var r = 1; r < shown.length; r++) {
-    var asset = String(shown[r][iAsset] || '').trim();
-    if (!asset) continue;
-    var m = /^=HYPERLINK\(\s*"([^"]+)"/i.exec(String(formulas[r][iStatus] || ''));
-    var link = m ? m[1] : '';
-    if (!link && rich) { try { link = (rich[r][iStatus] && rich[r][iStatus].getLinkUrl()) || ''; } catch (err) { link = ''; } }
-    var duration = iDur > -1 ? String(shown[r][iDur] || '').trim() : '';
-    if (duration && duration.toLowerCase().indexOf('hour') === -1) duration += ' hours';
-    rows.push({ phase: String(shown[r][iPhase] || '').trim(), asset: asset, status: String(shown[r][iStatus] || '').trim(), link: link, duration: duration });
-  }
-  return { rows: rows };
-}
-
-// A tab the engine wrote (writeJsonTab_ in Engine.gs): the JSON, and when it
-// was built (from the first row, "... Built <ISO time> by engine ..."), or
-// null when the tab is missing or empty.
-function lpEngineTab_(ss, name) {
-  var sh = ss.getSheetByName(name);
-  if (!sh || sh.getLastRow() < 2) return null;
-  var head = String(sh.getRange(1, 1).getValue());
-  var m = head.match(/Built (\S+) by engine/);
-  var parts = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0]).replace(/^\|/, ''); });
-  return { text: parts.join(''), built: m ? m[1] : '' };
-}
-// === End of engine reader ====================================================
