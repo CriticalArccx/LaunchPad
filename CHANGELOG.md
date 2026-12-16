@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.71.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.70.0...v1.71.0) (2026-12-16)
+
+
+### Features
+
+* **ARC-807:** tracker shows open Gating and Non-Gating issues in separate columns ([03d7e4e](https://github.com/CriticalArccx/LaunchPad/commit/03d7e4e63ae8a28c442a56cc23a3273edec3357a))
+* **ARC-807:** tracker shows open Gating and Non-Gating issues in separate columns ([2874966](https://github.com/CriticalArccx/LaunchPad/commit/28749662a08cb3a1b2061870d68db527c2be4b5d))
+
 ## [1.70.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.69.0...v1.70.0) (2026-12-16)
 
 
