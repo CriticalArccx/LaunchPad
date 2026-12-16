@@ -25,13 +25,18 @@ Files:
 - [`Engine.gs`](Engine.gs) goes in the Engine Sheet's script.
 - [`SiteReader.gs`](SiteReader.gs) goes in each site's script when that site
   goes live.
+- [`../CxAlloyFetch.gs`](../CxAlloyFetch.gs) (ARC-778) is the generic CxAlloy
+  fetch for a site's script: keys, project and host (google / tq) in Script
+  properties, area handling, and an Asset Matrix on/off switch
+  (`USE_ASSET_MATRIX`). Setup is at the top of the file. It replaces a site's
+  own `fetchAndUpdate...` functions; nothing in it overlaps the engine.
 
 ## What stays in each site's Sheet
 
 | Stays in the site Sheet and script | Moves to the engine |
 |---|---|
-| CxAlloy fetch (`fetchAndUpdate...`) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
-| CxAlloy API keys | Equipment Tracker data (`doGet` with no action) |
+| CxAlloy fetch (`fetchAndUpdate...`, or [`CxAlloyFetch.gs`](../CxAlloyFetch.gs)) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
+| CxAlloy API keys (Script properties with `CxAlloyFetch.gs`) | Equipment Tracker data (`doGet` with no action) |
 | Area handling (`ifareaserved` and so on); areas stay as the Sheet has them | Dashboard data (`getDashboardData`) |
 | Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | Status lists, Schedule phase rules and durations: kept in LaunchPad, read by the engine (Phase Rules LP and Duration are only fallbacks) |
 | `buildChecklistTypeMapping` | |
