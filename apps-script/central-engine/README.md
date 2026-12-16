@@ -31,10 +31,12 @@ Files:
     project and host (google / tq) in Script properties, area handling, and
     an Asset Matrix on/off switch (`USE_ASSET_MATRIX`). It replaces a site's
     own `fetchAndUpdate...` functions.
-  - [`../SiteWebApp.gs`](../SiteWebApp.gs): the site's `doGet`, every action
-    LaunchPad calls, with the engine reader (the same functions as
-    `SiteReader.gs`) built in and called first. A site with it needs neither
-    `SiteReader.gs` nor the `lpEngineServe_` line.
+  - [`../SiteWebApp.gs`](../SiteWebApp.gs): the site's `doGet` and `doPost`,
+    every action LaunchPad calls, with the engine reader (the same functions
+    as `SiteReader.gs`) built in and called first. A site with it needs
+    neither `SiteReader.gs` nor the `lpEngineServe_` line. Its keys (Vision,
+    optional Supabase scan log) are Script properties too. The one write back
+    to CxAlloy (asset attributes) is in `CxAlloyFetch.gs`.
 
   Neither computes anything the engine computes.
 

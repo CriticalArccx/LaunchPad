@@ -1,13 +1,14 @@
 /**
  * SiteWebApp.gs: what a site's Apps Script web app answers LaunchPad (ARC-778).
  *
- * Every GET action LaunchPad and its sync jobs call on a site, in one file
- * that is the same for every site, with the engine reader (SiteReader)
+ * Every GET and POST action LaunchPad and its sync jobs call on a site, in one
+ * file that is the same for every site, with the engine reader (SiteReader)
  * included. It goes in the site's Apps Script project next to CxAlloyFetch.gs,
- * which fills the raw CxAlloy tabs these actions read. Nothing here talks to
- * CxAlloy, and nothing here computes what the central engine computes.
+ * which fills the raw CxAlloy tabs these actions read and does the one write
+ * back to CxAlloy (saveAttributes). Nothing here computes what the central
+ * engine computes.
  *
- * Actions (?action=...):
+ * GET actions (?action=...):
  *   Served from what the engine built (the engine reader, below):
  *     (none)                  Equipment Status Tracker data  <- "LP Equipment Data"
  *     getDashboardData        Dashboard data                 <- "LP Dashboard Data"
@@ -37,16 +38,45 @@
  * actions answer { error } saying so: put the site in shadow or live mode on
  * the Engine Sheet.
  *
+ * POST actions (JSON body { action, ... }):
+ *   (no action)        Equipment Status Tracker settings ("Save & Sync to
+ *                      Sheet"): status lists, colours, headers, Gate/Support
+ *                      switches into the Settings tab, phaseRules into the
+ *                      Phase Rules tab
+ *   setPhaseRules      { data: rows } into the "Phase Rules LP" tab
+ *   setEqActivities    { data: { L2, L3, L4 } } into the Settings tab's
+ *                      Level 2/3/4 Status Names columns
+ *   setAppConfig, setScheduleConfig
+ *                      { data } as JSON into A1 of "App Config" / "Schedule Config"
+ *   saveAttributes     { assetName, changes: [{ attribute, newValue }] } into
+ *                      the Attributes tab, then to CxAlloy (CxAlloyFetch.gs)
+ *   saveImageOnly      { image, assetName, scanType }: the photo into Drive
+ *   ocrImage           { image, assetName, attributeName, photoName }: the
+ *                      text in the image (Google Vision), optionally logged
+ *                      to Supabase
+ * An unknown action is refused; nothing is written.
+ *
  * SETUP
  *   1. In the site's Apps Script: + > Script, name it SiteWebApp, paste this in.
- *      Delete any other doGet in the project, and any copy of the engine reader
- *      (a SiteReader file, or lpEngineServe_, lpStatusRows_ and lpEngineTab_
- *      pasted elsewhere): two functions with one name means only one runs.
- *      Keep the site's doPost (LaunchPad's saves) if it has one.
- *   2. Optional script properties (Project Settings > Script properties):
+ *      Delete any other doGet or doPost in the project, and any copy of the
+ *      engine reader (a SiteReader file, or lpEngineServe_, lpStatusRows_ and
+ *      lpEngineTab_ pasted elsewhere): two functions with one name means only
+ *      one runs. CxAlloyFetch.gs must be in the project too (saveAttributes).
+ *   2. Script properties (Project Settings > Script properties), all optional:
  *        LAUNCHPAD_URL                the link in the access emails
  *                                     (default www.launchpad.criticalarccx.com)
  *        EXTERNAL_DASHBOARD_SHEET_ID  only for getExternalDashboardData
+ *        PHOTO_FOLDER_ID              Drive folder for attribute photos; one
+ *                                     subfolder per asset. Default: an
+ *                                     "Attribute Photos" folder next to this
+ *                                     Sheet (made on first use)
+ *        VISION_API_KEY               Google Cloud Vision key, needed by ocrImage
+ *        SCAN_LOG_TABLE               Supabase table to log each scan in (e.g.
+ *                                     STY4_Attributes); no log when not set.
+ *                                     Needs SUPABASE_ANON_KEY too.
+ *        SUPABASE_ANON_KEY            LaunchPad's public anon key (never the
+ *                                     service key)
+ *        SUPABASE_URL                 default LaunchPad's Supabase project
  *   3. Deploy > New deployment > Web app: Execute as Me, access Anyone. Put the
  *      /exec URL in the project's google_script_url in LaunchPad. Later
  *      changes: Deploy > Manage deployments > Edit > New version (same URL).
@@ -233,6 +263,226 @@ function siteRequestAccess_(p) {
   } catch (err) {
     return { success: false, error: String(err) };
   }
+}
+
+// --- POST --------------------------------------------------------------------
+
+function doPost(e) {
+  var payload;
+  try { payload = JSON.parse((e && e.postData && e.postData.contents) || ''); }
+  catch (err) { return siteJson_({ success: false, status: 'error', error: 'The request body is not JSON.' }); }
+  var action = payload.action || '';
+  var handler = action === '' ? siteSaveTrackerSettings_ : SITE_POST_ACTIONS_[action];
+  if (!handler) return siteJson_({ success: false, status: 'error', error: 'Unknown action: ' + action + '. Nothing was saved.' });
+  try {
+    return siteJson_(handler(payload));
+  } catch (err) {
+    return siteJson_({ success: false, status: 'error', error: String(err) });
+  }
+}
+
+var SITE_POST_ACTIONS_ = {
+  setPhaseRules: function (p) {
+    var sh = siteSheet_('Phase Rules LP') || SpreadsheetApp.getActiveSpreadsheet().insertSheet('Phase Rules LP');
+    var rows = Array.isArray(p.data) ? p.data : [];
+    sh.clearContents();
+    if (rows.length && rows[0].length) {
+      var width = Math.max.apply(null, rows.map(function (r) { return r.length; }));
+      sh.getRange(1, 1, rows.length, width).setValues(rows.map(function (r) { return r.concat(new Array(width - r.length).fill('')); }));
+    }
+    return { status: 'success' };
+  },
+  setEqActivities: siteSetEqActivities_,
+  setAppConfig: function (p) { return siteSetA1Json_('App Config', p.data); },
+  setScheduleConfig: function (p) { return siteSetA1Json_('Schedule Config', p.data); },
+  saveAttributes: siteSaveAttributes_,
+  saveImageOnly: siteSaveImage_,
+  ocrImage: siteOcrImage_
+};
+
+function siteSetA1Json_(name, data) {
+  var sh = siteSheet_(name) || SpreadsheetApp.getActiveSpreadsheet().insertSheet(name);
+  sh.getRange('A1').setValue(JSON.stringify(data));
+  return { status: 'success' };
+}
+
+/** The Settings tab's Level 2/3/4 Status Names columns (made at the end of row 1 if missing). */
+function siteSetEqActivities_(p) {
+  var sh = siteSheet_('Settings');
+  if (!sh) return { status: 'error', error: 'No Settings tab' };
+  var head = sh.getDataRange().getValues()[0] || [];
+  var d = p.data || {};
+  [['L2', 'Level 2 Status Names'], ['L3', 'Level 3 Status Names'], ['L4', 'Level 4 Status Names']].forEach(function (pair) {
+    var idx = head.indexOf(pair[1]);
+    if (idx === -1) { idx = head.length; head.push(pair[1]); sh.getRange(1, idx + 1).setValue(pair[1]); }
+    var last = sh.getLastRow();
+    if (last > 1) sh.getRange(2, idx + 1, last - 1, 1).clearContent();
+    var list = Array.isArray(d[pair[0]]) ? d[pair[0]] : [];
+    if (list.length) sh.getRange(2, idx + 1, list.length, 1).setValues(list.map(function (v) { return [v]; }));
+  });
+  return { status: 'success' };
+}
+
+/**
+ * Equipment Status Tracker settings ("Save & Sync to Sheet", a POST with no
+ * action). LaunchPad keeps these too; the Sheet copy is what the engine falls
+ * back on. Section lists go under their header cell, wherever it is on the
+ * Settings (or "Setup Page") tab; single values go to the right of their label.
+ */
+function siteSaveTrackerSettings_(p) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName('Setup Page') || ss.getSheetByName('Settings');
+  if (!sh) return { success: false, error: 'Settings sheet not found' };
+  var data = sh.getDataRange().getValues();
+  var find = function (names) {
+    for (var r = 0; r < data.length; r++) for (var c = 0; c < data[r].length; c++) {
+      if (names.indexOf(String(data[r][c]).toLowerCase().trim()) > -1) return { r: r, c: c };
+    }
+    return null;
+  };
+  var section = function (names, items) {
+    var at = find(names);
+    if (!at) return;
+    sh.getRange(at.r + 2, at.c + 1, 50, 2).clearContent();
+    if (items && items.length) sh.getRange(at.r + 2, at.c + 1, items.length, 2).setValues(items.map(function (i) { return [i.name, i.color]; }));
+  };
+  var single = function (label, value) { // value to the right of the label
+    var at = find([label.toLowerCase()]);
+    if (at) sh.getRange(at.r + 1, at.c + 2).setValue(value); else sh.appendRow([label, value]);
+  };
+  var below = function (label, value) { // value under the label
+    var at = find([label.toLowerCase()]);
+    if (at) { sh.getRange(at.r + 2, at.c + 1).setValue(value); return; }
+    sh.appendRow([label]);
+    sh.getRange(sh.getLastRow() + 1, 1).setValue(value);
+  };
+
+  section(['checklist open statuses', 'checklist open status'], p.openStatuses);
+  section(['checklist complete statuses', 'checklist closed statuses'], p.closedStatuses);
+  section(['checklist cx complete statuses', 'cx complete status'], p.cxCompleteStatuses);
+  section(['test open statuses', 'test open status'], p.testOpenStatuses);
+  section(['test complete statuses', 'test closed statuses'], p.testClosedStatuses);
+  section(['issue open statuses', 'issue open status'], p.issueOpenStatuses);
+  section(['issue complete statuses', 'issue closed statuses'], p.issueClosedStatuses);
+  section(['gating issues', 'gating issue statuses'], p.gatingIssues);
+  section(['non-gating issues', 'non gating issues', 'non-gating issue statuses'], p.nonGatingIssues);
+
+  single('Fallback Color', p.fallbackColor);
+  var h = p.customHeaders;
+  if (h) {
+    [['Zone Title', 'zoneTitle'], ['Area Prefix', 'areaPrefix'],
+     ['L2 Phase Name', 'l2Phase'], ['L2 Gate Name', 'l2Gate'], ['L2 Status Name', 'l2Status'],
+     ['L3 Phase Name', 'l3Phase'], ['L3 Gate Name', 'l3Gate'], ['L3 Status Name', 'l3Status'],
+     ['L4 Phase Name', 'l4Phase'], ['L4 Gate Name', 'l4Gate'], ['L4 Status Name', 'l4Status'],
+     ['Iss Phase Name', 'issPhase'], ['Iss Status Name', 'issStatus']].forEach(function (pair) { single(pair[0], h[pair[1]]); });
+  }
+  [['L2 Gate', 'showL2Gate'], ['L3 Gate', 'showL3Gate'], ['L4 Gate', 'showL4Gate'],
+   ['L2 Support', 'showL2Supp'], ['L3 Support', 'showL3Supp'], ['L4 Support', 'showL4Supp']].forEach(function (pair) { below(pair[0], p[pair[1]]); });
+
+  if (p.phaseRules) {
+    var pr = ss.getSheetByName('Phase Rules') || ss.insertSheet('Phase Rules');
+    pr.getRange(1, 1, Math.max(pr.getLastRow(), 2), 12).clearContent();
+    pr.getRange(1, 1, 1, 12).setValues([['Rule Active?', 'Phase', 'Required Prev Status', 'Max Gate CL Open', 'Max Support CL Open', 'Max Supp Pend. Cx', 'Max Gating Issues Open', 'Max Non-Gating Issues Open', 'Resulting Status', 'Include Open CHKs Per Phase', 'Include Open Gating Issues', 'Color']]);
+    // A condition like "=0" would be read as a formula: store it as text.
+    var txt = function (v) { var s = String(v == null ? '' : v).trim(); return s.charAt(0) === '=' ? "'" + s : v; };
+    var rows = p.phaseRules.map(function (r) {
+      return [r.active, r.phase, r.prevStatus, txt(r.maxGate), txt(r.maxSupport), txt(r.maxSupportPendingCx),
+        txt(r.maxGatingIssues), txt(r.maxNonGatingIssues), r.resultingStatus, r.includeOpenCHKs, r.includeOpenGatingIssues, r.color];
+    });
+    if (rows.length) pr.getRange(2, 1, rows.length, 12).setValues(rows);
+  }
+  return { success: true };
+}
+
+/** Asset attributes edited in LaunchPad: into the Attributes tab, then to CxAlloy. */
+function siteSaveAttributes_(p) {
+  var debug = ['--- CXALLOY API PUSH DIAGNOSTICS ---', 'Target Asset: ' + p.assetName];
+  var sh = siteSheet_('Attributes');
+  if (!sh) return { success: false, error: 'Attributes sheet not found', debug: debug };
+  var data = sh.getDataRange().getValues();
+  var head = data[0];
+  var iAsset = head.findIndex(function (h) { return h === 'Asset Name' || h === 'Asset' || String(h).toLowerCase().trim() === 'name'; });
+  var row = -1;
+  for (var i = 1; i < data.length; i++) if (String(data[i][iAsset]).trim() === String(p.assetName).trim()) { row = i + 1; break; }
+  if (row > -1) {
+    (p.changes || []).forEach(function (ch) {
+      var c = head.indexOf(ch.attribute);
+      if (c > -1) sh.getRange(row, c + 1).setValue(ch.newValue);
+    });
+    debug.push('✅ Local Google Sheet updated successfully.');
+  } else {
+    debug.push('Asset not in the Attributes tab; only CxAlloy is updated.');
+  }
+  try {
+    cxUpdateEquipmentAttributes_(p.assetName, p.changes, debug);
+  } catch (err) {
+    debug.push('CRITICAL SCRIPT ERROR: ' + err);
+  }
+  return { success: true, debug: debug };
+}
+
+/** The attribute photo for an asset into Drive; LaunchPad gets the file name back. */
+function siteSaveImage_(p) {
+  var base64 = String(p.image || '').replace(/^data:image\/(png|jpeg);base64,/, '');
+  if (!base64) return { success: false, error: 'No image' };
+  var asset = p.assetName || 'Unknown_Asset';
+  var scanType = String(p.scanType || 'Scan').replace(/[^a-zA-Z0-9_-]/g, '_');
+  var root = sitePhotoFolder_();
+  var it = root.getFoldersByName(asset);
+  var folder = it.hasNext() ? it.next() : root.createFolder(asset);
+  var fileName = scanType + '_' + new Date().getTime().toString().slice(-6) + '.jpg';
+  folder.createFile(Utilities.newBlob(Utilities.base64Decode(base64), 'image/jpeg', fileName));
+  return { success: true, fileName: fileName };
+}
+
+/** PHOTO_FOLDER_ID, else "Attribute Photos" next to this Sheet (made on first use). */
+function sitePhotoFolder_() {
+  var id = PropertiesService.getScriptProperties().getProperty('PHOTO_FOLDER_ID');
+  if (id) return DriveApp.getFolderById(id);
+  var parents = DriveApp.getFileById(SpreadsheetApp.getActiveSpreadsheet().getId()).getParents();
+  var home = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+  var it = home.getFoldersByName('Attribute Photos');
+  return it.hasNext() ? it.next() : home.createFolder('Attribute Photos');
+}
+
+/** The text in a cropped photo (Google Vision), for LaunchPad's attribute scan. */
+function siteOcrImage_(p) {
+  var props = PropertiesService.getScriptProperties().getProperties();
+  if (!props.VISION_API_KEY) return { success: false, error: 'Set the VISION_API_KEY script property to scan photos.' };
+  var base64 = String(p.image || '').replace(/^data:image\/(png|jpeg);base64,/, '');
+  var res = UrlFetchApp.fetch('https://vision.googleapis.com/v1/images:annotate?key=' + encodeURIComponent(props.VISION_API_KEY), {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ requests: [{ image: { content: base64 }, features: [{ type: 'TEXT_DETECTION' }] }] }),
+    muteHttpExceptions: true
+  });
+  var result = JSON.parse(res.getContentText());
+  if (result.error) return { success: false, error: 'Google Cloud Error: ' + result.error.message };
+  var r0 = result.responses && result.responses[0];
+  var text = (r0 && r0.fullTextAnnotation ? r0.fullTextAnnotation.text : '').replace(/\n+/g, ' ').trim();
+
+  // Optional scan log in Supabase, with the public anon key only.
+  if (props.SCAN_LOG_TABLE && props.SUPABASE_ANON_KEY) {
+    var url = (props.SUPABASE_URL || 'https://rcnxetcomdrlxvlarqoc.supabase.co').replace(/\/+$/, '');
+    try {
+      UrlFetchApp.fetch(url + '/rest/v1/' + encodeURIComponent(props.SCAN_LOG_TABLE), {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { apikey: props.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + props.SUPABASE_ANON_KEY, Prefer: 'return=minimal' },
+        payload: JSON.stringify({
+          scan_date: new Date().toISOString(),
+          asset_name: p.assetName || 'Unknown_Asset',
+          attribute_name: p.attributeName || 'Attribute',
+          photo_name: p.photoName || 'No_Photo_Saved',
+          scanned_value: text
+        }),
+        muteHttpExceptions: true
+      });
+    } catch (err) {
+      console.error('Scan log not saved: ' + err);
+    }
+  }
+  return { success: true, text: text };
 }
 
 // --- Helpers -----------------------------------------------------------------

@@ -2,10 +2,12 @@
  * CxAlloyFetch.gs: pulls a project's CxAlloy data into this site's API Sheet
  * (ARC-778). The same for every site.
  *
- * It is the only part of a site's script that talks to CxAlloy, and it only
- * fills the raw data tabs. The central engine builds Output, Open Counts,
- * LP_Data, LP_EST_Data and the LP ... tabs from them, and SiteWebApp.gs (the
- * site's doGet, with the engine reader) answers LaunchPad. Neither is here.
+ * It is the only part of a site's script that talks to CxAlloy. It fills the
+ * raw data tabs, and has the one write back to CxAlloy (asset attributes
+ * edited in LaunchPad, which SiteWebApp.gs's doPost hands to it). The
+ * central engine builds Output, Open Counts, LP_Data, LP_EST_Data and the
+ * LP ... tabs from the raw tabs, and SiteWebApp.gs (the site's doGet and
+ * doPost, with the engine reader) answers LaunchPad. Neither is here.
  *
  * Tabs written (each one is left as it was if its fetch fails):
  *   Projects, Equipment, Attributes, Checklist Templates, Checklists, Tests,
@@ -323,6 +325,89 @@ function cxPostPaged_(cfg, path, include) {
   }
   console.log(path + ': ' + all.length + ' records');
   return all;
+}
+
+// --- Writing attributes back to CxAlloy ---------------------------------------
+//
+// Used by SiteWebApp.gs's doPost saveAttributes (LaunchPad's Asset Attributes
+// page). It is here so this file stays the only one with the CxAlloy keys.
+// Returns how many attributes CxAlloy took; each step goes in debug (LaunchPad
+// shows the log when a line has "ERROR" or "❌").
+
+function cxUpdateEquipmentAttributes_(assetName, changes, debug) {
+  const cfg = cxConfig_();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // The asset's CxAlloy equipment ID (and project) from the Equipment tab.
+  let equipmentId = null, projectId = cfg.projectId;
+  const eqSheet = ss.getSheetByName('Equipment');
+  if (eqSheet) {
+    const data = eqSheet.getDataRange().getValues();
+    const h = data[0].map(x => String(x).toLowerCase().trim());
+    let iName = h.indexOf('name'); if (iName === -1) iName = h.indexOf('asset');
+    let iId = h.indexOf('equipment_id'); if (iId === -1) iId = h.indexOf('id');
+    const iProj = h.indexOf('project_id');
+    if (iName > -1 && iId > -1) {
+      for (let i = 1; i < data.length; i++) {
+        if (String(data[i][iName]).trim() === String(assetName).trim()) {
+          equipmentId = data[i][iId];
+          if (iProj > -1 && data[i][iProj]) projectId = data[i][iProj];
+          break;
+        }
+      }
+    }
+  }
+  if (!equipmentId) { debug.push('ERROR: Could not find CxAlloy Equipment ID for asset: ' + assetName); return 0; }
+  debug.push('Found Equipment ID: ' + equipmentId + ' (Project: ' + projectId + ', ' + cfg.host + ')');
+
+  // The asset's attributes, for their IDs.
+  let eq = cxRequest_(cfg, 'get', '/equipment/' + equipmentId, { project_id: projectId, include: 'attributes' }, null);
+  if (Array.isArray(eq)) eq = eq[0];
+  const attrs = (eq && (eq.attributes || (eq.data && eq.data.attributes))) || [];
+  if (!attrs.length) { debug.push('❌ CxAlloy returned no attributes for this asset.'); return 0; }
+
+  const updates = [];
+  (changes || []).forEach(ch => {
+    const a = attrs.find(x => String(x.name).trim().toLowerCase() === String(ch.attribute).trim().toLowerCase());
+    if (a) updates.push({ id: parseInt(a.id || a.equipmentattribute_id || a.attribute_id, 10), value: String(ch.newValue).trim() });
+    else debug.push('ERROR: No CxAlloy attribute named "' + ch.attribute + '" on this asset.');
+  });
+  if (!updates.length) { debug.push('❌ Attributes could not be mapped to CxAlloy IDs.'); return 0; }
+
+  // One request per attribute, sent together. CxAlloy checks the signature
+  // against the body with its whitespace removed.
+  const requests = updates.map(u => {
+    const body = JSON.stringify({
+      project_id: parseInt(projectId, 10),
+      equipment_id: parseInt(equipmentId, 10),
+      equipmentattribute_id: u.id,
+      value: u.value
+    });
+    const ts = Math.floor(Date.now() / 1000).toString();
+    return {
+      url: cfg.base + '/equipmentattribute_update',
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'cache-control': 'no-cache',
+        'cxalloy-identifier': cfg.identifier,
+        'cxalloy-signature': cxHex_(Utilities.computeHmacSha256Signature(body.replace(/\s+/g, '') + ts, cfg.secret)),
+        'cxalloy-timestamp': ts
+      },
+      payload: body,
+      muteHttpExceptions: true
+    };
+  });
+  debug.push('Firing ' + requests.length + ' requests in parallel...');
+  let ok = 0;
+  UrlFetchApp.fetchAll(requests).forEach((res, i) => {
+    const code = res.getResponseCode();
+    debug.push('Attr ID ' + updates[i].id + ' -> Response Code: ' + code);
+    if (code === 200 || code === 201 || code === 204) ok++;
+    else debug.push('Failed Body: ' + res.getContentText().substring(0, 150));
+  });
+  debug.push(ok ? '✅ Successfully updated ' + ok + ' attribute(s) in CxAlloy!' : '❌ Failed to update attributes. Check the response codes above.');
+  return ok;
 }
 
 // --- Shaping the data --------------------------------------------------------
