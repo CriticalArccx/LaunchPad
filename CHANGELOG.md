@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.70.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.69.0...v1.70.0) (2026-12-16)
+
+
+### Features
+
+* **ARC-779:** engine lists every asset, with No CHK when it has no data ([c28adcd](https://github.com/CriticalArccx/LaunchPad/commit/c28adcd9e17e7770bec63e225622f45e16b2cb27))
+* **ARC-779:** engine lists every asset, with No CHK when it has no data ([19134f5](https://github.com/CriticalArccx/LaunchPad/commit/19134f5db11ce3ca226fb93a0d93418d9d004c63))
+* **ARC-780:** a level with no checklists or tests shows N/A, even with issues ([997b08a](https://github.com/CriticalArccx/LaunchPad/commit/997b08a2cbf6c899049c100ed4d258646406e2ca))
+* **ARC-780:** a level with no checklists or tests shows N/A, even with issues ([52e6ce4](https://github.com/CriticalArccx/LaunchPad/commit/52e6ce409fba19b9ecd27a096664918e5ce335d6))
+
 ## [1.69.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.68.1...v1.69.0) (2026-12-16)
 
 
