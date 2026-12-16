@@ -100,16 +100,18 @@
  * with no rules anywhere gets "No Rule Matched / N/A" (LaunchPad shows
  * Ready), and the Run Log says so.
  *
- * No CHK (ARC-779): every asset in scope (the Asset Matrix's assets, or with
- * no Asset Matrix every asset on the Equipment tab) gets a tracker row and
- * its three LP_Data lines, even with nothing in CxAlloy yet. An asset with no
- * checklists, tests or issues shows "No CHK" for Level 2, 3 and 4 in both,
- * instead of the rules' result (which would be "Ready" or "Completed" with
- * nothing open). Before, such an asset was left out of the tracker and the
- * Schedule altogether.
+ * Every asset in scope (ARC-779): the Asset Matrix's assets, or with no
+ * Asset Matrix every asset on the Equipment tab, gets a tracker row and its
+ * three LP_Data lines, even with nothing in CxAlloy yet.
+ *
+ * N/A per level (ARC-780): a level the asset has no checklists for (Level 4:
+ * no tests) shows "N/A" in the tracker, LP_Data and LP_EST_Data, even when
+ * the asset has issues, instead of the rules' result. The rules' result
+ * still feeds the next level's "previous status" condition, so a level with
+ * no checklists does not hold the next one back.
  */
 
-const ENGINE_VERSION = '3.24.0';
+const ENGINE_VERSION = '3.25.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -1136,17 +1138,18 @@ function computeEquipment_(inp) {
     }
   }
   // Every asset in scope gets a row, even with no checklists, tests or issues
-  // yet (ARC-779): those show "No CHK" below.
+  // yet (ARC-779): their levels show "N/A" below.
   (useMatrix ? Array.from(assetMatrix.assets) : Object.keys(equipMap)).forEach(name => initAsset(name));
   for (const asset in assetMap) if (assetMap[asset].Issues.length > maxIssues) maxIssues = assetMap[asset].Issues.length;
 
   // --- Phase status from the rules. Returns { text, result } where result
   // is the rule's own Resulting Status (used for the summary counts). ---
   const NO_RULE = 'No Rule Matched / N/A';
-  // An asset with no checklists, tests or issues at all (ARC-779).
-  const NO_CHK = 'No CHK';
+  // A level the asset has no checklists for (Level 4: no tests) shows N/A,
+  // whatever its issues or the rules say (ARC-780).
+  const NO_CHK = 'N/A';
   const noChk = { text: NO_CHK, result: NO_CHK };
-  const hasAnyData = a => a.Issues.length > 0 || activeCategories.some(cat => Array.isArray(a[cat.name]) && a[cat.name].length > 0);
+  const levelHasChk = (a, phase) => activeCategories.some(cat => cat.phase === phase && Array.isArray(a[cat.name]) && a[cat.name].length > 0);
   function determinePhaseStatus(phase, a, prevStatusTextOnly, ruleSet) {
     let gateCount = 0, supportCount = 0, pendingCxCount = 0;
     activeCategories.forEach(cat => {
@@ -1217,22 +1220,25 @@ function computeEquipment_(inp) {
     const a = assetMap[asset];
     let rowOut = [asset, a.Area];
     const rowCount = [asset, a.Area];
-    const empty = !hasAnyData(a);
+    const na = { 'Level 2': !levelHasChk(a, 'L2'), 'Level 3': !levelHasChk(a, 'L3'), 'Level 4': !levelHasChk(a, 'L4') };
+    // N/A for display only: the rules' result still feeds the next level.
+    const shown = (name, s) => na[name] ? noChk : s;
 
     // The tracker's status from LaunchPad's Equipment Status Tracker phase
     // rules (ARC-691) for each level that has them; the Phase Rules tab
     // otherwise. Either feeds the next level's "previous status" condition.
     const estSrc = {};
     const fromEst = (name, s) => {
-      if (empty) { estSrc[name] = 'No checklists, tests or issues'; return noChk; }
-      const r = inp.estReadiness && inp.estReadiness.status(name, asset); estSrc[name] = r ? 'LaunchPad phase rules' : 'Phase Rules tab'; return r || s;
+      if (na[name]) estSrc[name] = name === 'Level 4' ? 'No tests for this level' : 'No checklists for this level';
+      const r = inp.estReadiness && inp.estReadiness.status(name, asset); if (!na[name]) estSrc[name] = r ? 'LaunchPad phase rules' : 'Phase Rules tab'; return r || s;
     };
-    const l2 = fromEst('Level 2', determinePhaseStatus('L2', a, '', activeRules));
-    const l3 = fromEst('Level 3', determinePhaseStatus('L3', a, l2.text, activeRules));
-    const l4 = fromEst('Level 4', determinePhaseStatus('L4', a, l3.text, activeRules));
-    if (inp.estReadiness && !empty) {
+    const l2r = fromEst('Level 2', determinePhaseStatus('L2', a, '', activeRules));
+    const l3r = fromEst('Level 3', determinePhaseStatus('L3', a, l2r.text, activeRules));
+    const l4r = fromEst('Level 4', determinePhaseStatus('L4', a, l3r.text, activeRules));
+    const l2 = shown('Level 2', l2r), l3 = shown('Level 3', l3r), l4 = shown('Level 4', l4r);
+    if (inp.estReadiness) {
       const t = {};
-      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.badge) t[p] = x; });
+      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.badge && !na[n]) t[p] = x; });
       if (Object.keys(t).length) tones[asset] = t;
     }
     const statusMap = { L2: link(a, l2.text), L3: link(a, l3.text), L4: link(a, l4.text) };
@@ -1243,7 +1249,7 @@ function computeEquipment_(inp) {
     // LP_Data's status from LaunchPad's Open item rules (ARC-680) for each
     // level that has them; the Phase Rules LP status otherwise (it still
     // feeds the next level's "previous status" condition either way).
-    const fromRules = (name, s) => empty ? noChk : ((inp.readiness && inp.readiness.status(name, asset)) || s);
+    const fromRules = (name, s) => shown(name, (inp.readiness && inp.readiness.status(name, asset)) || s);
     const s2 = fromRules('Level 2', l2LP), s3 = fromRules('Level 3', l3LP), s4 = fromRules('Level 4', l4LP);
 
     let openChk = 0;
