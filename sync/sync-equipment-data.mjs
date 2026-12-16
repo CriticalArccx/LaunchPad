@@ -154,7 +154,7 @@ async function syncLpStatus(projectKey, scriptUrl) {
     const data = await fetchAppsScriptJson(`${scriptUrl}?action=getLpStatus`);
     if (data.error) throw new Error(`the site returned: ${data.error}`);
     // A site without the action answers with its default data instead.
-    if (!Array.isArray(data.rows)) throw new Error("the site has no getLpStatus action. Add SiteReader.gs and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
+    if (!Array.isArray(data.rows)) throw new Error("the site has no getLpStatus action. Add SiteReader.gs (or CxAlloyFetch.gs, which includes it) and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
     const rows = data.rows
         .filter(r => r && String(r.asset || '').trim())
         .map(r => ({ phase: String(r.phase || '').trim(), asset: String(r.asset).trim(), status: String(r.status || '').trim(),
@@ -176,7 +176,7 @@ async function syncEngineEquipment(projectKey, scriptUrl) {
     if (payload.error) throw new Error(`the site returned: ${payload.error}`);
     const built = (Array.isArray(payload.debug) ? payload.debug : []).find(d => /LaunchPad engine/.test(String(d)));
     if (!built || !Array.isArray(payload.data)) {
-        throw new Error("the site didn't return engine data. Add SiteReader.gs and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
+        throw new Error("the site didn't return engine data. Add SiteReader.gs (or CxAlloyFetch.gs, which includes it) and the lpEngineServe_ line to the site's doGet, then redeploy (apps-script/central-engine/README.md)");
     }
     await supabaseRequest('launchpad_equipment_tracker_data', {
         method: 'POST',

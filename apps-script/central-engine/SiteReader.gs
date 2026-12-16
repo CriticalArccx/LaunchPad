@@ -29,6 +29,10 @@
  *
  * This file is the same for every site and has no settings. Do not edit it
  * in a site; change it in the LaunchPad repo.
+ *
+ * A site built with apps-script/CxAlloyFetch.gs (ARC-778) already has these
+ * functions at the bottom of that file: do not add this file too. Keep the
+ * two copies identical; change both in the same PR.
  */
 function lpEngineServe_(e) {
   var action = (e && e.parameter && e.parameter.action) || '';
