@@ -16,9 +16,13 @@
  * SETUP: Project Settings (gear icon) > Script properties > Add script property
  *   CXALLOY_IDENTIFIER   required  API identifier from CxAlloy
  *   CXALLOY_SECRET       required  API secret from CxAlloy
- *   CXALLOY_PROJECT_ID   required  the CxAlloy project number, e.g. 42564
  *   CXALLOY_HOST         required  which CxAlloy: "google", "tq", or a full host
  *                                  such as "tq.cxalloy.com"
+ *   CXALLOY_PROJECT_ID   required  the CxAlloy project number, e.g. 42564.
+ *                                  Not known yet? Set the three above, run
+ *                                  fetchCxAlloyProjects, and take the
+ *                                  project_id from the Projects tab (or the
+ *                                  log).
  *   AREA_SOURCE          optional  "areas_served" (default): the Equipment
  *                                  tab's space column takes the asset's first
  *                                  Area Served ("Other" when it has none).
@@ -41,9 +45,13 @@
  *                                  fetch, or at once with turnAssetMatrixOn /
  *                                  turnAssetMatrixOff from the editor.
  *
- * Then run checkCxAlloySetup once from the editor (it asks for permissions and
- * logs what it found), then fetchAndUpdateCxAlloyData. Existing time-driven
- * triggers on fetchAndUpdateCxAlloyData keep working.
+ * Then, from the editor:
+ *   1. fetchCxAlloyProjects: lists every project the keys can see, into the
+ *      Projects tab and the log (needs no project ID; asks for permissions
+ *      the first time). Put the right project_id in CXALLOY_PROJECT_ID.
+ *   2. checkCxAlloySetup: checks the keys can read that project.
+ *   3. fetchAndUpdateCxAlloyData: the full pull. Point the time-driven trigger
+ *      at it; existing triggers on it keep working.
  *
  * If the site's old script is still in this project, delete its CxAlloy fetch
  * functions first (fetchAndUpdate..., fetchData, fetchPaginatedData,
@@ -61,7 +69,11 @@ function fetchAndUpdateCxAlloyData() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) { console.warn('A CxAlloy fetch is already running; skipping this one.'); return; }
   try {
-    const cfg = cxConfig_();
+    const cfg = cxConfig_({ withoutProject: true });
+    if (!cfg.projectId) {
+      cxFetchProjects_(cfg);
+      throw new Error('CXALLOY_PROJECT_ID is not set, so only the Projects tab was filled. Put the project_id from it in Script properties, then run this again.');
+    }
     const matrixOn = cxApplyAssetMatrixSwitch_(cfg);
     const failed = [];
     const step = (name, fn) => {
@@ -70,7 +82,7 @@ function fetchAndUpdateCxAlloyData() {
       catch (err) { failed.push(name); console.error(name + ' failed; its tab was left as it was. ' + err); }
     };
 
-    step('Projects', () => cxWriteTab_('Projects', cxGet_(cfg, '/project')));
+    step('Projects', () => cxFetchProjects_(cfg));
 
     step('Equipment and Attributes', () => {
       const equipment = cxGetPaged_(cfg, '/equipment', { include: 'systems,zones,attributes,areas_served' });
@@ -141,9 +153,37 @@ function fetchAndUpdateCxAlloyData() {
   }
 }
 
+/**
+ * Run from the editor before CXALLOY_PROJECT_ID is known: every project the
+ * keys can see on CXALLOY_HOST, into the Projects tab, and one line each in
+ * the log (project_id, name, number). Needs only the identifier, secret and
+ * host.
+ */
+function fetchCxAlloyProjects() {
+  const cfg = cxConfig_({ withoutProject: true });
+  const projects = cxFetchProjects_(cfg);
+  if (!projects.length) { console.warn('The keys work on ' + cfg.host + ' but see no projects. Is it the right CxAlloy (CXALLOY_HOST)?'); return; }
+  console.log(projects.length + ' project(s) on ' + cfg.host + ' (project_id | name | number):');
+  projects.forEach(p => console.log(p.project_id + ' | ' + (p.name || '') + ' | ' + (p.number || '')));
+  if (!cfg.projectId) console.log('Next: put the right project_id in the CXALLOY_PROJECT_ID script property.');
+  else if (!projects.some(p => String(p.project_id) === cfg.projectId)) console.warn('CXALLOY_PROJECT_ID is ' + cfg.projectId + ', which is not in this list. Check it.');
+  else console.log('CXALLOY_PROJECT_ID ' + cfg.projectId + ' is "' + projects.find(p => String(p.project_id) === cfg.projectId).name + '".');
+}
+
+/** The Projects tab from GET /project (every project the keys can see). */
+function cxFetchProjects_(cfg) {
+  const projects = cxGet_(cfg, '/project');
+  cxWriteTab_('Projects', projects);
+  return projects;
+}
+
 /** Run once from the editor: checks the script properties and the API keys. */
 function checkCxAlloySetup() {
-  const cfg = cxConfig_();
+  const cfg = cxConfig_({ withoutProject: true });
+  if (!cfg.projectId) {
+    fetchCxAlloyProjects();
+    throw new Error('The keys work. CXALLOY_PROJECT_ID is not set yet: pick the project_id from the Projects tab or the log above, add it in Script properties, then run this again.');
+  }
   console.log('CxAlloy host: ' + cfg.host + ', project ' + cfg.projectId);
   const projects = cxGet_(cfg, '/project');
   const mine = (projects || []).find(p => String(p.project_id) === String(cfg.projectId));
@@ -171,10 +211,12 @@ function cxSetMatrixProperty_(value) {
 
 // --- Settings ----------------------------------------------------------------
 
-function cxConfig_() {
+/** opts.withoutProject: CXALLOY_PROJECT_ID may be missing (projectId is then ''). */
+function cxConfig_(opts) {
   const p = PropertiesService.getScriptProperties().getProperties();
-  const need = ['CXALLOY_IDENTIFIER', 'CXALLOY_SECRET', 'CXALLOY_PROJECT_ID', 'CXALLOY_HOST'].filter(k => !String(p[k] || '').trim());
-  if (need.length) throw new Error('Missing script properties: ' + need.join(', ') + '. Add them in Project Settings > Script properties.');
+  const keys = ['CXALLOY_IDENTIFIER', 'CXALLOY_SECRET', 'CXALLOY_HOST'].concat(opts && opts.withoutProject ? [] : ['CXALLOY_PROJECT_ID']);
+  const need = keys.filter(k => !String(p[k] || '').trim());
+  if (need.length) throw new Error('Missing script properties: ' + need.join(', ') + '. Add them in Project Settings > Script properties.' + (need.indexOf('CXALLOY_PROJECT_ID') > -1 ? ' To find the project ID, run fetchCxAlloyProjects.' : ''));
 
   let host = String(p.CXALLOY_HOST).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (host.indexOf('.') === -1) host = host + '.cxalloy.com'; // "google" -> google.cxalloy.com, "tq" -> tq.cxalloy.com
@@ -183,7 +225,7 @@ function cxConfig_() {
   return {
     identifier: String(p.CXALLOY_IDENTIFIER).trim(),
     secret: String(p.CXALLOY_SECRET).trim(),
-    projectId: String(p.CXALLOY_PROJECT_ID).trim(),
+    projectId: String(p.CXALLOY_PROJECT_ID || '').trim(),
     host: host,
     base: 'https://' + host + '/api/v1',
     areaSource: String(p.AREA_SOURCE || 'areas_served').trim().toLowerCase(),
