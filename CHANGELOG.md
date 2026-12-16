@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.69.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.68.1...v1.69.0) (2026-12-16)
+
+
+### Features
+
+* **ARC-778:** fetchCxAlloyProjects, to find the CxAlloy project ID first ([f77761c](https://github.com/CriticalArccx/LaunchPad/commit/f77761cb87f71ce353a14dd8c0f82bfb1e8e9336))
+* **ARC-778:** fetchCxAlloyProjects, to find the project ID first ([3a9854a](https://github.com/CriticalArccx/LaunchPad/commit/3a9854a76dc5874271f4d0c3117201b2eeed7397))
+* **ARC-778:** generic CxAlloy fetch script for site API Sheets ([557c67e](https://github.com/CriticalArccx/LaunchPad/commit/557c67e10cc8e384430634c1cd97d407a1c78183))
+* **ARC-778:** generic doPost in SiteWebApp.gs ([765aba6](https://github.com/CriticalArccx/LaunchPad/commit/765aba68b772a9e933aaf99f0f5af82132181c8e))
+* **ARC-778:** generic site Apps Script: CxAlloy fetch and web app with the engine reader ([dae2215](https://github.com/CriticalArccx/LaunchPad/commit/dae2215a43fa33d94e06fb0786dc423471263cd8))
+* **ARC-778:** include the engine reader (SiteReader) in CxAlloyFetch.gs ([631cd55](https://github.com/CriticalArccx/LaunchPad/commit/631cd55853ceb00e3d6bef10b3bc1bd4a32d63f2))
+* **ARC-778:** SiteWebApp.gs, the generic site doGet with the engine reader ([441a84c](https://github.com/CriticalArccx/LaunchPad/commit/441a84c78e99425b303462fc922e39fdc341c5a3))
+
 ## [1.68.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.68.0...v1.68.1) (2026-12-15)
 
 
