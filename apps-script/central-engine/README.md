@@ -25,13 +25,27 @@ Files:
 - [`Engine.gs`](Engine.gs) goes in the Engine Sheet's script.
 - [`SiteReader.gs`](SiteReader.gs) goes in each site's script when that site
   goes live.
+- New sites are built with two generic files (ARC-778); setup is at the top
+  of each:
+  - [`../CxAlloyFetch.gs`](../CxAlloyFetch.gs): the CxAlloy fetch. Keys,
+    project and host (google / tq) in Script properties, area handling, and
+    an Asset Matrix on/off switch (`USE_ASSET_MATRIX`). It replaces a site's
+    own `fetchAndUpdate...` functions.
+  - [`../SiteWebApp.gs`](../SiteWebApp.gs): the site's `doGet` and `doPost`,
+    every action LaunchPad calls, with the engine reader (the same functions
+    as `SiteReader.gs`) built in and called first. A site with it needs
+    neither `SiteReader.gs` nor the `lpEngineServe_` line. Its keys (Vision,
+    optional Supabase scan log) are Script properties too. The one write back
+    to CxAlloy (asset attributes) is in `CxAlloyFetch.gs`.
+
+  Neither computes anything the engine computes.
 
 ## What stays in each site's Sheet
 
 | Stays in the site Sheet and script | Moves to the engine |
 |---|---|
-| CxAlloy fetch (`fetchAndUpdate...`) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
-| CxAlloy API keys | Equipment Tracker data (`doGet` with no action) |
+| CxAlloy fetch (`fetchAndUpdate...`, or [`CxAlloyFetch.gs`](../CxAlloyFetch.gs)) and its triggers | `generateChecklistMatrix` (Output, Open Counts, LP_Data) |
+| CxAlloy API keys (Script properties with `CxAlloyFetch.gs`) | Equipment Tracker data (`doGet` with no action) |
 | Area handling (`ifareaserved` and so on); areas stay as the Sheet has them | Dashboard data (`getDashboardData`) |
 | Settings tabs: Settings, Asset Matrix, Checklist Type Mapping, Phase Rules, Duration | Status lists, Schedule phase rules and durations: kept in LaunchPad, read by the engine (Phase Rules LP and Duration are only fallbacks) |
 | `buildChecklistTypeMapping` | |
@@ -358,7 +372,8 @@ what the site serves:
 
 1. Run `sync/equipment_engine_data.sql` in Supabase once (all projects).
 2. In the site's Apps Script, add [`SiteReader.gs`](SiteReader.gs) and the
-   `lpEngineServe_` line at the top of `doGet`, then redeploy the web app
+   `lpEngineServe_` line at the top of `doGet` (a site with
+   [`SiteWebApp.gs`](../SiteWebApp.gs) has both already), then redeploy the web app
    with a new version (step 5, parts 2 and 4). In shadow mode this changes
    nothing the site already serves: there is no "LP Equipment Data" tab
    yet, so the site's own code still answers. It only adds
@@ -398,7 +413,9 @@ fetching CxAlloy; only its computations stop.
      `generateChecklistMatrix` on its own.
    - Leave the fetch triggers alone.
 2. **Add the reader.**
-   1. Click **+ > Script** and name the file `SiteReader`.
+   1. Click **+ > Script** and name the file `SiteReader`. Skip parts 1 to 3
+      if the site has [`SiteWebApp.gs`](../SiteWebApp.gs): it already
+      includes the reader and calls it.
    2. Paste in [`SiteReader.gs`](SiteReader.gs).
    3. Add this line as the first line inside the site's `doGet(e)`:
 
@@ -460,6 +477,9 @@ fetching CxAlloy; only its computations stop.
 ## Changing anything
 
 1. Change `Engine.gs` (or `SiteReader.gs`) in a PR and raise `ENGINE_VERSION`.
+   A change to `SiteReader.gs` goes into the engine reader section at the
+   bottom of [`SiteWebApp.gs`](../SiteWebApp.gs) too, in the same PR, so
+   the two stay identical.
    In shadow mode, a site whose LaunchPad status lists differ from its Sheet's
    Settings tab shows rows different from the site tabs: that is expected.
 2. After it merges, paste `Engine.gs` into the Engine Sheet's script. That's
