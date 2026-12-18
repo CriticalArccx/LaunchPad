@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.75.2](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.1...v1.75.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ARC-834:** generic CxAlloy fetch retries Sheet writes that time out ([90e55f6](https://github.com/CriticalArccx/LaunchPad/commit/90e55f638bffe7e9d8eb63f3c16a8fdaa547fabd))
+* **ARC-834:** generic CxAlloy fetch retries Sheet writes that time out ([66bf2b7](https://github.com/CriticalArccx/LaunchPad/commit/66bf2b73fe829b9b4829e93ac8d791dfbab25253))
+
 ## [1.75.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.0...v1.75.1) (2026-12-18)
 
 
