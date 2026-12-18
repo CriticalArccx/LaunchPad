@@ -24,13 +24,26 @@
  *                                  project_id from the Projects tab (or the
  *                                  log).
  *   AREA_SOURCE          optional  "areas_served" (default): the Equipment
- *                                  tab's space column takes the asset's first
- *                                  Area Served ("Other" when it has none).
+ *                                  tab's space column takes the area served,
+ *                                  read from AREA_SERVED_COLUMN ("Other" when
+ *                                  it has none).
  *                                  "space": keep CxAlloy's own space.
+ *   AREA_SERVED_COLUMN   optional  the Equipment tab column number to read the
+ *                                  area served from (1 = A, 22 = V). Not set:
+ *                                  the column headed "areas_served".
+ *   AREA_SERVED_TEXT_BEFORE
+ *                        optional  the text just before the area's name in
+ *                                  that column, default "name=". The area is
+ *                                  what follows it, up to the next comma (a
+ *                                  closing "}" is dropped). Set it to "none"
+ *                                  to take the whole cell.
  *   AREA_PREFIX          optional  text put before the area, default "Area".
  *                                  Set it to "none" for no prefix.
  *   AREA_INCLUDE_FLOOR   optional  "true" (default) puts the floor between the
  *                                  prefix and the area: "Area 1st Phase 6".
+ *
+ *   The result goes in the Equipment tab's space column:
+ *   "<prefix> <floor> <area>", e.g. "Area 1st Phase 6".
  *   USE_ASSET_MATRIX     optional  "true": the engine works from the Asset
  *                                  Matrix tab (only the assets it lists, its
  *                                  checklist types per level), and new
@@ -86,7 +99,8 @@ function fetchAndUpdateCxAlloyData() {
 
     step('Equipment and Attributes', () => {
       const equipment = cxGetPaged_(cfg, '/equipment', { include: 'systems,zones,attributes,areas_served' });
-      cxWriteTab_('Equipment', equipment.map(eq => cxApplyArea_(cfg, eq)));
+      cxWriteTab_('Equipment', equipment);
+      cxApplyAreaColumn_(cfg);
       cxWriteTab_('Attributes', cxAttributeRows_(equipment));
     });
 
@@ -188,7 +202,9 @@ function checkCxAlloySetup() {
   const projects = cxGet_(cfg, '/project');
   const mine = (projects || []).find(p => String(p.project_id) === String(cfg.projectId));
   if (!mine) throw new Error('The keys work, but project ' + cfg.projectId + ' is not one of the ' + (projects || []).length + ' projects they can see on ' + cfg.host + '. Check CXALLOY_PROJECT_ID and CXALLOY_HOST.');
-  console.log('OK: the keys can read "' + mine.name + '". Area source: ' + cfg.areaSource + ', prefix: "' + cfg.areaPrefix + '", floor: ' + cfg.areaIncludeFloor);
+  console.log('OK: the keys can read "' + mine.name + '". Area source: ' + cfg.areaSource +
+    (cfg.areaSource === 'space' ? '' : ', column: ' + (cfg.areaColumn || '"areas_served"') + ', text before: "' + cfg.areaTextBefore + '"') +
+    ', prefix: "' + cfg.areaPrefix + '", floor: ' + cfg.areaIncludeFloor);
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const assets = cxMatrixAssetCount_(ss.getSheetByName(CX_MATRIX_ON));
   console.log('Asset Matrix: USE_ASSET_MATRIX is ' + cfg.assetMatrix + '. ' +
@@ -222,6 +238,10 @@ function cxConfig_(opts) {
   if (host.indexOf('.') === -1) host = host + '.cxalloy.com'; // "google" -> google.cxalloy.com, "tq" -> tq.cxalloy.com
 
   const prefix = String(p.AREA_PREFIX == null ? 'Area' : p.AREA_PREFIX).trim();
+  const before = String(p.AREA_SERVED_TEXT_BEFORE == null || p.AREA_SERVED_TEXT_BEFORE === '' ? 'name=' : p.AREA_SERVED_TEXT_BEFORE).trim();
+  const colText = String(p.AREA_SERVED_COLUMN || '').trim();
+  const col = /^\d+$/.test(colText) && Number(colText) > 0 ? Number(colText) : 0;
+  if (colText && !col) console.warn('AREA_SERVED_COLUMN "' + colText + '" is not a column number; using the column headed "areas_served".');
   return {
     identifier: String(p.CXALLOY_IDENTIFIER).trim(),
     secret: String(p.CXALLOY_SECRET).trim(),
@@ -229,6 +249,8 @@ function cxConfig_(opts) {
     host: host,
     base: 'https://' + host + '/api/v1',
     areaSource: String(p.AREA_SOURCE || 'areas_served').trim().toLowerCase(),
+    areaColumn: col,
+    areaTextBefore: before.toLowerCase() === 'none' ? '' : before,
     areaPrefix: prefix.toLowerCase() === 'none' ? '' : prefix,
     areaIncludeFloor: String(p.AREA_INCLUDE_FLOOR || 'true').trim().toLowerCase() !== 'false',
     assetMatrix: cxOnOff_(p.USE_ASSET_MATRIX)
@@ -480,19 +502,49 @@ function cxTemplateNames_(templates) {
 
 /**
  * The area handling the site sheets used (ifareaserved, moveColumnData and
- * combineColumnsWithPrefix), done by column name instead of column number:
- *   space = the first Area Served's name, or "Other" when there is none
- *   space = "<prefix> <floor> <space>"
+ * combineColumnsWithPrefix), on the Equipment tab as written:
+ *   area  = the text after AREA_SERVED_TEXT_BEFORE in column AREA_SERVED_COLUMN,
+ *           up to the next comma, or "Other" when there is none
+ *   space = "<prefix> <floor> <area>"
+ * With AREA_SOURCE "space", CxAlloy's own space is the area.
  */
-function cxApplyArea_(cfg, eq) {
-  let area = eq.space || '';
-  if (cfg.areaSource === 'areas_served') {
-    const served = Array.isArray(eq.areas_served) ? eq.areas_served[0] : eq.areas_served;
-    area = String((served && (served.area_served_name || served.name)) || '').replace(/}+$/, '').trim() || 'Other';
+function cxApplyAreaColumn_(cfg) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Equipment');
+  if (!sheet || sheet.getLastRow() < 2) return;
+  const data = sheet.getDataRange().getDisplayValues();
+  const head = data[0].map(h => String(h).trim().toLowerCase());
+  const spaceIdx = head.indexOf('space');
+  if (spaceIdx === -1) { console.warn('Equipment tab has no "space" column; the area was not set.'); return; }
+  const floorIdx = head.indexOf('floor');
+
+  let srcIdx = spaceIdx;
+  if (cfg.areaSource !== 'space') {
+    srcIdx = cfg.areaColumn ? cfg.areaColumn - 1 : head.indexOf('areas_served');
+    if (srcIdx < 0 || srcIdx >= head.length) {
+      console.warn((cfg.areaColumn ? 'AREA_SERVED_COLUMN ' + cfg.areaColumn + ' is past the last column (' + head.length + ')' : 'Equipment tab has no "areas_served" column') + '; the area was not set.');
+      return;
+    }
   }
-  const parts = [cfg.areaPrefix, cfg.areaIncludeFloor ? String(eq.floor || '').trim() : '', area].filter(Boolean);
-  eq.space = parts.join(' ');
-  return eq;
+
+  const out = data.slice(1).map(row => {
+    const area = cfg.areaSource === 'space' ? String(row[srcIdx] || '').trim() : cxAreaFromText_(row[srcIdx], cfg.areaTextBefore);
+    const floor = cfg.areaIncludeFloor && floorIdx > -1 ? String(row[floorIdx] || '').trim() : '';
+    return [[cfg.areaPrefix, floor, area].filter(Boolean).join(' ')];
+  });
+  sheet.getRange(2, spaceIdx + 1, out.length, 1).setValues(out);
+}
+
+/** The text after `before` up to the next comma, without a closing "}"; "Other" when there is none. */
+function cxAreaFromText_(cell, before) {
+  const text = String(cell == null ? '' : cell).trim();
+  if (!text) return 'Other';
+  let area = text;
+  if (before) {
+    const m = text.match(new RegExp(before.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(.*?)(?:,|$)'));
+    if (!m) return 'Other';
+    area = m[1];
+  }
+  return area.trim().replace(/}+$/, '').replace(/\]+$/, '').replace(/}+$/, '').trim() || 'Other';
 }
 
 /** One row per asset: "Asset Name" and one column per attribute name (value plus unit). */
