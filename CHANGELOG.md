@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.75.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.0...v1.75.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ARC-833:** asset names that look like numbers stay text ([55c7457](https://github.com/CriticalArccx/LaunchPad/commit/55c74572337ba54d5f4bb640d24a28c46e26a4cd))
+* **ARC-833:** asset names that look like numbers stay text ([ed9471c](https://github.com/CriticalArccx/LaunchPad/commit/ed9471c1fd5ba5f64348b72162dd9beec076be09))
+
 ## [1.75.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.74.0...v1.75.0) (2026-12-18)
 
 
