@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.75.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.74.0...v1.75.0) (2026-12-18)
+
+
+### Features
+
+* **ARC-832:** asset dropdown sync falls back to the tracker's assets when a site has no getAssetList ([82b5040](https://github.com/CriticalArccx/LaunchPad/commit/82b504012f793369eef5c4c16b7a515a21a1a23d))
+* **ARC-832:** asset dropdown sync falls back to the tracker's assets when a site has no getAssetList ([56ba33f](https://github.com/CriticalArccx/LaunchPad/commit/56ba33fd858a46597425b315595a548ca953b55d))
+
 ## [1.74.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.73.0...v1.74.0) (2026-12-18)
 
 
