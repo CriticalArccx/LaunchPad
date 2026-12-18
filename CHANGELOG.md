@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.75.3](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.2...v1.75.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ARC-835:** asset dropdown hides the plain shared name once its "Name (Type)" entries are listed ([86fdf7a](https://github.com/CriticalArccx/LaunchPad/commit/86fdf7ae28bbf2e7fed35a5e5f63dd68f861ec2c))
+* **ARC-835:** asset dropdown hides the plain shared name once its "Name (Type)" entries are listed ([cb16152](https://github.com/CriticalArccx/LaunchPad/commit/cb16152ab79d680abd80a74b50055d4dabbcce11))
+
 ## [1.75.2](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.1...v1.75.2) (2026-12-18)
 
 
