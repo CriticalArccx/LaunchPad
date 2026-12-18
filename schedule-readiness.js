@@ -91,7 +91,7 @@ const SCHED_FIELD_KEYS = { 'Asset type': ['type'], 'Asset phase': ['building_pha
 
 const schedReady = { key: null, engine: false, loading: false, loaded: false, error: '', promise: null, sheet: new Map(), sheetSyncedAt: null, sheetKey: null, rules: {}, cfg: null, rulesColumn: true, byNorm: new Map(), seals: new Map(), syncedAt: null, clTypes: [], fieldValues: {}, groups: null, groupsConfig: null, values: { checklist: {}, issueStatus: {}, issuePriority: {} } };
 
-const schedNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
+const schedNorm = s => String(s == null ? '' : s).toUpperCase().replace(/[\s_\-./]+/g, '');
 const schedLow = s => String(s == null ? '' : s).trim().toLowerCase();
 
 

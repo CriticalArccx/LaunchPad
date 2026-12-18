@@ -139,10 +139,10 @@ var SITE_GET_ACTIONS_ = {
 function siteLookup_(p) {
   var sh = siteSheet_('LP_Data');
   if (!sh || sh.getLastRow() < 2) return { result: 'No Rule Matched / N/A' };
-  var range = sh.getDataRange();
-  var values = range.getValues();
+  // Compared as shown (ARC-833), so an asset named like a number matches.
+  var values = sh.getDataRange().getDisplayValues();
   for (var i = 1; i < values.length; i++) {
-    if (String(values[i][0]) == String(p.col3) && String(values[i][1]) == String(p.col4)) {
+    if (String(values[i][0]).trim() == String(p.col3).trim() && String(values[i][1]).trim() == String(p.col4).trim()) {
       var cell = sh.getRange(i + 1, 3);
       // The engine writes the status as =HYPERLINK("<link>", "<status>"); older
       // sheets put a link on the text instead.
