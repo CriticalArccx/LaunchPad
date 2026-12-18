@@ -5,7 +5,9 @@
 // Settings > Status Refresh Schedule (launchpad_schedule_config.
 // status_refresh_schedule; once a day at 06:00 when none are set), this
 // calls the project's Apps Script ?action=getAssetList (the Sheet's
-// Equipment tab) and compares it with launchpad_dropdown_options:
+// Equipment tab) and compares it with launchpad_dropdown_options. Only the
+// assets the Equipment Status Tracker shows are listed (ARC-831), so the
+// Schedule offers the same assets as the tracker; see trackerAssets():
 //   - an asset that's new, or whose Place/Zone/ID/Type changed, gets a new
 //     'sheet' row;
 //   - an asset the Sheet owned that is no longer there gets a new inactive
@@ -199,6 +201,7 @@ function sheetAssets(payload) {
         const value = labels[i];
         byKey.set(value.toLowerCase(), {
             value,
+            name: clean(r.asset),
             place: clean(r.place ?? r.area) || null,
             keepPlace: !hasPlace,
             zone: clean(r.zone) || null,
@@ -210,6 +213,60 @@ function sheetAssets(payload) {
 }
 
 const DETAIL = ['place', 'zone', 'equipment_id', 'asset_type'];
+
+// Asset names compared as the tracker and Schedule compare them (eqNorm,
+// schedNorm): case, spaces and _ - . / ignored.
+const norm = v => clean(v).toUpperCase().replace(/[\s_\-./]+/g, '');
+
+// The assets the Equipment Status Tracker shows for a project (ARC-831):
+// the rows it reads from launchpad_equipment_tracker_data, the engine's
+// when the project's tracker is set to Engine and has synced (else the
+// Sheet's own, as the tracker falls back). Map norm(name) -> { value, place },
+// or null when the project has no tracker rows synced.
+async function trackerAssets(projectKey) {
+    const k = encodeURIComponent(projectKey);
+    let engine = false;
+    try {
+        const c = await rest(`launchpad_schedule_config?select=equipment_source&project_key=eq.${k}`);
+        engine = !!(c && c[0] && c[0].equipment_source === 'engine');
+    } catch (e) { /* no equipment_source column yet: the tracker is on Live */ }
+    let rows;
+    try {
+        rows = await rest(`launchpad_equipment_tracker_data?select=data${engine ? ',engine_data' : ''}&project_key=eq.${k}`);
+    } catch (e) {
+        console.warn(`[${projectKey}] tracker rows could not be read, so every Equipment tab asset is listed: ${e.message}`);
+        return null;
+    }
+    const r = rows && rows[0];
+    if (!r) return null;
+    const data = engine && Array.isArray(r.engine_data) ? r.engine_data : r.data;
+    if (!Array.isArray(data)) return null;
+    const out = new Map();
+    data.forEach(x => {
+        const value = clean(x && x.Asset);
+        if (value && !out.has(norm(value))) out.set(norm(value), { value, place: clean(x.Area) || null });
+    });
+    return out.size ? out : null;
+}
+
+// The Equipment tab's assets the tracker shows, with their details, plus
+// any the tracker shows that aren't on the tab. An asset listed as
+// "Name (Type)" (ARC-830) also counts when the tracker shows its plain name
+// (a tracker still on the Sheet's own data).
+function onlyTracked(sheet, tracker) {
+    const out = new Map(), used = new Set();
+    for (const [k, a] of sheet) {
+        const hit = tracker.has(norm(a.value)) ? norm(a.value) : tracker.has(norm(a.name)) ? norm(a.name) : null;
+        if (!hit) continue;
+        used.add(hit);
+        out.set(k, a);
+    }
+    for (const [k, t] of tracker) {
+        if (used.has(k) || out.has(t.value.toLowerCase())) continue;
+        out.set(t.value.toLowerCase(), { value: t.value, name: t.value, place: t.place, keepPlace: false, zone: null, equipment_id: null, asset_type: null });
+    }
+    return out;
+}
 
 async function syncProject(project, trigger) {
     const key = project.project_key;
@@ -226,8 +283,15 @@ async function syncProject(project, trigger) {
             throw new Error('getAssetList is not deployed in this project\'s Apps Script yet (no rows came back). Nothing changed.');
         }
         if (payload.error) throw new Error(`Apps Script: ${payload.error}. Nothing changed.`);
-        const sheet = sheetAssets(payload);
+        const all = sheetAssets(payload);
+        if (all.size === 0) {
+            throw new Error('The Equipment tab returned no assets, so nothing was hidden. Check the tab and its Asset/Name column.');
+        }
+        // Only what the Equipment Status Tracker shows (ARC-831).
+        const tracker = await trackerAssets(key);
+        const sheet = tracker ? onlyTracked(all, tracker) : all;
         run.sheet_count = sheet.size;
+        console.log(`[${key}] ${tracker ? `the tracker shows ${tracker.size} asset(s); ${sheet.size} listed of the Equipment tab's ${all.size}` : `no tracker rows synced, so all ${all.size} Equipment tab assets are listed`}`);
         if (sheet.size === 0) {
             // An empty or renamed tab would otherwise hide every asset.
             throw new Error('The Equipment tab returned no assets, so nothing was hidden. Check the tab and its Asset/Name column.');
@@ -271,7 +335,7 @@ async function syncProject(project, trigger) {
             });
         }
         run.ok = true;
-        console.log(`[${key}] assets: ${sheet.size} in the Sheet, ${run.added} added, ${run.changed} changed, ${run.removed} hidden`);
+        console.log(`[${key}] assets: ${sheet.size} listed, ${run.added} added, ${run.changed} changed, ${run.removed} hidden`);
     } catch (e) {
         run.error = String(e.message || e).slice(0, 1000);
         console.error(`[${key}] asset sync failed: ${run.error}`);
