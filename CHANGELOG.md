@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.73.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.72.0...v1.73.0) (2026-12-18)
+
+
+### Features
+
+* **ARC-826:** generic CxAlloy fetch picks the area served column and the text before the area ([eb8ed78](https://github.com/CriticalArccx/LaunchPad/commit/eb8ed78c15674d138e34e00cce47e063c0ec410a))
+* **ARC-826:** generic CxAlloy fetch picks the area served column and the text before the area ([5f2946c](https://github.com/CriticalArccx/LaunchPad/commit/5f2946c5697c71e786f9dbff6133cab31d2d9a65))
+* **ARC-829:** engine gives assets with the same name their own rows, matched by equipment_id ([f2cb041](https://github.com/CriticalArccx/LaunchPad/commit/f2cb041b515f8d1ffbb7a313807640b45320200b))
+* **ARC-829:** engine gives assets with the same name their own rows, matched by equipment_id ([09f099c](https://github.com/CriticalArccx/LaunchPad/commit/09f099cc91183d09f809d90784e309a78d1344da))
+* **ARC-830:** Schedule lists and matches same-named assets as "Name (Type)" ([0b895a7](https://github.com/CriticalArccx/LaunchPad/commit/0b895a74c9d12bbde0b78473f72a8666059dcae5))
+* **ARC-830:** Schedule lists and matches same-named assets as "Name (Type)" ([8fd11a9](https://github.com/CriticalArccx/LaunchPad/commit/8fd11a901e0cde34ec80cc0324fd5850a02c86ee))
+
 ## [1.72.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.71.0...v1.72.0) (2026-12-16)
 
 
