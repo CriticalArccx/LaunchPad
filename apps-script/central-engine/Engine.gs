@@ -109,9 +109,17 @@
  * the asset has issues, instead of the rules' result. The rules' result
  * still feeds the next level's "previous status" condition, so a level with
  * no checklists does not hold the next one back.
+ *
+ * Assets with the same name (ARC-829): each CxAlloy asset is its own row,
+ * found by its equipment_id. Checklists, tests and issues are matched by
+ * their asset_key (the asset's equipment_id), by name only when they have
+ * none. An asset whose name another asset shares is shown as "Name (Type)",
+ * or "Name (Type, equipment_id)" when the type is shared too; every other
+ * asset keeps its name. The Asset Matrix lists names, so a row there
+ * covers every asset with that name.
  */
 
-const ENGINE_VERSION = '3.25.0';
+const ENGINE_VERSION = '3.26.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -844,6 +852,20 @@ function legacyGroups_(trackerCfg) {
   };
 }
 
+// One label per asset (ARC-829), in the order given: its name, or when
+// another asset has the same name "Name (Type)", and "Name (Type, id)" when
+// the type is shared too. assets: [{ name, type, id }].
+function assetLabels_(assets) {
+  const count = {}, countTyped = {};
+  const typed = a => a.name + ' (' + (a.type || 'no type') + ')';
+  assets.forEach(a => { count[a.name] = (count[a.name] || 0) + 1; countTyped[typed(a)] = (countTyped[typed(a)] || 0) + 1; });
+  return assets.map(a => {
+    if (count[a.name] < 2) return a.name;
+    if (countTyped[typed(a)] < 2 || !a.id) return typed(a);
+    return a.name + ' (' + (a.type || 'no type') + ', ' + a.id + ')';
+  });
+}
+
 function computeEquipment_(inp) {
   const settingsData = inp.settings;
   const rawData = inp.checklists;
@@ -920,7 +942,7 @@ function computeEquipment_(inp) {
   }
 
   // --- Equipment: area, CxAlloy IDs, type ---
-  const equipMap = {};
+  const equipMap = {}, labelById = {}, labelsByName = {};
   if (equipData.length > 0) {
     const eqHeaders = equipData[0].map(h => h.toString().toLowerCase().trim());
     let nameIdx = eqHeaders.indexOf('asset'); if (nameIdx === -1) nameIdx = eqHeaders.indexOf('name');
@@ -929,18 +951,34 @@ function computeEquipment_(inp) {
     let equipIdIdx = eqHeaders.indexOf('equipment_id'); if (equipIdIdx === -1) equipIdIdx = eqHeaders.indexOf('equipment id'); if (equipIdIdx === -1) equipIdIdx = eqHeaders.indexOf('id');
     let typeIdx = eqHeaders.indexOf('type'); if (typeIdx === -1) typeIdx = eqHeaders.indexOf('asset type');
     if (nameIdx !== -1) {
-      for (let i = 1; i < equipData.length; i++) {
-        const row = equipData[i];
-        const eqName = row[nameIdx] ? row[nameIdx].toString().trim() : '';
-        if (!eqName) continue;
-        equipMap[eqName] = {
+      const rows = equipData.slice(1).filter(row => row[nameIdx] && row[nameIdx].toString().trim());
+      const labels = assetLabels_(rows.map(row => ({
+        name: row[nameIdx].toString().trim(),
+        type: typeIdx !== -1 && row[typeIdx] ? row[typeIdx].toString().trim() : '',
+        id: equipIdIdx !== -1 && row[equipIdIdx] ? row[equipIdIdx].toString().trim() : ''
+      })));
+      rows.forEach((row, i) => {
+        const eqName = row[nameIdx].toString().trim(), label = labels[i];
+        const eqId = equipIdIdx !== -1 && row[equipIdIdx] ? row[equipIdIdx].toString().trim() : '';
+        if (eqId) labelById[eqId] = label;
+        (labelsByName[eqName] = labelsByName[eqName] || []).push(label);
+        equipMap[label] = {
+          Name: eqName,
           Area: areaIdx !== -1 && row[areaIdx] ? row[areaIdx].toString().trim() : '',
           ProjectID: projIdIdx !== -1 && row[projIdIdx] ? row[projIdIdx].toString().trim() : '',
           EquipmentID: equipIdIdx !== -1 && row[equipIdIdx] ? row[equipIdIdx].toString().trim() : '',
           Type: typeIdx !== -1 && row[typeIdx] ? row[typeIdx].toString().trim() : ''
         };
-      }
+      });
     }
+  }
+  // The row a checklist, test or issue belongs to: its asset_key (the
+  // asset's equipment_id), else its asset name (ARC-829).
+  function assetOf(row, iKey, iName) {
+    const key = iKey !== -1 && row[iKey] != null ? row[iKey].toString().trim() : '';
+    if (key && labelById[key]) return labelById[key];
+    const name = iName !== -1 && row[iName] != null ? row[iName].toString().trim() : '';
+    return name && labelsByName[name] ? labelsByName[name][0] : name;
   }
 
   // --- Phase rules ---
@@ -1019,15 +1057,16 @@ function computeEquipment_(inp) {
   // --- Assets (only those listed in the Asset Matrix, when it lists any) ---
   const assetMap = {};
   function initAsset(equipment) {
-    if (useMatrix && !assetMatrix.assets.has(equipment)) return false;
+    const eq = equipMap[equipment];
+    const cxName = eq ? eq.Name : equipment;
+    if (useMatrix && !assetMatrix.assets.has(cxName)) return false;
     if (!assetMap[equipment]) {
-      const eq = equipMap[equipment];
       assetMap[equipment] = {
         Area: getAssetArea(equipment), Type: eq ? eq.Type : '', ProjectID: eq ? eq.ProjectID : '', EquipmentID: eq ? eq.EquipmentID : '',
         Issues: [], openCounts: {}, pendingCxCounts: {}, cxCompleteCounts: {}, openChecklists: {}, openGatingIssues: [],
         issueMetrics: { gatingOpen: 0, gatingClosed: 0, nonGatingOpen: 0, nonGatingClosed: 0 }
       };
-      const required = assetMatrix.requirements[equipment] || {};
+      const required = assetMatrix.requirements[cxName] || {};
       activeCategories.forEach(cat => {
         if (useMatrix && (!required[cat.phase] || !required[cat.phase].has(cat.label))) return;
         assetMap[equipment][cat.name] = [];
@@ -1043,12 +1082,12 @@ function computeEquipment_(inp) {
   // --- Checklists (L2, L3) ---
   if (rawData.length) {
     const h = rawData[0];
-    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iName = h.indexOf('name'), iTpl = h.indexOf('template_name'), iSt = h.indexOf('status'), iType = h.indexOf('type_name');
+    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iKey = h.indexOf('asset_key'), iName = h.indexOf('name'), iTpl = h.indexOf('template_name'), iSt = h.indexOf('status'), iType = h.indexOf('type_name');
     if (iId !== -1 && iEq !== -1 && iName !== -1) {
       for (let j = 1; j < rawData.length; j++) {
         const row = rawData[j];
         const id = row[iId];
-        const equipment = row[iEq];
+        const equipment = assetOf(row, iKey, iEq);
         const checklistName = row[iName] ? row[iName].toString().trim().toLowerCase() : '';
         const templateName = (iTpl !== -1 && row[iTpl]) ? row[iTpl].toString().trim() : '';
         const status = iSt !== -1 && row[iSt] ? row[iSt].toString().trim().toLowerCase() : '';
@@ -1085,12 +1124,12 @@ function computeEquipment_(inp) {
   // --- Tests (L4) ---
   if (testsData.length > 0) {
     const h = testsData[0];
-    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iName = h.indexOf('name'), iSt = h.indexOf('status');
+    const iId = h.indexOf('number'), iEq = h.indexOf('asset_name'), iKey = h.indexOf('asset_key'), iName = h.indexOf('name'), iSt = h.indexOf('status');
     if (iId !== -1 && iEq !== -1 && iName !== -1) {
       for (let k = 1; k < testsData.length; k++) {
         const row = testsData[k];
         const id = row[iId];
-        const equipment = row[iEq];
+        const equipment = assetOf(row, iKey, iEq);
         const nameStr = row[iName] ? row[iName].toString().toLowerCase() : '';
         const status = iSt !== -1 && row[iSt] ? row[iSt].toString().trim().toLowerCase() : '';
         if (equipment === '') continue;
@@ -1114,12 +1153,12 @@ function computeEquipment_(inp) {
   let maxIssues = 0;
   if (issuesData.length > 0) {
     const h = issuesData[0];
-    const iId = h.indexOf('name'), iEq = h.indexOf('asset_name'), iPri = h.indexOf('priority'), iSt = h.indexOf('status');
+    const iId = h.indexOf('name'), iEq = h.indexOf('asset_name'), iKey = h.indexOf('asset_key'), iPri = h.indexOf('priority'), iSt = h.indexOf('status');
     if (iId !== -1 && iEq !== -1) {
       for (let x = 1; x < issuesData.length; x++) {
         const row = issuesData[x];
         const id = row[iId];
-        const equipment = row[iEq];
+        const equipment = assetOf(row, iKey, iEq);
         const priorityStr = iPri !== -1 && row[iPri] ? row[iPri].toString().toLowerCase().trim() : '';
         const statusStr = iSt !== -1 && row[iSt] ? row[iSt].toString().toLowerCase().trim() : '';
         if (equipment === '') continue;
@@ -1139,7 +1178,8 @@ function computeEquipment_(inp) {
   }
   // Every asset in scope gets a row, even with no checklists, tests or issues
   // yet (ARC-779): their levels show "N/A" below.
-  (useMatrix ? Array.from(assetMatrix.assets) : Object.keys(equipMap)).forEach(name => initAsset(name));
+  // A name in the Asset Matrix covers every asset with that name (ARC-829).
+  (useMatrix ? [].concat(...Array.from(assetMatrix.assets).map(n => labelsByName[n] || [n])) : Object.keys(equipMap)).forEach(name => initAsset(name));
   for (const asset in assetMap) if (assetMap[asset].Issues.length > maxIssues) maxIssues = assetMap[asset].Issues.length;
 
   // --- Phase status from the rules. Returns { text, result } where result
@@ -1227,10 +1267,13 @@ function computeEquipment_(inp) {
     // The tracker's status from LaunchPad's Equipment Status Tracker phase
     // rules (ARC-691) for each level that has them; the Phase Rules tab
     // otherwise. Either feeds the next level's "previous status" condition.
+    // LaunchPad's rules find the asset by its equipment_id, so assets with
+    // the same name get their own results (ARC-829).
+    const rdKey = a.EquipmentID || asset;
     const estSrc = {};
     const fromEst = (name, s) => {
       if (na[name]) estSrc[name] = name === 'Level 4' ? 'No tests for this level' : 'No checklists for this level';
-      const r = inp.estReadiness && inp.estReadiness.status(name, asset); if (!na[name]) estSrc[name] = r ? 'LaunchPad phase rules' : 'Phase Rules tab'; return r || s;
+      const r = inp.estReadiness && inp.estReadiness.status(name, rdKey); if (!na[name]) estSrc[name] = r ? 'LaunchPad phase rules' : 'Phase Rules tab'; return r || s;
     };
     const l2r = fromEst('Level 2', determinePhaseStatus('L2', a, '', activeRules));
     const l3r = fromEst('Level 3', determinePhaseStatus('L3', a, l2r.text, activeRules));
@@ -1238,7 +1281,7 @@ function computeEquipment_(inp) {
     const l2 = shown('Level 2', l2r), l3 = shown('Level 3', l3r), l4 = shown('Level 4', l4r);
     if (inp.estReadiness) {
       const t = {};
-      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, asset); if (x && x.badge && !na[n]) t[p] = x; });
+      [['L2', 'Level 2'], ['L3', 'Level 3'], ['L4', 'Level 4']].forEach(([p, n]) => { const x = inp.estReadiness.tone(n, rdKey); if (x && x.badge && !na[n]) t[p] = x; });
       if (Object.keys(t).length) tones[asset] = t;
     }
     const statusMap = { L2: link(a, l2.text), L3: link(a, l3.text), L4: link(a, l4.text) };
@@ -1249,7 +1292,7 @@ function computeEquipment_(inp) {
     // LP_Data's status from LaunchPad's Open item rules (ARC-680) for each
     // level that has them; the Phase Rules LP status otherwise (it still
     // feeds the next level's "previous status" condition either way).
-    const fromRules = (name, s) => shown(name, (inp.readiness && inp.readiness.status(name, asset)) || s);
+    const fromRules = (name, s) => shown(name, (inp.readiness && inp.readiness.status(name, rdKey)) || s);
     const s2 = fromRules('Level 2', l2LP), s3 = fromRules('Level 3', l3LP), s4 = fromRules('Level 4', l4LP);
 
     let openChk = 0;
@@ -1842,11 +1885,15 @@ function computeEquipmentPayload_(read, matrixTab, projectID, cxHost, statusList
     const eqHeaders = equipmentData[0].map(h => h.toString().trim().toLowerCase());
     let nameIdx = eqHeaders.indexOf('asset'); if (nameIdx === -1) nameIdx = eqHeaders.indexOf('name'); if (nameIdx === -1) nameIdx = eqHeaders.indexOf('equipment');
     let eqSysIdx = eqHeaders.indexOf('equipment_id'); if (eqSysIdx === -1) eqSysIdx = eqHeaders.indexOf('equipment id');
+    const eqTypeIdx = eqHeaders.indexOf('type') > -1 ? eqHeaders.indexOf('type') : eqHeaders.indexOf('asset type');
     if (nameIdx > -1 && eqSysIdx > -1) {
-      for (let i = 1; i < equipmentData.length; i++) {
-        const name = equipmentData[i][nameIdx], eId = equipmentData[i][eqSysIdx];
-        if (name && projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eId) eqMap[name.toString().trim()] = `${host}/project/${projectID}/equipment/${eId}`;
-      }
+      // The Output tab's names (ARC-829): "Name (Type)" for a shared name.
+      const rows = equipmentData.slice(1).filter(r => r[nameIdx] && r[nameIdx].toString().trim());
+      const labels = assetLabels_(rows.map(r => ({ name: r[nameIdx].toString().trim(), type: eqTypeIdx > -1 && r[eqTypeIdx] ? r[eqTypeIdx].toString().trim() : '', id: r[eqSysIdx] ? r[eqSysIdx].toString().trim() : '' })));
+      rows.forEach((r, i) => {
+        const eId = r[eqSysIdx];
+        if (projectID && projectID !== 'ENTER_YOUR_projectID_HERE' && eId) eqMap[labels[i]] = `${host}/project/${projectID}/equipment/${eId}`;
+      });
     }
   }
 
@@ -2168,4 +2215,4 @@ function writeJsonTab_(ss, name, obj) {
 }
 
 // Lets a Node test load this file (Apps Script ignores it).
-if (typeof module !== 'undefined') module.exports = { cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_, withRetry_ };
+if (typeof module !== 'undefined') module.exports = { assetLabels_, cxInstance_, cxHost_, computeEquipment_, readBackRows_, shownText_, readAssetMatrix_, readChecklistTypeMapping_, compareTabs_, computeEquipmentPayload_, computeDashboard_, writeJsonTab_, dashboardSummary_, buildReadiness_, withRetry_ };
