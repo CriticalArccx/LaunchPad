@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.74.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.73.0...v1.74.0) (2026-12-18)
+
+
+### Features
+
+* **ARC-831:** Schedule asset dropdown lists the assets the Equipment Status Tracker shows ([bd2ffa2](https://github.com/CriticalArccx/LaunchPad/commit/bd2ffa227fe5165ee26169f5c07210326e5aed88))
+* **ARC-831:** Schedule asset dropdown lists the assets the Equipment Status Tracker shows ([37b7798](https://github.com/CriticalArccx/LaunchPad/commit/37b7798603fc90f6645a85cbd863c89b77c7c448))
+
 ## [1.73.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.72.0...v1.73.0) (2026-12-18)
 
 
