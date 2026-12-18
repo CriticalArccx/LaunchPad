@@ -692,6 +692,11 @@ function cxMatchTemplateType_(name, cols) {
 
 const CX_CELL_MAX = 49000; // Sheets refuses a cell over 50,000 characters
 
+// Columns written as plain text (ARC-833): asset names and item numbers.
+// Otherwise Sheets turns a name that looks like a number into one ("1.10"
+// becomes 1.1, "001" becomes 1) and it no longer matches.
+const CX_TEXT_COLUMNS = ['name', 'asset_name', 'number', 'tag', 'space', 'asset name'];
+
 /**
  * Replaces a tab with the records: one header row (every field seen in any
  * record, in first-seen order), then one row per record. Only called after
@@ -714,6 +719,11 @@ function cxWriteTab_(name, records) {
     if (typeof v === 'string' && v.length > CX_CELL_MAX) return v.slice(0, CX_CELL_MAX);
     return v;
   };
-  const values = [headers].concat(list.map(r => headers.map(h => cell(r[h]))));
+  const text = headers.map(h => CX_TEXT_COLUMNS.indexOf(String(h).trim().toLowerCase()) > -1);
+  const values = [headers].concat(list.map(r => headers.map((h, i) => {
+    const v = cell(r[h]);
+    return text[i] && v !== '' && typeof v !== 'object' ? String(v) : v;
+  })));
+  text.forEach((t, i) => { if (t) sheet.getRange(2, i + 1, list.length, 1).setNumberFormat('@'); });
   sheet.getRange(1, 1, values.length, headers.length).setValues(values);
 }

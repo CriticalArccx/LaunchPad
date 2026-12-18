@@ -23,7 +23,7 @@ const EQ_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failu
 const EQ_TONE_LABEL = { ok: 'Complete / closed', warn: 'Open', bad: 'Failed or blocking', info: 'Other status', none: 'None' };
 const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, source: 'live', sourceNote: '', view: 'checklists', q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
 
-const eqNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
+const eqNorm = s => String(s == null ? '' : s).toUpperCase().replace(/[\s_\-./]+/g, '');
 const eqEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // The engine's tracker data when the project is set to Engine (ARC-692):

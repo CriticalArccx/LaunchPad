@@ -117,9 +117,13 @@
  * or "Name (Type, equipment_id)" when the type is shared too; every other
  * asset keeps its name. The Asset Matrix lists names, so a row there
  * covers every asset with that name.
+ *
+ * Asset names are text (ARC-833): the Equipment, Checklists, Tests and
+ * Issues tabs are read as shown, so a name that looks like a number ("1.10",
+ * "001") stays as written, and an asset named "0" is not treated as blank.
  */
 
-const ENGINE_VERSION = '3.26.0';
+const ENGINE_VERSION = '3.27.0';
 const SITES_TAB = 'Sites';
 const RUN_LOG_TAB = 'Run Log';
 // New columns are only ever added on the right, so a Sites tab made by an
@@ -708,10 +712,11 @@ function readSiteInputs_(ss, opts) {
   const display = name => { const sh = ss.getSheetByName(name); return sh ? sh.getDataRange().getDisplayValues() : null; };
   const inputs = {
     settings: values('Settings') || values('Setup Page'),
-    checklists: values('Checklists'),
-    tests: values('Tests') || [],
-    issues: values('Issues') || [],
-    equipment: values('Equipment') || [],
+    // As shown (ARC-833), so asset names stay text.
+    checklists: display('Checklists'),
+    tests: display('Tests') || [],
+    issues: display('Issues') || [],
+    equipment: display('Equipment') || [],
     phaseRules: values('Phase Rules'),
     phaseRulesLP: opts.phaseRulesLP || values('Phase Rules LP'),
     duration: opts.duration || values('Duration') || [],
@@ -1399,7 +1404,7 @@ const RD_OLD_LEAVES = {
   sealNotApplied: [{ item: 'seal', state: 'Not applied' }],
   sealReinspect: [{ item: 'seal', state: 'Re-inspection due' }]
 };
-const rdNorm = s => String(s || '').toUpperCase().replace(/[\s_\-./]+/g, '');
+const rdNorm = s => String(s == null ? '' : s).toUpperCase().replace(/[\s_\-./]+/g, '');
 const rdLow = s => String(s == null ? '' : s).trim().toLowerCase();
 let rdNidN = 0;
 const rdNid = p => p + (++rdNidN);
