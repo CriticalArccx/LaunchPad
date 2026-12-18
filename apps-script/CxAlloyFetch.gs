@@ -100,7 +100,8 @@ function fetchAndUpdateCxAlloyData() {
     step('Equipment and Attributes', () => {
       const equipment = cxGetPaged_(cfg, '/equipment', { include: 'systems,zones,attributes,areas_served' });
       cxWriteTab_('Equipment', equipment);
-      cxApplyAreaColumn_(cfg);
+      // Reads the tab it just wrote, then writes the space column: tried again as a whole (ARC-834).
+      cxWithRetry_(() => cxApplyAreaColumn_(cfg), { what: "setting the Equipment space column" });
       cxWriteTab_('Attributes', cxAttributeRows_(equipment));
     });
 
@@ -646,7 +647,7 @@ function cxBuildChecklistTypeMapping_(templates) {
     });
     rows.push(row);
   });
-  if (rows.length) map.getRange(map.getLastRow() + 1, 1, rows.length, width).setValues(rows);
+  if (rows.length) cxWithRetry_(() => map.getRange(map.getLastRow() + 1, 1, rows.length, width).setValues(rows), { what: 'adding to the Checklist Type Mapping tab' });
   console.log('Checklist Type Mapping: ' + rows.length + ' new template(s) added.');
 }
 
@@ -692,6 +693,44 @@ function cxMatchTemplateType_(name, cols) {
 
 const CX_CELL_MAX = 49000; // Sheets refuses a cell over 50,000 characters
 
+// Sheet writes that time out are tried again (ARC-834). A big Sheet (SAN) is
+// still busy after a large write, and the next writes time out at once; the
+// engine waits these out the same way (withRetry_, ARC-717). Waits 10, 30
+// then 60 seconds, never past CX_RETRY_UNTIL_MS into the run: Apps Script
+// stops a run at 6 minutes.
+const CX_RUN_STARTED = Date.now();
+const CX_RETRY_UNTIL_MS = 5 * 60 * 1000;
+
+/**
+ * Runs a Sheet write, then flushes it. On a timeout or passing service error
+ * it waits and runs it again (the writes it wraps start by clearing or
+ * re-reading, so a second try starts clean); any other error is thrown at
+ * once. opts: { what, waits, sleep, now, until, flush } (the last five for tests).
+ */
+function cxWithRetry_(fn, opts) {
+  const o = Object.assign({
+    waits: [10000, 30000, 60000], sleep: ms => Utilities.sleep(ms), now: () => Date.now(),
+    until: CX_RUN_STARTED + CX_RETRY_UNTIL_MS, flush: () => SpreadsheetApp.flush()
+  }, opts || {});
+  for (let t = 1; ; t++) {
+    try {
+      const out = fn();
+      o.flush();
+      if (t > 1) console.log((o.what || 'A Sheet write') + ' worked on try ' + t + '.');
+      return out;
+    } catch (err) {
+      const msg = String(err && err.message ? err.message : err);
+      if (!/timed out|service error|try again/i.test(msg)) throw err;
+      const wait = o.waits[t - 1];
+      if (wait == null || o.now() + wait > o.until) {
+        throw new Error((o.what ? 'While ' + o.what + ': ' : '') + msg + ' (tried ' + t + ' time' + (t === 1 ? '' : 's') + ')');
+      }
+      console.warn((o.what || 'A Sheet write') + ' timed out; trying again in ' + Math.round(wait / 1000) + 's.');
+      o.sleep(wait);
+    }
+  }
+}
+
 // Columns written as plain text (ARC-833): asset names and item numbers.
 // Otherwise Sheets turns a name that looks like a number into one ("1.10"
 // becomes 1.1, "001" becomes 1) and it no longer matches.
@@ -704,15 +743,11 @@ const CX_TEXT_COLUMNS = ['name', 'asset_name', 'number', 'tag', 'space', 'asset 
  */
 function cxWriteTab_(name, records) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
   const list = Array.isArray(records) ? records : [];
 
   const headers = [];
   const seen = {};
   list.forEach(r => Object.keys(r || {}).forEach(k => { if (!seen[k]) { seen[k] = true; headers.push(k); } }));
-
-  sheet.clear();
-  if (!list.length || !headers.length) { sheet.getRange(1, 1).setValue('No data available'); return; }
 
   const cell = v => {
     if (v === null || v === undefined) return '';
@@ -724,6 +759,11 @@ function cxWriteTab_(name, records) {
     const v = cell(r[h]);
     return text[i] && v !== '' && typeof v !== 'object' ? String(v) : v;
   })));
-  text.forEach((t, i) => { if (t) sheet.getRange(2, i + 1, list.length, 1).setNumberFormat('@'); });
-  sheet.getRange(1, 1, values.length, headers.length).setValues(values);
+  cxWithRetry_(() => {
+    const sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+    sheet.clear();
+    if (!list.length || !headers.length) { sheet.getRange(1, 1).setValue('No data available'); return; }
+    text.forEach((t, i) => { if (t) sheet.getRange(2, i + 1, list.length, 1).setNumberFormat('@'); });
+    sheet.getRange(1, 1, values.length, headers.length).setValues(values);
+  }, { what: "writing the '" + name + "' tab" });
 }
