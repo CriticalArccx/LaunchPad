@@ -360,6 +360,24 @@ async function syncProject(project, trigger) {
             }
         }
 
+        // A name two assets share is listed as its "Name (Type)" entries
+        // (ARC-830), as the tracker shows them; the plain name copied from the
+        // old table (or added by hand) is then hidden (ARC-835), unless the
+        // tracker shows the plain name itself. Hiding is a new row, so old
+        // lines keep their value, and the old-table copy skips names already
+        // here, so it doesn't come back.
+        const named = new Map();
+        for (const a of sheet.values()) if (a.name && a.value !== a.name) named.set(a.name.toLowerCase(), (named.get(a.name.toLowerCase()) || 0) + 1);
+        const labelled = new Set([...named].filter(([, n]) => n > 1).map(([name]) => name));
+        for (const [k, cur] of current) {
+            if (!cur.active || cur.source === 'sheet' || sheet.has(k) || !labelled.has(k)) continue;
+            inserts.push({ ...row({
+                value: cur.value, place: cur.place, zone: cur.zone,
+                equipment_id: cur.equipment_id, asset_type: cur.asset_type,
+            }, false, 'Shared by more than one asset: listed as its "Name (Type)" entries, as in the Equipment Status Tracker'), source: cur.source });
+            run.removed++;
+        }
+
         for (let i = 0; i < inserts.length; i += 500) {
             await rest('launchpad_dropdown_options', {
                 method: 'POST', body: JSON.stringify(inserts.slice(i, i + 500)),
