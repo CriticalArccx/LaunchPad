@@ -364,21 +364,58 @@ function schedSetRules(raw) {
     schedReady.cfg = schedRulesToV2(schedReady.rules);
 }
 
+// One label per asset (ARC-830), in the order given: its name, or when
+// another asset has the same name "Name (Type)", and "Name (Type, id)" when
+// the type is shared too. The central engine (assetLabels_ in Engine.gs) and
+// sync/sync-dropdown-options.mjs label assets the same way: change all three
+// together. assets: [{ name, type, id }].
+function schedAssetLabels(assets) {
+    const count = {}, countTyped = {};
+    const typed = a => a.name + ' (' + (a.type || 'no type') + ')';
+    assets.forEach(a => { count[a.name] = (count[a.name] || 0) + 1; countTyped[typed(a)] = (countTyped[typed(a)] || 0) + 1; });
+    return assets.map(a => {
+        if (count[a.name] < 2) return a.name;
+        if (countTyped[typed(a)] < 2 || !a.id) return typed(a);
+        return a.name + ' (' + (a.type || 'no type') + ', ' + a.id + ')';
+    });
+}
+
 // Index the CxAlloy data by asset, plus the lists the rule editor offers.
+// Assets with the same name (ARC-830) are each found by their label
+// ("Name (Type)", as the asset dropdown lists them) and their equipment_id;
+// the shared name itself finds all of them together, as it did before.
 function schedSetData(d, sealRows) {
     schedReady.byNorm = new Map();
     const byKey = new Map();
     const fv = { 'Asset type': new Set(), 'Asset phase': new Set(), 'Area': new Set() };
-    (d.equipment || []).forEach(e => {
+    const eqs = (d.equipment || []).filter(e => e);
+    const labels = schedAssetLabels(eqs.map(e => ({ name: String(e.name || '').trim(), type: String(e.type || '').trim(), id: String(e.equipment_id || '').trim() })));
+    const shared = new Map();
+    eqs.forEach((e, i) => {
         const rec = { eq: e, checklists: [], tests: [], issues: [] };
         byKey.set(String(e.equipment_id), rec);
-        [e.name, e.equipment_id, e.tag].forEach(n => { if (n) schedReady.byNorm.set(schedNorm(n), rec); });
+        const name = String(e.name || '').trim();
+        if (labels[i] !== name) {
+            if (!shared.has(name)) shared.set(name, []);
+            shared.get(name).push(rec);
+        }
+        [labels[i], labels[i] !== name ? '' : e.name, e.equipment_id, e.tag].forEach(n => { if (n) schedReady.byNorm.set(schedNorm(n), rec); });
         Object.keys(fv).forEach(f => { const v = schedFieldValue(f, rec); if (v) fv[f].add(v); });
+    });
+    // A shared name: every asset with it (filled as the items attach below).
+    const both = new Map();
+    shared.forEach((recs, name) => {
+        const rec = { eq: recs[0].eq, checklists: [], tests: [], issues: [], shared: recs };
+        both.set(name, rec);
+        schedReady.byNorm.set(schedNorm(name), rec);
     });
     const attach = (list, field, nameField) => (list || []).forEach(x => {
         let rec = byKey.get(String(x.asset_key));
         if (!rec && x[nameField]) rec = schedReady.byNorm.get(schedNorm(x[nameField]));
-        if (rec) rec[field].push(x);
+        if (!rec) return;
+        rec[field].push(x);
+        const all = !rec.shared && both.get(String(rec.eq && rec.eq.name || '').trim());
+        if (all) all[field].push(x);
     });
     attach(d.checklists, 'checklists', 'asset_name');
     attach(d.tests, 'tests', 'asset_name');

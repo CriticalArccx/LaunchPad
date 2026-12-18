@@ -172,12 +172,31 @@ const clean = v => (v == null ? '' : String(v).trim());
 // asset's place, which fills in Place when the asset is picked in the
 // Schedule and The Bridge. If the tab has no such column (has_place false),
 // the place already saved is kept instead of being blanked.
+// One label per asset (ARC-830), in the order given: its name, or when
+// another asset has the same name "Name (Type)", and "Name (Type, id)" when
+// the type is shared too. The central engine (assetLabels_ in Engine.gs) and
+// schedule-readiness.js (schedAssetLabels) label assets the same way: change all three
+// together. assets: [{ name, type, id }].
+function assetLabels(assets) {
+    const count = {}, countTyped = {};
+    const typed = a => a.name + ' (' + (a.type || 'no type') + ')';
+    assets.forEach(a => { count[a.name] = (count[a.name] || 0) + 1; countTyped[typed(a)] = (countTyped[typed(a)] || 0) + 1; });
+    return assets.map(a => {
+        if (count[a.name] < 2) return a.name;
+        if (countTyped[typed(a)] < 2 || !a.id) return typed(a);
+        return a.name + ' (' + (a.type || 'no type') + ', ' + a.id + ')';
+    });
+}
+
+// Assets with the same name (ARC-830) are listed as "Name (Type)", so the
+// Schedule can tell them apart; every other asset by its name.
 function sheetAssets(payload) {
     const byKey = new Map();
     const hasPlace = payload.has_place !== false;
-    for (const r of payload.rows) {
-        const value = clean(r.asset);
-        if (!value) continue;
+    const rows = payload.rows.filter(r => clean(r.asset));
+    const labels = assetLabels(rows.map(r => ({ name: clean(r.asset), type: clean(r.type), id: clean(r.equipment_id) })));
+    rows.forEach((r, i) => {
+        const value = labels[i];
         byKey.set(value.toLowerCase(), {
             value,
             place: clean(r.place ?? r.area) || null,
@@ -186,7 +205,7 @@ function sheetAssets(payload) {
             equipment_id: clean(r.equipment_id) || null,
             asset_type: clean(r.type) || null,
         });
-    }
+    });
     return byKey;
 }
 
