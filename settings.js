@@ -11,8 +11,8 @@
 // "Use the shared table for this project" (admins) is saved with the other
 // settings as appConfig.dropdownSource and takes effect after the reload.
 //
-// Assets marked "Sheet" come from the project's Google Sheet Equipment tab
-// and are kept in step by the asset sync, at the times in Status Refresh
+// Assets marked "Sheet" are the ones the Equipment Status Tracker shows
+// (ARC-831), with details from the Sheet's Equipment tab, kept in step by the asset sync, at the times in Status Refresh
 // Schedule; change those in the Sheet. Everything else is "Manual".
 const Settings = {
     containerId: 'settings-container',
@@ -216,7 +216,7 @@ const Settings = {
             : legacy
                 ? `${which} Remove takes the value out of the old table, as before.`
                 : isAssets
-                    ? `${which} Assets marked <b>Sheet</b> come from the Google Sheet's Equipment tab and update at the times in Status Refresh Schedule; change those in the Sheet. Assets added here are marked <b>Manual</b>.`
+                    ? `${which} Assets marked <b>Sheet</b> are the assets the Equipment Status Tracker shows, with their details from the Google Sheet's Equipment tab, and update at the times in Status Refresh Schedule; change those in CxAlloy or the Sheet. Assets added here are marked <b>Manual</b>.`
                     : `${which} Hiding an option removes it from dropdowns for new entries. Existing rows keep their values, and Restore brings it back.`;
 
         const otherValues = this.renderCompare(list);
