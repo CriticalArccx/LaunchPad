@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.76.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.3...v1.76.0) (2026-12-21)
+
+
+### Features
+
+* **ARC-837:** compact phone layout so content gets the screen ([6177bbd](https://github.com/CriticalArccx/LaunchPad/commit/6177bbda8228be8183c52838e7b9c57dd0b07624))
+* **ARC-837:** compact phone layout so content gets the screen ([df0afe2](https://github.com/CriticalArccx/LaunchPad/commit/df0afe235f443e0a64546e35a645709fe1b7e845))
+* **ARC-837:** phone rows for the Bridge and Tamper Seals lists ([6858426](https://github.com/CriticalArccx/LaunchPad/commit/6858426d2469ab85e7821082266e34872137e039))
+* **ARC-837:** phone tools box, Schedule day cards, Bridge from this week ([0fbdc71](https://github.com/CriticalArccx/LaunchPad/commit/0fbdc7103699b44da4ec36d5a3b3861153925ba2))
+
 ## [1.75.3](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.2...v1.75.3) (2026-12-18)
 
 
