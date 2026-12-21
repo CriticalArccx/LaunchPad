@@ -16,6 +16,9 @@
 // Where the data comes from (nothing is copied or owned here)
 //   Drawing assets, fed-from   the <powerflow-view> element's model
 //   Checklists, tests          schedReady (launchpad_dashboard_data)
+//   Required steps, hours      launchpad_powerflow_matrix, insert-only: the
+//                              matrix an admin uploads from the template
+//                              (pfprogress-matrix.js); newest upload wins
 //   Ticks and N/A              launchpad_powerflow_progress, insert-only
 //                              (sync/power_flow_progress.sql); the newest
 //                              row per asset and step wins, undo is a new row
@@ -79,7 +82,7 @@ async function ppLoad(force) {
         const el = ppPfHost();
         if (!el) throw new Error('Power Flow did not load');
         if (force && el.loaded && typeof el.load === 'function') { el.loaded = false; el.load(); }
-        const [, , prog] = await Promise.all([
+        const [, , prog, mx] = await Promise.all([
             new Promise((resolve, reject) => {
                 const t0 = Date.now();
                 const tick = setInterval(() => {
@@ -89,8 +92,14 @@ async function ppLoad(force) {
             }),
             typeof schedReadinessLoad === 'function' ? schedReadinessLoad() : null,
             _supabase.from('launchpad_powerflow_progress').select('id, subject, step, state, note, created_by, created_at')
-                .eq('project_key', key).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20000)
+                .eq('project_key', key).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(20000),
+            Promise.resolve(_supabase.from('launchpad_powerflow_matrix').select('id, file_name, row_count, rows, imported_by, created_at')
+                .eq('project_key', key).order('created_at', { ascending: false }).limit(1)).catch(e => ({ error: e }))
         ]);
+        // The matrix is optional: a failed or missing read leaves every step
+        // required with no hours, and only the upload says why.
+        ppUI.matrixMissing = !!(mx && mx.error);
+        if (typeof ppMatrixSet === 'function') ppMatrixSet(mx && !mx.error && mx.data ? mx.data[0] || null : null);
         if (prog.error) {
             if (prog.error.code === 'PGRST205' || prog.error.code === '42P01' || /could not find the table|does not exist/i.test(prog.error.message || '')) ppUI.needsSql = true;
             else throw prog.error;
@@ -171,8 +180,13 @@ function ppIndex() {
 function ppIsNa(id, step) {
     const own = ppUI.na.get(id + '|' + step.k);
     const ph = ppUI.na.get(id + '|phase_' + step.phase);
-    const newest = [own, ph].filter(Boolean).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id)[0];
-    return !!(newest && newest.state === 'na');
+    // The matrix counts as a row made when it was uploaded, so a tick or
+    // N/A made after the upload wins, and a newer upload wins over both.
+    const n = ppUI.byId && ppUI.byId.get(id);
+    const mx = n && typeof ppMatrixNa === 'function' ? ppMatrixNa(n, step) : null;
+    const newest = [own, ph, mx].filter(Boolean).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || (b.id || 0) - (a.id || 0))[0];
+    if (!newest || newest.state !== 'na') return false;
+    return newest === mx ? 'matrix' : 'manual';
 }
 function ppTicked(id, step) { const r = ppUI.tick.get(id + '|' + step.k); return !!(r && r.state === 'done'); }
 
@@ -181,7 +195,8 @@ function ppStep(n, step, seen) {
     const mk = n.id + '|' + step.k;
     if (ppUI.memo.has(mk)) return ppUI.memo.get(mk);
     let out;
-    if (ppIsNa(n.id, step)) out = { st: 'na', text: 'N/A', tickable: false };
+    const na = ppIsNa(n.id, step);
+    if (na) out = { st: 'na', text: 'N/A', tickable: false, hint: na === 'matrix' ? 'Not required in the matrix' : '' };
     else if ((step.src === 'chk' || step.src === 'test') && ppUI.src === 'generic') {
         const t = ppTicked(n.id, step);
         out = { st: t ? 'done' : 'todo', text: t ? 'Done' : '—', tickable: true, hint: 'Generic baseline: ticked by hand' };
@@ -267,7 +282,8 @@ function ppRender() {
     const nF = (ppUI.now ? 1 : 0) + (ppUI.section ? 1 : 0) + (ppUI.type ? 1 : 0);
     const feed = PP_STEPS.find(x => x.k === 'l3_feed');
     const waiting = all.filter(n => { const f = ppStep(n, feed); return f.linked && f.st === 'todo'; }).length;
-    const stats = [['Drawing assets', all.length], ['Waiting on a feeder', waiting], ['Complete', by.done || 0], ['Steps marked N/A', naSteps]];
+    const left = typeof ppHoursLeft === 'function' ? ppHoursLeft(all) : 0;
+    const stats = [['Drawing assets', all.length], ['Waiting on a feeder', waiting], ['Complete', by.done || 0], left ? ['Hours left (matrix)', Math.round(left * 10) / 10] : ['Steps marked N/A', naSteps]];
     const dist = `<div class="lp-dist"><div class="lp-dist-bar" role="img" aria-label="Assets by phase">${PP_NOW_ORDER.filter(k => by[k]).map(k => `<span class="tone-${PP_NOW[k][0]}" style="width: ${(by[k] / all.length * 100).toFixed(2)}%;" title="${PP_NOW[k][1]}: ${by[k]}"></span>`).join('')}</div>
       <div class="lp-dist-legend">${PP_NOW_ORDER.map(k => `<span><span class="dot tone-${PP_NOW[k][0]}"></span>${PP_NOW[k][1]} <strong>${by[k] || 0}</strong></span>`).join('')}</div></div>`;
     const head1 = PP_PHASES.map(p => `<th colspan="${p.steps.length}" class="pp-ph">${p.label}</th>`).join('');
@@ -327,7 +343,7 @@ function ppOpen(id) {
     const phaseNa = p => ppUI.na.get(n.id + '|phase_' + p.k);
     const phases = PP_PHASES.map(p => {
         const pna = phaseNa(p) && phaseNa(p).state === 'na';
-        return `<div class="lp-drawer-sec pp-dsec"><div class="pp-dhead"><span class="lbl">${p.label}</span>
+        return `<div class="lp-drawer-sec pp-dsec"><div class="pp-dhead"><span class="lbl">${p.label}${typeof ppPhaseHours === 'function' && ppPhaseHours(n, p.k) ? ' · ' + ppPhaseHours(n, p.k) + ' h' : ''}</span>
             ${btn(pna ? 'phase_applies' : 'phase_na', p.k, pna ? 'Phase applies' : 'Phase N/A', 'btn-ghost')}</div>
           <ul class="pp-dsteps">${p.steps.map(s0 => {
             const s = Object.assign({ phase: p.k }, s0);
@@ -337,7 +353,7 @@ function ppOpen(id) {
             if (st.st !== 'na' && st.tickable) acts.push(ppTicked(n.id, s) ? btn('open', s.k, 'Undo') : btn('done', s.k, 'Mark done', 'btn-primary'));
             if (st.st === 'na') { if (!pna || (own && own.state === 'na')) acts.push(btn('applies', s.k, 'Applies')); }
             else acts.push(btn('na', s.k, 'N/A', 'btn-ghost'));
-            return `<li class="pp-dstep"><span class="pp-dl">${ppChip(n, s)}<span><span class="pp-dt">${ppEsc(s.label)}</span>${st.hint ? `<span class="pp-sub">${ppEsc(st.hint)}</span>` : ''}${st.linked && st.st !== 'done' ? `<button type="button" class="pp-link" data-ppgo="${ppEsc(st.linked)}">Open ${ppEsc((ppUI.byId.get(st.linked) || {}).tag)}</button>` : ''}</span></span><span class="pp-dacts">${acts.join('')}</span></li>`;
+            return `<li class="pp-dstep"><span class="pp-dl">${ppChip(n, s)}<span><span class="pp-dt">${ppEsc(s.label)}${typeof ppHours === 'function' && ppHours(n, s.k) != null ? ` <span class="lp-muted">· ${ppHours(n, s.k)} h</span>` : ''}</span>${st.hint ? `<span class="pp-sub">${ppEsc(st.hint)}</span>` : ''}${st.linked && st.st !== 'done' ? `<button type="button" class="pp-link" data-ppgo="${ppEsc(st.linked)}">Open ${ppEsc((ppUI.byId.get(st.linked) || {}).tag)}</button>` : ''}</span></span><span class="pp-dacts">${acts.join('')}</span></li>`;
           }).join('')}</ul></div>`;
     }).join('');
     const hist = (ppUI.hist.get(n.id) || []).slice(0, 12);
@@ -397,11 +413,13 @@ async function ppAct(n, act, step) {
 
 function ppExport() {
     lpOpenExportPanel({ title: 'Export the progression', report: 'Power Flow Progression · ' + PP_SRC[ppUI.src], slug: 'power-flow-progression',
-        cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['now', 'Phase now'], ['next', 'Next step']].concat(PP_STEPS.map(s => [s.k, s.label])),
+        cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['now', 'Phase now'], ['next', 'Next step']].concat(PP_STEPS.map(s => [s.k, s.label]), PP_STEPS.map(s => ['h_' + s.k, s.label + ' hours']), PP_PHASES.map(p => ['ph_' + p.k, p.k + ' hours'])),
         filtered: () => ppFiltered(), all: () => ppUI.nodes.slice(),
         value: (n, k) => {
             if (k === 'now') return PP_NOW[ppNow(n).k][1];
             if (k === 'next') return ppNow(n).next;
+            if (k.startsWith('h_')) { const h = typeof ppHours === 'function' ? ppHours(n, k.slice(2)) : null; return h == null ? '' : h; }
+            if (k.startsWith('ph_')) return typeof ppPhaseHours === 'function' ? ppPhaseHours(n, k.slice(3)) || '' : '';
             const s = PP_STEPS.find(x => x.k === k);
             if (s) { const st = ppStep(n, s); return st.st === 'done' && !st.live ? 'Done' : st.text; }
             return n[k];
@@ -436,7 +454,7 @@ if (typeof schedBandActions === 'function') {
         _ppBand(viewType);
         if (viewType !== 'pfprogress') return;
         const box = document.getElementById('page-band-actions');
-        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="ppLoad(true)">Refresh</button><button type="button" class="btn btn-outline" onclick="ppExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>`;
+        if (box) box.innerHTML = `<button type="button" class="btn btn-outline" onclick="ppOpenMatrix()">Matrix template</button><button type="button" class="btn btn-outline" onclick="ppLoad(true)">Refresh</button><button type="button" class="btn btn-outline" onclick="ppExport()"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export</button>`;
     };
 }
 if (typeof updatePageBand === 'function') {
