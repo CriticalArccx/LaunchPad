@@ -457,7 +457,7 @@ body:has(#schedule-view.cal-edit-open) .hw-wrap { display: none !important; }
 /* Equipment List -> condensed rows. Line 1: asset and status. Line 2:
    location, each level's status and any gating issues. Tap a row for the
    asset's details (description, checklists, issues, next activity). */
-body .eq-ds .eq-table-box { overflow: visible !important; border-radius: 8px; }
+body .eq-ds .eq-table-box { overflow: visible !important; max-height: none !important; height: auto !important; border-radius: 8px; }
 body .eq-ds .eq-table,
 body .eq-ds .eq-table tbody { display: block !important; width: 100% !important; }
 body .eq-ds .eq-table thead { display: none !important; }
@@ -497,3 +497,103 @@ body #schedule-view .week-header { font-size: 15px !important; padding: 8px 12px
 body #schedule-view .date-header { font-size: 14px !important; padding: 8px 12px !important; min-height: 0 !important; }
 body #schedule-view #main-content-area .rows-container { padding: 6px !important; }
 body #schedule-view #main-content-area .cell-row { padding: 8px 10px !important; margin: 0 0 6px !important; }
+
+/* ---------- Tools box (lp-mobile-tools.js) ----------
+   The band shows the module's name and a "Search & filters" button. The
+   search, filters, view switch, stats and band buttons open below it. */
+body .lp-m-tools {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);
+  font: 600 13px/1 'Roboto', sans-serif;
+  cursor: pointer;
+}
+body .lp-m-tools[hidden] { display: none !important; }
+body .lp-m-tools .lp-m-tools-chev { transition: transform .15s ease; }
+body.lp-m-tools-open .lp-m-tools { border-color: var(--Arc-Green, #4ebd4f); background: var(--Arc-Green-tint, #eaf6ea); color: #22663b; }
+body.lp-m-tools-open .lp-m-tools .lp-m-tools-chev { transform: rotate(180deg); }
+body .lp-m-tools-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--Arc-Green, #4ebd4f); }
+body .lp-m-tools-dot[hidden] { display: none; }
+/* Closed: only the module's name and the button. */
+body:not(.lp-m-tools-open) .lp-page-band:has(.lp-m-tools:not([hidden])) .lp-band-actions { display: none !important; }
+body:not(.lp-m-tools-open) #app-body > [id$="-view"] :is(#sched-top, #sched-dock, .filter-dock, .lp-dist, .br-modes),
+body:not(.lp-m-tools-open) #app-body > [id$="-view"] .stats-grid:not(#db-ds .stats-grid) { display: none !important; }
+/* Open: the band's own buttons go on a second line. */
+body.lp-m-tools-open .lp-page-band { flex-wrap: wrap !important; }
+body.lp-m-tools-open .lp-band-actions { flex: 1 1 100%; justify-content: flex-end; }
+body.dark-mode .lp-m-tools { color: #f3f2ee; border-color: #55534d; }
+
+/* ---------- Schedule List on phones: cards per day (schedule-views.js) ---------- */
+body #sched-alt .sched-dc { display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 16px; }
+body .sched-dc-day { display: flex; flex-direction: column; gap: 6px; }
+body .sched-dc-head {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0; padding: 6px 2px;
+  background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee);
+  font: 600 14px/1.3 'Roboto', sans-serif; color: #358537;
+}
+body .sched-dc-day.today .sched-dc-head { color: #22663b; }
+body .sched-dc-card {
+  all: unset; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2px;
+  width: 100%; padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);
+  border-radius: 8px;
+  cursor: pointer;
+  font: 430 13px/1.35 'Roboto', sans-serif; color: #141718;
+  -webkit-tap-highlight-color: transparent;
+}
+body .sched-dc-card:active, body .sched-dc-card.sel { background: var(--Arc-Green-tint, #eaf6ea); border-color: var(--Arc-Green, #4ebd4f); }
+body .sched-dc-card:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
+body .sched-dc-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+body .sched-dc-time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+body .sched-dc-act { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .sched-dc-l1 .al-status { flex: none; max-width: 45%; font-size: 11.5px !important; }
+body .sched-dc-l1 .al-status__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body .sched-dc-l2, body .sched-dc-l3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .sched-dc-l2 { color: #4e4c46; }
+body .sched-dc-l3 { color: #6a675f; font-size: 12px; }
+body .sched-dc-more { margin: 4px 2px; font-size: 12px; }
+body.dark-mode .sched-dc-head { background: var(--dk-page, #141718); color: #7fd17f; }
+body.dark-mode .sched-dc-card { background: var(--dk-surface, #1c1f21); border-color: var(--dk-border, #35342f); color: #f3f2ee; }
+body.dark-mode .sched-dc-l2, body.dark-mode .sched-dc-l3 { color: #b2aea4; }
+
+/* The line panel fills the phone screen. */
+body #sched-drawer.drawer {
+  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+  width: 100% !important; max-width: none !important;
+  border-radius: 0 !important; z-index: 3000 !important;
+  padding-top: var(--lp-m-safe-t);
+  padding-bottom: var(--lp-m-safe-b);
+  box-sizing: border-box;
+}
+body:has(#sched-drawer.drawer:not([hidden])) .hw-wrap { display: none !important; }
+
+/* Equipment rows: each level on its own line, name on the left, status on
+   the right, cut with "…" instead of running off the screen. */
+body .eq-ds .eq-table .eq-c-lv {
+  flex: 1 1 100%;
+  display: grid !important;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+body .eq-ds .eq-table .eq-c-lv::before { white-space: normal; line-height: 1.25; }
+body .eq-ds .eq-table .eq-c-lv > * { justify-self: start; max-width: 100%; min-width: 0; }
+body .eq-ds .eq-table tbody .al-status { max-width: 100%; min-width: 0; box-sizing: border-box; }
+body .eq-ds .eq-table tbody .al-status__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+body .eq-ds .eq-table .eq-c-state { max-width: 55%; min-width: 0; }
+body .eq-ds .eq-table .eq-c-area { flex: 1 1 100%; }
+
+/* Phones: list boxes grow with the page instead of scrolling inside it. */
+body .eq-ds .view-box { max-height: none !important; }

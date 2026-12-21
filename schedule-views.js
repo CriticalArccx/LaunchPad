@@ -183,16 +183,50 @@ function schedRenderGantt(box) {
     box.onclick = e => { const g = e.target.closest('.g-row'); if (g) schedOpenLineById(g.dataset.id); };
 }
 
+// ---------- Phone List: read-only cards, one group per day ----------
+// The editable grid can't show a line on a phone screen, so on phones the
+// List view is these cards (ARC-837). Tapping one opens the line panel,
+// where it is edited as before.
+const SCHED_PHONE_MQ = window.matchMedia ? window.matchMedia('(max-width: 768px)') : null;
+function schedIsPhone() { return !!(SCHED_PHONE_MQ && SCHED_PHONE_MQ.matches); }
+const SCHED_DAY_CARD_MAX = 300;
+function schedRenderDayCards(box) {
+    const lines = schedFilteredLines(true);
+    const shown = lines.slice(0, SCHED_DAY_CARD_MAX);
+    const days = [];
+    shown.forEach(r => { const d = days[days.length - 1]; if (d && d.key === r.day_label) d.lines.push(r); else days.push({ key: r.day_label, lines: [r] }); });
+    const todayKey = schedDayKey(new Date());
+    const dayName = k => new Date(k + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    box.innerHTML = days.length ? `<div class="sched-dc">${days.map(d => `
+      <section class="sched-dc-day${d.key === todayKey ? ' today' : ''}" aria-label="${schedEsc(dayName(d.key))}">
+        <h3 class="sched-dc-head"><span>${schedEsc(dayName(d.key))}${d.key === todayKey ? ' · Today' : ''}</span><span class="kcol-n">${d.lines.length}</span></h3>
+        ${d.lines.map(r => {
+            const st = schedStateFrom(r.result, schedLineStatus(r));
+            const where = [r.asset, r.place].filter(Boolean).join(' · ');
+            return `<button type="button" class="sched-dc-card${schedSelectedRowId === 'row-wrapper-' + r.id ? ' sel' : ''}" data-id="${r.id}" aria-label="Open ${schedEsc(schedLineRef(r))} ${schedEsc(r.activity)}">
+              <span class="sched-dc-l1"><span class="sched-dc-time">${schedEsc(r.time || '')}</span><span class="sched-dc-act">${schedEsc(r.activity || r.asset || '')}</span>${schedBadgeHtml(st)}</span>
+              ${where ? `<span class="sched-dc-l2">${schedEsc(where)}</span>` : ''}
+              ${r.trade_partners ? `<span class="sched-dc-l3">${schedEsc(r.trade_partners)}</span>` : ''}
+            </button>`;
+        }).join('')}
+      </section>`).join('')}
+      ${lines.length > shown.length ? `<p class="lp-muted sched-dc-more">Showing the first ${shown.length} of ${lines.length} lines. Narrow the look-ahead, search or filters to see the rest.</p>` : ''}
+    </div>` : '<div class="lp-empty">No lines in this period.</div>';
+    box.onclick = e => { const b = e.target.closest('.sched-dc-card'); if (b) schedOpenLineById(b.dataset.id); };
+}
+
 // ---------- Switching ----------
 function schedRenderAltView(view) {
     const alt = document.getElementById('sched-alt');
     const listParts = ['.lp-list-banner', '#schedule-view .frozen-bar', '#main-content-area'];
-    const isList = view === 'list';
+    const dayCards = view === 'list' && schedIsPhone();
+    const isList = view === 'list' && !dayCards;
     listParts.forEach(sel => document.querySelectorAll(sel).forEach(el => { el.style.display = isList ? '' : 'none'; }));
     if (!alt) return;
     alt.hidden = isList;
     if (isList) { alt.innerHTML = ''; return; }
-    if (view === 'card') schedRenderCards(alt);
+    if (dayCards) schedRenderDayCards(alt);
+    else if (view === 'card') schedRenderCards(alt);
     else if (view === 'calendar') schedRenderCalendar(alt);
     else if (view === 'gantt') schedRenderGantt(alt);
 }
@@ -201,11 +235,15 @@ function schedRenderAltView(view) {
 const _schedRefreshTopBase = schedRefreshTop;
 schedRefreshTop = function () {
     _schedRefreshTopBase();
-    if (schedView && schedView !== 'list') schedRenderAltView(schedView);
+    if (schedView && (schedView !== 'list' || schedIsPhone())) schedRenderAltView(schedView);
 };
+// Turning a phone or resizing across the phone width swaps the List between
+// the cards and the editable grid.
+if (SCHED_PHONE_MQ && SCHED_PHONE_MQ.addEventListener) SCHED_PHONE_MQ.addEventListener('change', () => { if (schedView === 'list') schedRenderAltView('list'); });
 
 // Search narrows the Cards, Calendar and Gantt views too.
 window.addEventListener('load', () => {
     const q = document.getElementById('app-search-input');
-    if (q) q.addEventListener('input', () => { if (schedView !== 'list') schedRenderAltView(schedView); });
+    if (q) q.addEventListener('input', () => { if (schedView !== 'list' || schedIsPhone()) schedRenderAltView(schedView); });
+    if (schedIsPhone()) schedRenderAltView(schedView || 'list');
 });
