@@ -271,7 +271,7 @@ function brRenderBox(box) {
 function brViewHtml(list) {
     if (brUI.view === 'list') {
         return `<div class="view-box br-list"><table class="eq-table"><thead><tr><th>Asset</th><th>Activity</th><th>Contractor</th><th>Start</th><th>Finish</th><th>Status</th><th>Required for</th></tr></thead><tbody>${list.map(x => `
-          <tr data-br="${brEsc(x.id)}"${brUI.sel === x.id ? ' class="sel"' : ''}><td><span class="ref-pill">${brEsc(x.asset || '—')}</span></td><td>${brEsc(x.title)}${x.critical ? ' <span class="br-crit" title="On the critical path">Critical</span>' : ''}</td><td>${brEsc(x.contractor)}</td><td>${brEsc(brFmt(x.start))}</td><td>${brEsc(brFmt(x.end))}</td><td><span class="br-st">${brBadge(x)}${brChip(x)}</span></td><td>${brEsc(brFeeds(x.id).join(', '))}</td></tr>`).join('')}</tbody></table></div>`;
+          <tr data-br="${brEsc(x.id)}"${brUI.sel === x.id ? ' class="sel"' : ''}><td class="br-c-asset"><span class="ref-pill">${brEsc(x.asset || '—')}</span></td><td class="br-c-title">${brEsc(x.title)}${x.critical ? ' <span class="br-crit" title="On the critical path">Critical</span>' : ''}</td><td class="br-c-who">${brEsc(x.contractor)}</td><td class="br-c-start">${brEsc(brFmt(x.start))}</td><td class="br-c-end"${brFmt(x.end) === brFmt(x.start) ? ' data-same="1"' : ''}>${brEsc(brFmt(x.end))}</td><td class="br-c-st"><span class="br-st">${brBadge(x)}${brChip(x)}</span></td><td class="br-c-feeds">${brEsc(brFeeds(x.id).join(', '))}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (brUI.view === 'card') {
         const g = {}; BR_STATE_ORDER.forEach(k => { g[k] = []; });

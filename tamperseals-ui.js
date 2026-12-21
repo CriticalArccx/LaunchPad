@@ -199,7 +199,7 @@ function tsViewHtml(list) {
           ${aOpen ? Object.keys(assets).sort().map(s => {
             const sOpen = q || tsUI.open['s:' + a + '|' + s];
             return `<div><button type="button" class="grp-head ts-sub" aria-expanded="${!!sOpen}" data-tsopen="s:${tsEsc(a + '|' + s)}"><span class="caret${sOpen ? ' open' : ''}">›</span><span>${tsEsc(s)}</span><span class="lp-wk-count">${assets[s].length}</span></button>
-              ${sOpen ? `<div class="ts-table-wrap"><table class="eq-table ts-table"><thead><tr>${cols.map(c => `<th>${tsEsc(c.name)}</th>`).join('')}</tr></thead><tbody>${assets[s].map(r => `<tr data-seal="${tsEsc(r.id)}"${tsUI.sel === String(r.id) ? ' class="sel"' : ''}>${cols.map(c => `<td${c.id === 'inspectionNotes' || c.id === 'breakReason' ? ' class="ts-notes"' : ''}>${tsCell(r, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+              ${sOpen ? `<div class="ts-table-wrap"><table class="eq-table ts-table"><thead><tr>${cols.map(c => `<th>${tsEsc(c.name)}</th>`).join('')}</tr></thead><tbody>${assets[s].map(r => `<tr data-seal="${tsEsc(r.id)}"${tsUI.sel === String(r.id) ? ' class="sel"' : ''}>${cols.map(c => `<td data-c="${c.id}"${c.id === 'inspectionNotes' || c.id === 'breakReason' ? ' class="ts-notes"' : ''}>${tsCell(r, c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}</div>`;
         }).join('') : ''}</div>`;
     }).join('')}</div>`;
 }

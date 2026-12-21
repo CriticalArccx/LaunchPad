@@ -597,3 +597,41 @@ body .eq-ds .eq-table .eq-c-area { flex: 1 1 100%; }
 
 /* Phones: list boxes grow with the page instead of scrolling inside it. */
 body .eq-ds .view-box { max-height: none !important; }
+
+/* Bridge and Tamper Seals lists use the same phone rows as the Equipment
+   list (the shared .eq-ds .eq-table rules above): line 1 is the item and
+   its status, then its details. Nothing is shown twice. */
+body .eq-ds .eq-table tbody td:empty { display: none !important; }
+/* The Bridge: asset | status, then the activity, then dates and contractor.
+   One date when the activity starts and finishes the same day. */
+body .br-list .eq-table .br-c-asset { order: 1; flex: 1 1 0; min-width: 0; }
+body .br-list .eq-table .br-c-st { order: 2; flex: none; max-width: 60%; }
+body .br-list .eq-table .br-c-st .br-st { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+body .br-list .eq-table .br-c-title { order: 4; flex: 1 1 100%; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .br-list .eq-table .br-c-start { order: 5; font-size: 12px; color: #4e4c46; }
+body .br-list .eq-table .br-c-end { order: 6; font-size: 12px; color: #4e4c46; margin-left: -4px; }
+body .br-list .eq-table .br-c-end::before { content: '– '; }
+body .br-list .eq-table .br-c-end[data-same] { display: none !important; }
+body .br-list .eq-table .br-c-who { order: 7; flex: 1 1 0; min-width: 0; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .br-list .eq-table .br-c-who::before { content: '· '; }
+body .br-list .eq-table .br-c-feeds { display: none !important; }
+/* Tamper Seals: seal # and sub area | status, then inspection date and
+   sign-off (and break details for a broken seal). The asset and area are
+   the group headings, so the row leaves them out. */
+body .ts-table tbody tr::after { order: 4 !important; }
+body .ts-table td[data-c="assetName"],
+body .ts-table td[data-c="location"],
+body .ts-table td[data-c="inspectionNotes"],
+body .ts-table td[data-c="responsibleParty"] { display: none !important; }
+body .ts-table td[data-c="sealNumber"] { order: 1; flex: none; }
+body .ts-table td[data-c="subArea"] { order: 2; flex: 1 1 0; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table td[data-c="status"] { order: 3; flex: none; }
+body .ts-table td[data-c="inspectionDate"] { order: 5; font-size: 12px; color: #4e4c46; }
+body .ts-table td[data-c="signoff"] { order: 6; flex: 1 1 0; min-width: 0; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table td[data-c="signoff"]::before { content: '· '; }
+body .ts-table td[data-c="breakDate"] { order: 7; flex: 1 1 100%; font-size: 12px; color: #a32a2a; }
+body .ts-table td[data-c="breakDate"]::before { content: 'Broken '; font-weight: 600; }
+body .ts-table td[data-c="breakReason"] { order: 8; flex: 1 1 100%; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table-wrap { overflow: visible !important; }
+body.dark-mode .br-list .eq-table :is(.br-c-start, .br-c-end, .br-c-who),
+body.dark-mode .ts-table td:is([data-c="inspectionDate"], [data-c="signoff"], [data-c="breakReason"]) { color: #b2aea4; }
