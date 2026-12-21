@@ -19,6 +19,15 @@
 //   Ticks and N/A              launchpad_powerflow_progress, insert-only
 //                              (sync/power_flow_progress.sql); the newest
 //                              row per asset and step wins, undo is a new row
+// Two ways to work out the steps, chosen by each user (remembered per
+// project in this browser):
+//   CxAlloy  checklist and test steps are live from CxAlloy, as above.
+//   Generic  a baseline for before CxAlloy is populated: every step,
+//            checklists and testing included, is ticked by hand. Ticks made
+//            here stay; in CxAlloy mode they count only where CxAlloy has
+//            nothing for that step.
+// Until a user picks, it is CxAlloy when any drawing asset has checklists
+// or tests there, else Generic.
 // Off on every project until an admin turns it on in Settings > Modules.
 
 const PP_PHASES = [
@@ -43,6 +52,16 @@ const PP_NOW_ORDER = ['L1', 'L2', 'L3', 'L4', 'done'];
 const ppUI = { key: null, loading: false, error: '', needsSql: false, nodes: [], rows: [], q: '', now: '', section: '', type: '', filtersOpen: false, sel: null, note: '', byType: false, busy: false };
 const ppEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ppKey = v => String(v == null ? '' : v).trim().toUpperCase();
+const PP_SRC = { cx: 'CxAlloy', generic: 'Generic' };
+const ppSrcKey = () => 'lp_pp_src_' + (ppUI.key || '');
+function ppSrcDefault() {
+    return ppUI.nodes.some(n => ['1', '2', '3', '4', 'tests'].some(k => n.cx[k].length)) ? 'cx' : 'generic';
+}
+function ppSetSrc(v) {
+    ppUI.src = PP_SRC[v] ? v : 'cx';
+    try { localStorage.setItem(ppSrcKey(), ppUI.src); } catch (e) { /* private mode: this visit only */ }
+    ppUI.memo = new Map();
+}
 const ppCanEdit = () => window.userRole === 'admin' || window.userRole === 'editor';
 
 function ppPfHost() { return document.querySelector('#powerflow-view-container powerflow-view'); }
@@ -106,6 +125,9 @@ function ppBuild(el) {
         depth: depthOf(n, new Set([n.k])), cx: ppCx(n)
     })).sort((a, b) => (a.source || '~').localeCompare(b.source || '~') || a.depth - b.depth || a.tag.localeCompare(b.tag));
     ppUI.byId = new Map(ppUI.nodes.map(n => [n.id, n]));
+    let saved = null;
+    try { saved = localStorage.getItem(ppSrcKey()); } catch (e) { /* none */ }
+    ppUI.src = PP_SRC[saved] ? saved : ppSrcDefault();
     ppIndex();
 }
 
@@ -160,7 +182,10 @@ function ppStep(n, step, seen) {
     if (ppUI.memo.has(mk)) return ppUI.memo.get(mk);
     let out;
     if (ppIsNa(n.id, step)) out = { st: 'na', text: 'N/A', tickable: false };
-    else if (step.src === 'chk' || step.src === 'test') {
+    else if ((step.src === 'chk' || step.src === 'test') && ppUI.src === 'generic') {
+        const t = ppTicked(n.id, step);
+        out = { st: t ? 'done' : 'todo', text: t ? 'Done' : '—', tickable: true, hint: 'Generic baseline: ticked by hand' };
+    } else if (step.src === 'chk' || step.src === 'test') {
         const items = step.src === 'chk' ? n.cx[step.lv] : n.cx['4'].concat(n.cx.tests);
         if (items.length) {
             const d = items.filter(Boolean).length;
@@ -259,7 +284,9 @@ function ppRender() {
         </tr>`;
       }).join('')}</tbody></table></div>`;
     box.innerHTML = `<div class="stats-grid">${stats.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div></div>`).join('')}</div>${dist}
+      ${ppUI.src === 'generic' ? '<div class="banner" role="note"><span><strong>Generic baseline.</strong> Every step, checklists and testing included, is ticked by hand, for before CxAlloy is populated. Switch to CxAlloy when its checklists are in: ticks made here still count where CxAlloy has nothing for a step.</span></div>' : ''}
       <div class="filter-dock"><div class="lp-tb-row">
+        <div class="seg" role="group" aria-label="Steps from">${Object.keys(PP_SRC).map(k => `<button type="button" class="seg-btn${ppUI.src === k ? ' on' : ''}" aria-pressed="${ppUI.src === k}" data-ppsrc="${k}" title="${k === 'cx' ? 'Checklist and test steps live from CxAlloy' : 'Every step ticked by hand: a baseline before CxAlloy is populated'}">${PP_SRC[k]}</button>`).join('')}</div>
         <div style="flex: 1 1 220px; max-width: 360px;"><label for="pp-search" class="lp-sr">Search assets</label><input id="pp-search" class="input" type="search" placeholder="Search" value="${ppEsc(ppUI.q)}"></div>
         ${lpFilterButton('pp', nF, ppUI.filtersOpen)}
         <span class="lp-muted lp-count">${list.length} of ${all.length} assets</span>
@@ -276,6 +303,7 @@ function ppRender() {
 function ppWire(box) {
     box.onclick = e => {
         const t = e.target;
+        const sb = t.closest('[data-ppsrc]'); if (sb) { ppSetSrc(sb.dataset.ppsrc); ppRender(); const d = document.getElementById('sched-drawer'); if (ppUI.sel && d && !d.hidden) ppOpen(ppUI.sel); return; }
         if (t.closest('[data-ppfilters]')) { ppUI.filtersOpen = !ppUI.filtersOpen; ppRender(); return; }
         if (t.closest('[data-ppclear]')) { ppUI.now = ''; ppUI.section = ''; ppUI.type = ''; ppRender(); return; }
         const r = t.closest('[data-pp]'); if (r) { ppUI.sel = r.dataset.pp; ppRender(); ppOpen(ppUI.sel); }
@@ -319,7 +347,7 @@ function ppOpen(id) {
       <div class="al-card lp-drawer-card pp-drawer">
         <div class="lp-drawer-top"><span class="lbl">Progression</span><button type="button" class="icon-btn" aria-label="Close details" data-ppclose="1">${SCHED_ICON_X}</button></div>
         <div class="detail-band"><span class="lp-drawer-ref">${ppEsc(n.tag)}</span><h2>${ppEsc(n.title || n.type || n.tag)}</h2><div class="lp-drawer-badge">${ppBadge(PP_NOW[now.k][0], PP_NOW[now.k][1])}${now.next ? ` <span class="lp-muted">Next: ${ppEsc(now.next)}</span>` : ''}</div></div>
-        <dl class="lp-drawer-fields">${[['Type', n.type], ['Section', n.section], ['Fed from', n.fed || 'Source (no feeder)'], ['LaunchPad asset', n.assetName || 'Not matched'], ['CxAlloy', n.cx.found ? 'Checklists and tests found' : 'No CxAlloy asset found']].map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? ppEsc(v) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}</dl>
+        <dl class="lp-drawer-fields">${[['Type', n.type], ['Section', n.section], ['Fed from', n.fed || 'Source (no feeder)'], ['LaunchPad asset', n.assetName || 'Not matched'], ['Steps from', ppUI.src === 'generic' ? 'Generic baseline (all ticked by hand)' : 'CxAlloy'], ['CxAlloy', n.cx.found ? 'Checklists and tests found' : 'No CxAlloy asset found']].map(([k, v]) => `<div><dt>${k}</dt><dd>${v ? ppEsc(v) : '<span class="lp-muted">—</span>'}</dd></div>`).join('')}</dl>
         ${ppCanEdit() ? `<div class="lp-drawer-sec pp-opts">
             <label class="lp-form-lab" for="pp-note">Note for the log (optional)</label><input id="pp-note" class="input" type="text" maxlength="300" placeholder="Why, e.g. delivered pre-assembled" value="${ppEsc(ppUI.note)}">
             ${n.type && sameType > 1 ? `<label class="pp-check"><input type="checkbox" id="pp-bytype"${ppUI.byType ? ' checked' : ''}> Apply N/A changes to all ${sameType} ${ppEsc(n.type)} assets</label>` : ''}
@@ -368,7 +396,7 @@ async function ppAct(n, act, step) {
 }
 
 function ppExport() {
-    lpOpenExportPanel({ title: 'Export the progression', report: 'Power Flow Progression', slug: 'power-flow-progression',
+    lpOpenExportPanel({ title: 'Export the progression', report: 'Power Flow Progression · ' + PP_SRC[ppUI.src], slug: 'power-flow-progression',
         cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['now', 'Phase now'], ['next', 'Next step']].concat(PP_STEPS.map(s => [s.k, s.label])),
         filtered: () => ppFiltered(), all: () => ppUI.nodes.slice(),
         value: (n, k) => {
