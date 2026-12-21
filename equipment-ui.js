@@ -21,8 +21,11 @@
 const EQ_STATE_LABELS = { notStarted: 'Not delivered', partial: 'Delivered', inProgress: 'Installation in progress', success: 'Released', failure: 'On hold' };
 const EQ_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure'];
 const EQ_TONE_LABEL = { ok: 'Complete / closed', warn: 'Open', bad: 'Failed or blocking', info: 'Other status', none: 'None' };
-const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, source: 'live', sourceNote: '', view: 'checklists', q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
+const eqUI = { key: null, loading: false, rows: [], cfg: {}, eqByNorm: new Map(), syncedAt: null, source: 'live', sourceNote: '', view: eqPhoneDefaultView(), q: '', status: '', area: '', incOnly: false, f: {}, filtersOpen: false, groups: { L2: true, L3: true, L4: true, ISS: true }, open: {}, sel: null, error: '' };
 
+// Phones open on the List, shown as condensed rows (css/launchpad-mobile.css);
+// the Checklists grid is too wide for a phone screen.
+function eqPhoneDefaultView() { return window.matchMedia && window.matchMedia('(max-width: 768px)').matches ? 'list' : 'checklists'; }
 const eqNorm = s => String(s == null ? '' : s).toUpperCase().replace(/[\s_\-./]+/g, '');
 const eqEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -484,7 +487,7 @@ function eqViewHtml(list) {
     if (eqUI.view === 'list') {
         const lvs = eqLevels();
         return `<div class="view-box eq-table-box"><table class="eq-table"><thead><tr><th>Asset</th><th>Description</th><th>${eqEsc(eqAreaHead())}</th><th>Status</th>${lvs.map(l => `<th>${eqEsc(eqLvName(l))}</th>`).join('')}<th class="num">Open CHK</th><th class="num">Gating Issues</th><th class="num">Non-Gating Issues</th>${eqSchedOn() ? '<th>Next activity</th>' : ''}</tr></thead><tbody>
-          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</td><td>${eqEsc(r.title)}</td><td>${eqEsc(r.area)}</td><td>${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td>${lvs.map(l => `<td>${eqLvBadgeRow(r.row, l)}</td>`).join('')}<td class="num">${r.openChk}</td><td class="num">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num">${r.nonGating}</td>${eqSchedOn() ? `<td>${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td>` : ''}</tr>`).join('')}
+          ${list.map(r => `<tr data-asset="${eqEsc(r.ref)}"${eqUI.sel === r.ref ? ' class="sel"' : ''}><td class="eq-c-asset"><button type="button" class="mx-tag" data-asset="${eqEsc(r.ref)}">${eqEsc(r.ref)}</button>${eqAssetCx(r)}</td><td class="eq-c-desc">${eqEsc(r.title)}</td><td class="eq-c-area">${eqEsc(r.area)}</td><td class="eq-c-state">${eqBadge(r.state, EQ_STATE_LABELS[r.state])}</td>${lvs.map(l => `<td class="eq-c-lv" data-lv="${eqEsc(eqLvName(l))}">${eqLvBadgeRow(r.row, l)}</td>`).join('')}<td class="num eq-c-chk">${r.openChk}</td><td class="num eq-c-gat">${r.gating ? `<span class="cnt-chip alert">${r.gating}</span>` : '0'}</td><td class="num eq-c-ngat">${r.nonGating}</td>${eqSchedOn() ? `<td class="eq-c-next">${eqEsc(r.next) || '<span class="eq-na">—</span>'}</td>` : ''}</tr>`).join('')}
         </tbody></table></div>`;
     }
     if (eqUI.view === 'card') {

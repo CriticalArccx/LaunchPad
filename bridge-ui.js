@@ -22,7 +22,8 @@ const BR_STATE_LABELS = { notStarted: 'Planned', partial: 'Ready', inProgress: '
 function brStateLabel(x) { return x && x.rescheduled ? 'Failed / Rescheduled' : BR_STATE_LABELS[x && x.status]; }
 const BR_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure', 'closed'];
 const BR_DAY = 86400000;
-const brUI = { key: null, loading: false, items: [], results: {}, crit: {}, ms: null, msOn: false, msErr: '', mode: 'schedule', view: 'gantt', q: '', status: '', sel: null, cal: null, endMs: null, wpc: 1, req: 'req', error: '' };
+// Phones open on the List; the Gantt needs a wide screen.
+const brUI = { key: null, loading: false, items: [], results: {}, crit: {}, ms: null, msOn: false, msErr: '', mode: 'schedule', view: (window.matchMedia && window.matchMedia('(max-width: 768px)').matches ? 'list' : 'gantt'), q: '', status: '', sel: null, cal: null, endMs: null, wpc: 1, req: 'req', error: '' };
 const brEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brFmt = ms => ms == null ? '' : schedFmtDate(new Date(ms));
 const brDayStart = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
