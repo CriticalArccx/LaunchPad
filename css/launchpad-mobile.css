@@ -635,3 +635,25 @@ body .ts-table td[data-c="breakReason"] { order: 8; flex: 1 1 100%; font-size: 1
 body .ts-table-wrap { overflow: visible !important; }
 body.dark-mode .br-list .eq-table :is(.br-c-start, .br-c-end, .br-c-who),
 body.dark-mode .ts-table td:is([data-c="inspectionDate"], [data-c="signoff"], [data-c="breakReason"]) { color: #b2aea4; }
+
+/* Power Flow Progression rows (ARC-840): asset and phase on the first line,
+   fed-from under it, then the step chips in phase order. */
+body .pp-table thead { display: none !important; }
+body .pp-table tbody tr { display: flex !important; flex-wrap: wrap; align-items: flex-end; gap: 4px 3px; padding: 10px 12px; border-bottom: 1px solid #e4e1d9; }
+body .pp-table tbody td { display: block; padding: 0 !important; border: 0 !important; background: none !important; }
+body .pp-table .pp-c-asset { order: 1; flex: 1 1 0; min-width: 0; white-space: normal; }
+body .pp-table .pp-c-now { order: 2; flex: none; text-align: right; max-width: 55%; }
+body .pp-table .pp-c-fed { order: 3; flex: 1 1 100%; font-size: 12px; color: #6a675f; }
+body .pp-table .pp-c-fed:not([data-src])::before { content: 'Fed from '; }
+body .pp-table .pp-c-step { order: 4; flex: 1 1 0; min-width: 0; }
+body .pp-table .pp-c-step.pp-c-first { margin-left: 4px; }
+body .pp-table .pp-c-step[data-ph]::before { display: block; font-size: 10px; font-weight: 600; color: #8a877f; text-align: center; margin-bottom: 1px; }
+body .pp-table .pp-c-step:is(:nth-child(4), .pp-c-first)::before { content: attr(data-ph); }
+body .pp-table .pp-c-step:not(:nth-child(4)):not(.pp-c-first)::before { content: '\00a0'; }
+body .pp-table .pp-s { display: flex; width: 100%; min-width: 0; height: 26px; padding: 0 2px; font-size: 10.5px; overflow: hidden; }
+body .pp-table .pp-s > span { overflow: hidden; text-overflow: ellipsis; }
+body .pp-table .pp-s.pp-done:not(:has(path[d^="M11 2"])) svg { display: none; }
+body .pp-table .pp-s svg { flex: none; }
+body .pp-drawer .pp-dstep { flex-wrap: wrap; }
+body.dark-mode .pp-table tbody tr { border-bottom-color: #3a3d40; }
+body.dark-mode .pp-table .pp-c-fed { color: #b2aea4; }

@@ -14,6 +14,7 @@ from that project's Google Sheet and LaunchPad's own Supabase data.
 | Asset Tamper Seal Log | `tamperseal.html`, `tamperseal-view.js` |
 | Tamper Seal Request | `seal-form.html`, `seal-form-view.js` |
 | Power Flow Diagram (tab in LaunchPad, off until enabled in Settings; data in `sync/power_flow.sql`) | `powerflow-view.js` |
+| Power Flow Progression (tab in LaunchPad, off until enabled in Settings; each drawing asset through L1 to L4, ticks and N/A in `sync/power_flow_progress.sql`) | `pfprogress-ui.js` |
 
 ## 2. Stack
 
