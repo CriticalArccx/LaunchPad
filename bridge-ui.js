@@ -22,7 +22,8 @@ const BR_STATE_LABELS = { notStarted: 'Planned', partial: 'Ready', inProgress: '
 function brStateLabel(x) { return x && x.rescheduled ? 'Failed / Rescheduled' : BR_STATE_LABELS[x && x.status]; }
 const BR_STATE_ORDER = ['notStarted', 'partial', 'inProgress', 'success', 'failure', 'closed'];
 const BR_DAY = 86400000;
-const brUI = { key: null, loading: false, items: [], results: {}, crit: {}, ms: null, msOn: false, msErr: '', mode: 'schedule', view: 'gantt', q: '', status: '', sel: null, cal: null, endMs: null, wpc: 1, req: 'req', error: '' };
+// Phones open on the List; the Gantt needs a wide screen.
+const brUI = { key: null, loading: false, items: [], results: {}, crit: {}, ms: null, msOn: false, msErr: '', mode: 'schedule', view: (window.matchMedia && window.matchMedia('(max-width: 768px)').matches ? 'list' : 'gantt'), q: '', status: '', sel: null, cal: null, endMs: null, wpc: 1, req: 'req', error: '', range: 'upcoming' };
 const brEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const brFmt = ms => ms == null ? '' : schedFmtDate(new Date(ms));
 const brDayStart = ms => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -137,12 +138,15 @@ const BR_COLS = [
     ['feeds', 'Required for', x => brFeeds(x.id).join(', ') || 'No milestone']
 ];
 // Timeline range (Filters panel): the dates the Gantt shows; lines outside
-// it are left out of every view.
-const BR_RANGES = [['all', 'Whole plan'], ['2w', 'Next 2 weeks'], ['6w', 'Next 6 weeks'], ['3m', 'Next 3 months'], ['custom', 'Custom']];
+// it are left out of every view. The default is this week onwards; earlier
+// lines are one pick away (Whole plan or Custom).
+const BR_RANGE_DEFAULT = 'upcoming';
+const BR_RANGES = [['upcoming', 'From this week on'], ['all', 'Whole plan'], ['2w', 'Next 2 weeks'], ['6w', 'Next 6 weeks'], ['3m', 'Next 3 months'], ['custom', 'Custom']];
 function brRange() {
-    const r = brUI.range || 'all';
+    const r = brUI.range || BR_RANGE_DEFAULT;
     if (r === 'all') return null;
     const today = brDayStart(Date.now());
+    if (r === 'upcoming') return { lo: brDayStart(today - ((new Date(today).getDay() + 6) % 7) * BR_DAY), hi: Infinity };
     if (r === 'custom') {
         const lo = brUI.rFrom ? new Date(brUI.rFrom + 'T00:00').getTime() : today;
         const hi = brUI.rTo ? new Date(brUI.rTo + 'T00:00').getTime() : today + 27 * BR_DAY;
@@ -236,7 +240,7 @@ function brRenderBox(box) {
     }
     const list = brFiltered();
     brUI.cf = brUI.cf || {};
-    const nF = (brUI.status ? 1 : 0) + lpColCount(brUI.cf) + (brUI.critOnly ? 1 : 0) + (brUI.range && brUI.range !== 'all' ? 1 : 0);
+    const nF = (brUI.status ? 1 : 0) + lpColCount(brUI.cf) + (brUI.critOnly ? 1 : 0) + (brUI.range && brUI.range !== BR_RANGE_DEFAULT ? 1 : 0);
     const views = [['gantt', 'Gantt', '<path d="M2 4h6M5 8h7M8 12h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'], ['list', 'List', '<path d="M5 4h9M5 8h9M5 12h9M2 4h.01M2 8h.01M2 12h.01" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'], ['card', 'Cards', '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.5"/>'], ['calendar', 'Calendar', '<rect x="2" y="3" width="12" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>']];
     box.innerHTML = head + stats + `
       <div class="lp-dist">
@@ -253,7 +257,7 @@ function brRenderBox(box) {
           <span class="lp-muted lp-count">${list.length} of ${all.length} activities</span>
         </div>
         ${brUI.filtersOpen ? lpFilterPanel('br', `<label class="fl"><span class="lbl">Status</span><select id="br-status" class="input" style="width: auto; min-width: 180px;"><option value="">All statuses (${all.length})</option>${BR_STATE_ORDER.filter(k => n(k)).map(k => `<option value="${k}"${brUI.status === k ? ' selected' : ''}>${BR_STATE_LABELS[k]} (${n(k)})</option>`).join('')}</select></label>` +
-            `<label class="fl"><span class="lbl">Timeline</span><select id="br-range" class="input" style="width: auto; min-width: 160px;">${BR_RANGES.map(r => `<option value="${r[0]}"${(brUI.range || 'all') === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>` +
+            `<label class="fl"><span class="lbl">Timeline</span><select id="br-range" class="input" style="width: auto; min-width: 160px;">${BR_RANGES.map(r => `<option value="${r[0]}"${(brUI.range || BR_RANGE_DEFAULT) === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></label>` +
             (brUI.range === 'custom' ? `<label class="fl"><span class="lbl">From</span><input type="date" id="br-rfrom" class="input" value="${brEsc(brUI.rFrom || '')}"></label><label class="fl"><span class="lbl">To</span><input type="date" id="br-rto" class="input" value="${brEsc(brUI.rTo || '')}"></label>` : '') +
             `<label class="lp-chk fl" style="align-self: center;"><input type="checkbox" id="br-crit"${brUI.critOnly ? ' checked' : ''}> Critical path only</label>` +
             lpColFields('br', BR_COLS, all, brUI.cf), nF, `${list.length} of ${all.length} activities`) : ''}
@@ -267,7 +271,7 @@ function brRenderBox(box) {
 function brViewHtml(list) {
     if (brUI.view === 'list') {
         return `<div class="view-box br-list"><table class="eq-table"><thead><tr><th>Asset</th><th>Activity</th><th>Contractor</th><th>Start</th><th>Finish</th><th>Status</th><th>Required for</th></tr></thead><tbody>${list.map(x => `
-          <tr data-br="${brEsc(x.id)}"${brUI.sel === x.id ? ' class="sel"' : ''}><td><span class="ref-pill">${brEsc(x.asset || '—')}</span></td><td>${brEsc(x.title)}${x.critical ? ' <span class="br-crit" title="On the critical path">Critical</span>' : ''}</td><td>${brEsc(x.contractor)}</td><td>${brEsc(brFmt(x.start))}</td><td>${brEsc(brFmt(x.end))}</td><td><span class="br-st">${brBadge(x)}${brChip(x)}</span></td><td>${brEsc(brFeeds(x.id).join(', '))}</td></tr>`).join('')}</tbody></table></div>`;
+          <tr data-br="${brEsc(x.id)}"${brUI.sel === x.id ? ' class="sel"' : ''}><td class="br-c-asset"><span class="ref-pill">${brEsc(x.asset || '—')}</span></td><td class="br-c-title">${brEsc(x.title)}${x.critical ? ' <span class="br-crit" title="On the critical path">Critical</span>' : ''}</td><td class="br-c-who">${brEsc(x.contractor)}</td><td class="br-c-start">${brEsc(brFmt(x.start))}</td><td class="br-c-end"${brFmt(x.end) === brFmt(x.start) ? ' data-same="1"' : ''}>${brEsc(brFmt(x.end))}</td><td class="br-c-st"><span class="br-st">${brBadge(x)}${brChip(x)}</span></td><td class="br-c-feeds">${brEsc(brFeeds(x.id).join(', '))}</td></tr>`).join('')}</tbody></table></div>`;
     }
     if (brUI.view === 'card') {
         const g = {}; BR_STATE_ORDER.forEach(k => { g[k] = []; });
@@ -384,8 +388,9 @@ function brGanttWindow(ms) {
     const rg = brRange();
     const lo = Math.max(today, rg ? rg.lo : today);
     const later = ms.filter(m => m.t >= today);
-    let hi = rg ? rg.hi + BR_DAY : Math.max(lo + 28 * BR_DAY, ...brUI.items.map(x => x.end + BR_DAY), ...later.map(m => m.t + BR_DAY));
-    if (!rg && later.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
+    const fixedEnd = rg && isFinite(rg.hi);
+    let hi = fixedEnd ? rg.hi + BR_DAY : Math.max(lo + 28 * BR_DAY, ...brUI.items.map(x => x.end + BR_DAY), ...later.map(m => m.t + BR_DAY));
+    if (!fixedEnd && later.some(m => m.t > hi - 4 * BR_DAY)) hi += 7 * BR_DAY; // room for the last milestone's label
     return { day: false, lo, hi: Math.max(hi, lo + BR_DAY) };
 }
 function brGanttNavHtml(W, shown) {
@@ -543,7 +548,7 @@ function brWire(box) {
         const m = t.closest('[data-brmode]'); if (m) { brUI.mode = m.dataset.brmode; brRender(); return; }
         const v = t.closest('[data-brview]'); if (v) { brUI.view = v.dataset.brview; brRender(); return; }
         if (t.closest('[data-brfilters]')) { brUI.filtersOpen = !brUI.filtersOpen; brRender(); return; }
-        if (t.closest('[data-brclear]')) { brUI.status = ''; brUI.cf = {}; brUI.critOnly = false; brUI.range = 'all'; brRender(); return; }
+        if (t.closest('[data-brclear]')) { brUI.status = ''; brUI.cf = {}; brUI.critOnly = false; brUI.range = BR_RANGE_DEFAULT; brRender(); return; }
         const be = t.closest('[data-bre]'); if (be && typeof brEditAction === 'function') { brEditAction(be.dataset.bre, be.dataset); return; }
         const bl = t.closest('[data-brlink]');
         if (bl && brUI.edit && typeof brEditAction === 'function') {

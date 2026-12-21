@@ -278,6 +278,8 @@ body.chrome-dark #dark-mode-toggle .lp-sun { display: inline; }
 }
 .lp-band-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lp-band-actions:empty { display: none; }
+/* The phone tools-box button (lp-mobile-tools.js); shown by css/launchpad-mobile.css. */
+.lp-m-tools { display: none; }
 
 /* ---------- Help button (one style on every screen) ---------- */
 #launchpad-help-btn,

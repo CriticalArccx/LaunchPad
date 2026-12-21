@@ -308,3 +308,330 @@ body:has(#schedule-view.cal-edit-open) #schedule-help-widget { display: none !im
 body.dark-mode #main-content-area .cell-row { background: var(--neutrals-darkmode-Surface, #1c1f21) !important; border-color: var(--neutrals-darkmode-Border, #35342f) !important; }
 body.dark-mode #main-content-area .cell-row > [data-col-index="2"] { -webkit-text-fill-color: var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4); }
 body.dark-mode #main-content-area .cell-row:active { background: var(--neutrals-darkmode-Page, #141718) !important; }
+
+/* ==========================================================================
+ * Compact phone layout: the content gets the screen.
+ * Before this, the header, page band, stat cards and a sticky filter dock
+ * took about 770px of an 844px-tall phone. Now the only fixed chrome is a
+ * 48px header, a slim title line and the bottom nav. Stats, filters and the
+ * view switch scroll away with the content (scroll up to reach them).
+ * Rules use a `body` prefix and !important to win over the module CSS.
+ * ========================================================================== */
+:root { --lp-m-nav: 54px; }
+
+/* Header: one 48px row. Project logo on the left; dark mode and avatar on
+   the right. The "LaunchPad" name and the CriticalArc logo are hidden. */
+body .header {
+  flex-wrap: nowrap !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: calc(4px + var(--lp-m-safe-t)) 10px 4px !important;
+  gap: 8px !important;
+}
+body .header-left { flex: 1 1 auto !important; min-width: 0; gap: 8px !important; }
+body .header .lp-brand { min-height: 40px; }
+body .header .lp-brand img,
+body .header-left img#main-header-logo { height: 32px !important; max-width: 45vw !important; }
+body .header .lp-brand-name { display: none !important; }
+/* With no project logo, keep the product name, but small. */
+body .header .lp-brand:not(:has(img[src]:not([src=""]))) .lp-brand-name { display: inline !important; font-size: 17px !important; }
+body .header-right {
+  order: 0;
+  flex: 0 0 auto !important;
+  gap: 4px !important;
+  overflow: visible;
+}
+body #alternate-header-img { display: none !important; }
+body #dark-mode-toggle { min-height: 40px; min-width: 40px; width: 40px; height: 40px; }
+body .header .lp-avatar { width: 32px; height: 32px; font-size: 12px; }
+
+/* Page band: one slim line with the title and any buttons. */
+body .lp-page-band {
+  flex-wrap: nowrap !important;
+  margin: 6px 10px 0 !important;
+  padding: 4px 6px 4px 12px !important;
+  gap: 8px !important;
+  min-height: 40px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  box-shadow: inset 0 -2px 0 var(--Arc-Green, #4ebd4f) !important;
+}
+body .lp-page-band .lp-band-main { flex: 1 1 auto; min-width: 0; }
+body .lp-page-band .lp-mod-tile,
+body .lp-page-band .lp-band-desc { display: none !important; }
+body .lp-page-band h1 { font-size: 15px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .lp-band-actions { flex-wrap: nowrap !important; gap: 4px !important; flex: none; }
+body .lp-band-actions .btn {
+  min-height: 32px !important;
+  height: 32px;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+  gap: 4px !important;
+}
+
+/* Module tops: less padding around the stats and filters. */
+body .lp-sched-top { padding: 6px 10px 0 !important; gap: 8px !important; }
+body .eq-ds { padding: 6px 10px 12px !important; }
+
+/* Stat cards: one row that scrolls sideways, small type, no footnotes. */
+body .lp-ds .stats-grid {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  margin: 0 !important;
+}
+body .lp-ds .stats-grid::-webkit-scrollbar { display: none; }
+body .lp-ds .stats-grid .al-card {
+  flex: 0 0 auto;
+  display: block !important;
+  min-width: 96px;
+  max-width: 150px;
+  padding: 6px 10px !important;
+  border-radius: 8px;
+}
+body .lp-ds .stats-grid .al-stat__label { font-size: 9.5px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .lp-ds .stats-grid .al-stat__value { margin-top: 0 !important; font-size: 18px !important; line-height: 1.25 !important; }
+body .lp-ds .stats-grid .al-stat__unit { font-size: 14px !important; }
+body .lp-ds .stats-grid .al-stat__source { display: none !important; }
+/* Status bar and legend: thin bar, legend on one line that scrolls. */
+body .lp-ds .lp-dist { gap: 4px !important; }
+body .lp-ds .lp-dist-bar { height: 6px !important; }
+body .lp-ds .lp-dist-legend {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px 12px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap;
+}
+body .lp-ds .lp-dist-legend::-webkit-scrollbar { display: none; }
+
+/* Filter dock: scrolls away with the page (it was sticky and about 350px
+   tall on a phone). Controls are 34px tall and sit side by side. */
+body .filter-dock {
+  position: static !important;
+  box-shadow: none !important;
+  gap: 6px !important;
+  margin: 0 -10px !important;
+  padding: 6px 10px !important;
+}
+body .filter-dock .lp-tb-row { gap: 6px !important; row-gap: 6px !important; }
+body .filter-dock .seg { padding: 2px !important; gap: 2px !important; }
+body .filter-dock .seg-btn { min-height: 30px !important; padding: 0 10px !important; font-size: 13px !important; }
+body .filter-dock .btn { min-height: 34px !important; height: 34px; padding: 0 10px !important; font-size: 13px !important; }
+body .filter-dock .input,
+body .filter-dock select { min-height: 34px !important; height: 34px; font-size: 16px; }
+body .filter-dock .fr-nav,
+body .filter-dock .icon-btn { min-height: 34px !important; min-width: 34px !important; height: 34px; width: 34px; }
+/* Phones open lines in the editor, so the grid-editing hint and the big-screen
+   Present mode are left out. */
+body #schedule-view .lp-list-banner,
+body #sched-dock button[onclick^="schedOpenPresent"] { display: none !important; }
+/* Schedule: views on their own row, then search, then Filters with the
+   look-ahead. The dock is not inside a padded box, so no negative margin. */
+body #sched-dock { margin: 0 !important; }
+body #sched-dock #sched-views { flex: 1 1 100%; }
+body #sched-dock .fb-find { display: grid !important; grid-template-columns: minmax(0, 1fr) auto auto auto !important; flex: 1 1 200px; min-width: 0; width: auto !important; }
+body #sched-dock .fb-find .input { width: 100% !important; min-width: 0; }
+body #sched-dock .lp-la { flex: 1 1 100%; }
+/* Filters is icon-only here (its count badge still shows) so it fits beside search. */
+body #sched-dock #sched-filter-btn { font-size: 0 !important; padding: 0 9px !important; gap: 4px !important; }
+body #sched-dock #sched-filter-btn .fbadge { font-size: 11.5px; }
+body #sched-dock #sched-filter-btn { flex: none; }
+body #sched-dock .lp-la { gap: 6px !important; flex-wrap: nowrap; }
+body #sched-dock #sched-window-text { font-size: 12px !important; white-space: nowrap; }
+
+/* Bottom nav: a little shorter. */
+body #sidebar .nav-item { min-height: var(--lp-m-nav) !important; padding: 4px 6px !important; min-width: 72px !important; }
+body #sidebar .nav-icon { font-size: 18px !important; }
+
+/* Help button: smaller, tucked into the corner. */
+body .hw-wrap { right: 10px !important; bottom: calc(var(--lp-m-nav) + var(--lp-m-safe-b) + 10px) !important; }
+body .hw-btn { width: 40px !important; height: 40px !important; }
+body:has(#filter-sidebar.mobile-open) .hw-wrap,
+body:has(#schedule-view.cal-edit-open) .hw-wrap { display: none !important; }
+
+/* Equipment List -> condensed rows. Line 1: asset and status. Line 2:
+   location, each level's status and any gating issues. Tap a row for the
+   asset's details (description, checklists, issues, next activity). */
+body .eq-ds .eq-table-box { overflow: visible !important; max-height: none !important; height: auto !important; border-radius: 8px; }
+body .eq-ds .eq-table,
+body .eq-ds .eq-table tbody { display: block !important; width: 100% !important; }
+body .eq-ds .eq-table thead { display: none !important; }
+body .eq-ds .eq-table tbody tr {
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--neutrals-lightmode-light-mode-Border, #e7e5df);
+}
+body .eq-ds .eq-table tbody td { display: block; padding: 0 !important; border: 0 !important; font-size: 13px; }
+body .eq-ds .eq-table tbody tr::after { content: ''; order: 3; flex: 0 0 100%; height: 0; }
+body .eq-ds .eq-table .eq-c-asset { order: 1; flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .eq-ds .eq-table .eq-c-asset .mx-tag { white-space: nowrap; }
+body .eq-ds .eq-table .eq-c-state { order: 2; flex: none; }
+body .eq-ds .eq-table .eq-c-area { order: 4; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); font-size: 12px; margin-right: 4px; }
+body .eq-ds .eq-table .eq-c-lv { order: 5; display: inline-flex; align-items: center; gap: 4px; }
+body .eq-ds .eq-table .eq-c-lv::before { content: attr(data-lv); font: 600 10.5px/1 'Roboto', sans-serif; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); }
+body .eq-ds .eq-table .eq-c-gat { order: 6; display: inline-flex; align-items: center; gap: 4px; }
+body .eq-ds .eq-table .eq-c-gat::before { content: 'Gating'; font: 600 10.5px/1 'Roboto', sans-serif; color: var(--neutrals-lightmode-light-mode-Textsecondary, #6a675f); }
+body .eq-ds .eq-table .eq-c-gat:not(:has(.cnt-chip)),
+body .eq-ds .eq-table .eq-c-desc,
+body .eq-ds .eq-table .eq-c-chk,
+body .eq-ds .eq-table .eq-c-ngat,
+body .eq-ds .eq-table .eq-c-next { display: none !important; }
+body .eq-ds .eq-table .eq-c-area:empty { display: none; }
+body.dark-mode .eq-ds .eq-table .eq-c-area,
+body.dark-mode .eq-ds .eq-table .eq-c-lv::before,
+body.dark-mode .eq-ds .eq-table .eq-c-gat::before { color: #b2aea4; }
+body .eq-ds .eq-table tbody .al-status { font-size: 11.5px !important; padding: 1px 8px !important; min-height: 0 !important; gap: 4px !important; }
+body .eq-ds .eq-table tbody .al-status__icon { width: 11px !important; height: 11px !important; }
+
+/* Schedule weeks and days: shorter headers so more lines fit. */
+body #schedule-view .week-container { margin: 6px 0 !important; }
+body #schedule-view .week-header { font-size: 15px !important; padding: 8px 12px !important; min-height: 0 !important; }
+body #schedule-view .date-header { font-size: 14px !important; padding: 8px 12px !important; min-height: 0 !important; }
+body #schedule-view #main-content-area .rows-container { padding: 6px !important; }
+body #schedule-view #main-content-area .cell-row { padding: 8px 10px !important; margin: 0 0 6px !important; }
+
+/* ---------- Tools box (lp-mobile-tools.js) ----------
+   The band shows the module's name and a "Search & filters" button. The
+   search, filters, view switch, stats and band buttons open below it. */
+body .lp-m-tools {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--neutrals-lightmode-light-mode-Borderstrong, #b2aea4);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neutrals-lightmode-light-mode-Textprimary, #141718);
+  font: 600 13px/1 'Roboto', sans-serif;
+  cursor: pointer;
+}
+body .lp-m-tools[hidden] { display: none !important; }
+body .lp-m-tools .lp-m-tools-chev { transition: transform .15s ease; }
+body.lp-m-tools-open .lp-m-tools { border-color: var(--Arc-Green, #4ebd4f); background: var(--Arc-Green-tint, #eaf6ea); color: #22663b; }
+body.lp-m-tools-open .lp-m-tools .lp-m-tools-chev { transform: rotate(180deg); }
+body .lp-m-tools-dot { width: 8px; height: 8px; border-radius: 9999px; background: var(--Arc-Green, #4ebd4f); }
+body .lp-m-tools-dot[hidden] { display: none; }
+/* Closed: only the module's name and the button. */
+body:not(.lp-m-tools-open) .lp-page-band:has(.lp-m-tools:not([hidden])) .lp-band-actions { display: none !important; }
+body:not(.lp-m-tools-open) #app-body > [id$="-view"] :is(#sched-top, #sched-dock, .filter-dock, .lp-dist, .br-modes),
+body:not(.lp-m-tools-open) #app-body > [id$="-view"] .stats-grid:not(#db-ds .stats-grid) { display: none !important; }
+/* Open: the band's own buttons go on a second line. */
+body.lp-m-tools-open .lp-page-band { flex-wrap: wrap !important; }
+body.lp-m-tools-open .lp-band-actions { flex: 1 1 100%; justify-content: flex-end; }
+body.dark-mode .lp-m-tools { color: #f3f2ee; border-color: #55534d; }
+
+/* ---------- Schedule List on phones: cards per day (schedule-views.js) ---------- */
+body #sched-alt .sched-dc { display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 16px; }
+body .sched-dc-day { display: flex; flex-direction: column; gap: 6px; }
+body .sched-dc-head {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 0; padding: 6px 2px;
+  background: var(--neutrals-lightmode-light-mode-Page, #f3f2ee);
+  font: 600 14px/1.3 'Roboto', sans-serif; color: #358537;
+}
+body .sched-dc-day.today .sched-dc-head { color: #22663b; }
+body .sched-dc-card {
+  all: unset; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 2px;
+  width: 100%; padding: 8px 10px;
+  background: #ffffff;
+  border: 1px solid var(--neutrals-lightmode-light-mode-Border, #d6d3cb);
+  border-radius: 8px;
+  cursor: pointer;
+  font: 430 13px/1.35 'Roboto', sans-serif; color: #141718;
+  -webkit-tap-highlight-color: transparent;
+}
+body .sched-dc-card:active, body .sched-dc-card.sel { background: var(--Arc-Green-tint, #eaf6ea); border-color: var(--Arc-Green, #4ebd4f); }
+body .sched-dc-card:focus-visible { outline: 2px solid var(--Arc-Green, #4ebd4f); outline-offset: 2px; }
+body .sched-dc-l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+body .sched-dc-time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+body .sched-dc-act { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .sched-dc-l1 .al-status { flex: none; max-width: 45%; font-size: 11.5px !important; }
+body .sched-dc-l1 .al-status__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body .sched-dc-l2, body .sched-dc-l3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .sched-dc-l2 { color: #4e4c46; }
+body .sched-dc-l3 { color: #6a675f; font-size: 12px; }
+body .sched-dc-more { margin: 4px 2px; font-size: 12px; }
+body.dark-mode .sched-dc-head { background: var(--dk-page, #141718); color: #7fd17f; }
+body.dark-mode .sched-dc-card { background: var(--dk-surface, #1c1f21); border-color: var(--dk-border, #35342f); color: #f3f2ee; }
+body.dark-mode .sched-dc-l2, body.dark-mode .sched-dc-l3 { color: #b2aea4; }
+
+/* The line panel fills the phone screen. */
+body #sched-drawer.drawer {
+  top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+  width: 100% !important; max-width: none !important;
+  border-radius: 0 !important; z-index: 3000 !important;
+  padding-top: var(--lp-m-safe-t);
+  padding-bottom: var(--lp-m-safe-b);
+  box-sizing: border-box;
+}
+body:has(#sched-drawer.drawer:not([hidden])) .hw-wrap { display: none !important; }
+
+/* Equipment rows: each level on its own line, name on the left, status on
+   the right, cut with "…" instead of running off the screen. */
+body .eq-ds .eq-table .eq-c-lv {
+  flex: 1 1 100%;
+  display: grid !important;
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+body .eq-ds .eq-table .eq-c-lv::before { white-space: normal; line-height: 1.25; }
+body .eq-ds .eq-table .eq-c-lv > * { justify-self: start; max-width: 100%; min-width: 0; }
+body .eq-ds .eq-table tbody .al-status { max-width: 100%; min-width: 0; box-sizing: border-box; }
+body .eq-ds .eq-table tbody .al-status__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+body .eq-ds .eq-table .eq-c-state { max-width: 55%; min-width: 0; }
+body .eq-ds .eq-table .eq-c-area { flex: 1 1 100%; }
+
+/* Phones: list boxes grow with the page instead of scrolling inside it. */
+body .eq-ds .view-box { max-height: none !important; }
+
+/* Bridge and Tamper Seals lists use the same phone rows as the Equipment
+   list (the shared .eq-ds .eq-table rules above): line 1 is the item and
+   its status, then its details. Nothing is shown twice. */
+body .eq-ds .eq-table tbody td:empty { display: none !important; }
+/* The Bridge: asset | status, then the activity, then dates and contractor.
+   One date when the activity starts and finishes the same day. */
+body .br-list .eq-table .br-c-asset { order: 1; flex: 1 1 0; min-width: 0; }
+body .br-list .eq-table .br-c-st { order: 2; flex: none; max-width: 60%; }
+body .br-list .eq-table .br-c-st .br-st { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+body .br-list .eq-table .br-c-title { order: 4; flex: 1 1 100%; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .br-list .eq-table .br-c-start { order: 5; font-size: 12px; color: #4e4c46; }
+body .br-list .eq-table .br-c-end { order: 6; font-size: 12px; color: #4e4c46; margin-left: -4px; }
+body .br-list .eq-table .br-c-end::before { content: '– '; }
+body .br-list .eq-table .br-c-end[data-same] { display: none !important; }
+body .br-list .eq-table .br-c-who { order: 7; flex: 1 1 0; min-width: 0; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .br-list .eq-table .br-c-who::before { content: '· '; }
+body .br-list .eq-table .br-c-feeds { display: none !important; }
+/* Tamper Seals: seal # and sub area | status, then inspection date and
+   sign-off (and break details for a broken seal). The asset and area are
+   the group headings, so the row leaves them out. */
+body .ts-table tbody tr::after { order: 4 !important; }
+body .ts-table td[data-c="assetName"],
+body .ts-table td[data-c="location"],
+body .ts-table td[data-c="inspectionNotes"],
+body .ts-table td[data-c="responsibleParty"] { display: none !important; }
+body .ts-table td[data-c="sealNumber"] { order: 1; flex: none; }
+body .ts-table td[data-c="subArea"] { order: 2; flex: 1 1 0; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table td[data-c="status"] { order: 3; flex: none; }
+body .ts-table td[data-c="inspectionDate"] { order: 5; font-size: 12px; color: #4e4c46; }
+body .ts-table td[data-c="signoff"] { order: 6; flex: 1 1 0; min-width: 0; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table td[data-c="signoff"]::before { content: '· '; }
+body .ts-table td[data-c="breakDate"] { order: 7; flex: 1 1 100%; font-size: 12px; color: #a32a2a; }
+body .ts-table td[data-c="breakDate"]::before { content: 'Broken '; font-weight: 600; }
+body .ts-table td[data-c="breakReason"] { order: 8; flex: 1 1 100%; font-size: 12px; color: #6a675f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body .ts-table-wrap { overflow: visible !important; }
+body.dark-mode .br-list .eq-table :is(.br-c-start, .br-c-end, .br-c-who),
+body.dark-mode .ts-table td:is([data-c="inspectionDate"], [data-c="signoff"], [data-c="breakReason"]) { color: #b2aea4; }

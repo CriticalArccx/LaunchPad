@@ -16,7 +16,7 @@
 // milestones' insert-only versions), so every rule stays the same: changes
 // stay pending in The Bridge until "Publish to Schedule".
 
-Object.assign(brUI, { edit: false, multi: new Set(), range: 'all', rFrom: '', rTo: '', critOnly: false });
+Object.assign(brUI, { edit: false, multi: new Set(), range: BR_RANGE_DEFAULT, rFrom: '', rTo: '', critOnly: false });
 
 const brEl = () => brHost();
 function brCanEdit() { const el = brEl(); return !!(el && el._supabase && !el.isViewerRole); }
