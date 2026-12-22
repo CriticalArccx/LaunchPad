@@ -299,7 +299,7 @@ function ppRender() {
           ${PP_STEPS.map((s, i) => `<td class="pp-c-step${i && PP_STEPS[i - 1].phase !== s.phase ? ' pp-c-first' : ''}" data-ph="${s.phase}">${ppChip(n, s)}</td>`).join('')}
         </tr>`;
       }).join('')}</tbody></table></div>`;
-    box.innerHTML = `<div class="stats-grid">${stats.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div></div>`).join('')}</div>${dist}
+    box.innerHTML = `<div class="stats-grid">${stats.map(s => `<div class="al-card al-stat"><div class="al-stat__label">${s[0]}</div><div class="al-stat__value">${s[1]}</div></div>`).join('')}</div>${dist}${typeof ppStaffHtml === 'function' ? ppStaffHtml() : ''}
       ${ppUI.src === 'generic' ? '<div class="banner" role="note"><span><strong>Generic baseline.</strong> Every step, checklists and testing included, is ticked by hand, for before CxAlloy is populated. Switch to CxAlloy when its checklists are in: ticks made here still count where CxAlloy has nothing for a step.</span></div>' : ''}
       <div class="filter-dock"><div class="lp-tb-row">
         <div class="seg" role="group" aria-label="Steps from">${Object.keys(PP_SRC).map(k => `<button type="button" class="seg-btn${ppUI.src === k ? ' on' : ''}" aria-pressed="${ppUI.src === k}" data-ppsrc="${k}" title="${k === 'cx' ? 'Checklist and test steps live from CxAlloy' : 'Every step ticked by hand: a baseline before CxAlloy is populated'}">${PP_SRC[k]}</button>`).join('')}</div>
@@ -319,6 +319,8 @@ function ppRender() {
 function ppWire(box) {
     box.onclick = e => {
         const t = e.target;
+        const sm = t.closest('[data-ppstaffmode]'); if (sm) { ppStaffUI.mode = sm.dataset.ppstaffmode; ppRender(); return; }
+        if (t.closest('[data-ppstaffedit]')) { ppOpenStaffing(); return; }
         const sb = t.closest('[data-ppsrc]'); if (sb) { ppSetSrc(sb.dataset.ppsrc); ppRender(); const d = document.getElementById('sched-drawer'); if (ppUI.sel && d && !d.hidden) ppOpen(ppUI.sel); return; }
         if (t.closest('[data-ppfilters]')) { ppUI.filtersOpen = !ppUI.filtersOpen; ppRender(); return; }
         if (t.closest('[data-ppclear]')) { ppUI.now = ''; ppUI.section = ''; ppUI.type = ''; ppRender(); return; }
@@ -353,7 +355,7 @@ function ppOpen(id) {
             if (st.st !== 'na' && st.tickable) acts.push(ppTicked(n.id, s) ? btn('open', s.k, 'Undo') : btn('done', s.k, 'Mark done', 'btn-primary'));
             if (st.st === 'na') { if (!pna || (own && own.state === 'na')) acts.push(btn('applies', s.k, 'Applies')); }
             else acts.push(btn('na', s.k, 'N/A', 'btn-ghost'));
-            return `<li class="pp-dstep"><span class="pp-dl">${ppChip(n, s)}<span><span class="pp-dt">${ppEsc(s.label)}${typeof ppHours === 'function' && ppHours(n, s.k) != null ? ` <span class="lp-muted">· ${ppHours(n, s.k)} h</span>` : ''}</span>${st.hint ? `<span class="pp-sub">${ppEsc(st.hint)}</span>` : ''}${st.linked && st.st !== 'done' ? `<button type="button" class="pp-link" data-ppgo="${ppEsc(st.linked)}">Open ${ppEsc((ppUI.byId.get(st.linked) || {}).tag)}</button>` : ''}</span></span><span class="pp-dacts">${acts.join('')}</span></li>`;
+            return `<li class="pp-dstep"><span class="pp-dl">${ppChip(n, s)}<span><span class="pp-dt">${ppEsc(s.label)}${typeof ppHours === 'function' && ppHours(n, s.k) != null ? ` <span class="lp-muted">· ${ppHours(n, s.k)} h${ppCxa(n, s.k) ? ` · ${ppCxa(n, s.k)} CxA` : ''}</span>` : ''}</span>${st.hint ? `<span class="pp-sub">${ppEsc(st.hint)}</span>` : ''}${st.linked && st.st !== 'done' ? `<button type="button" class="pp-link" data-ppgo="${ppEsc(st.linked)}">Open ${ppEsc((ppUI.byId.get(st.linked) || {}).tag)}</button>` : ''}</span></span><span class="pp-dacts">${acts.join('')}</span></li>`;
           }).join('')}</ul></div>`;
     }).join('');
     const hist = (ppUI.hist.get(n.id) || []).slice(0, 12);
@@ -413,11 +415,12 @@ async function ppAct(n, act, step) {
 
 function ppExport() {
     lpOpenExportPanel({ title: 'Export the progression', report: 'Power Flow Progression · ' + PP_SRC[ppUI.src], slug: 'power-flow-progression',
-        cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['now', 'Phase now'], ['next', 'Next step']].concat(PP_STEPS.map(s => [s.k, s.label]), PP_STEPS.map(s => ['h_' + s.k, s.label + ' hours']), PP_PHASES.map(p => ['ph_' + p.k, p.k + ' hours'])),
+        cols: [['tag', 'Tag'], ['title', 'Description'], ['type', 'Type'], ['section', 'Section'], ['fed', 'Fed from'], ['now', 'Phase now'], ['next', 'Next step']].concat(PP_STEPS.map(s => [s.k, s.label]), PP_STEPS.map(s => ['h_' + s.k, s.label + ' hours']), PP_STEPS.map(s => ['c_' + s.k, s.label + ' CxA people']), PP_PHASES.map(p => ['ph_' + p.k, p.k + ' hours'])),
         filtered: () => ppFiltered(), all: () => ppUI.nodes.slice(),
         value: (n, k) => {
             if (k === 'now') return PP_NOW[ppNow(n).k][1];
             if (k === 'next') return ppNow(n).next;
+            if (k.startsWith('c_')) { const c = typeof ppCxa === 'function' ? ppCxa(n, k.slice(2)) : null; return c == null ? '' : c; }
             if (k.startsWith('h_')) { const h = typeof ppHours === 'function' ? ppHours(n, k.slice(2)) : null; return h == null ? '' : h; }
             if (k.startsWith('ph_')) return typeof ppPhaseHours === 'function' ? ppPhaseHours(n, k.slice(3)) || '' : '';
             const s = PP_STEPS.find(x => x.k === k);

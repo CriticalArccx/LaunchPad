@@ -523,7 +523,7 @@ body .lp-m-tools-dot { width: 8px; height: 8px; border-radius: 9999px; backgroun
 body .lp-m-tools-dot[hidden] { display: none; }
 /* Closed: only the module's name and the button. */
 body:not(.lp-m-tools-open) .lp-page-band:has(.lp-m-tools:not([hidden])) .lp-band-actions { display: none !important; }
-body:not(.lp-m-tools-open) #app-body > [id$="-view"] :is(#sched-top, #sched-dock, .filter-dock, .lp-dist, .br-modes),
+body:not(.lp-m-tools-open) #app-body > [id$="-view"] :is(#sched-top, #sched-dock, .filter-dock, .lp-dist, .br-modes, .pp-staff),
 body:not(.lp-m-tools-open) #app-body > [id$="-view"] .stats-grid:not(#db-ds .stats-grid) { display: none !important; }
 /* Open: the band's own buttons go on a second line. */
 body.lp-m-tools-open .lp-page-band { flex-wrap: wrap !important; }

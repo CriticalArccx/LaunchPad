@@ -14,6 +14,17 @@
 // is required, which on an Asset row undoes its type's N. A phase's hours are
 // its own "Lx hours" if set, else the sum of its required steps' hours.
 //
+// CxA staffing (pfprogress-staff.js): each phase and step also has a
+// "CxA people" column (blank or 0: not a CxA activity); its CxA hours are
+// its hours × CxA people. Setting rows (Scope "Setting", with the Setting,
+// Value and From date columns at the end) hold:
+//   CxA available           Value = people, From date = from when; one row
+//                           per change, e.g. 3 from Jan 5, 5 from Feb 2
+//   Hours per CxA per day   Value = hours (8 if not set)
+//   L1 done by ... L4 done by   Value = the phase's target date
+// An upload with no Setting rows keeps the current settings; an admin can
+// also edit them in LaunchPad, which saves a new matrix with them.
+//
 // Feeding stays with Power Flow: "Fed from" is filled in from the drawing as
 // a reference, and an upload that differs is flagged, not applied.
 //
@@ -30,18 +41,28 @@ const ppLow = v => String(v == null ? '' : v).trim().toLowerCase();
 function ppMxCols() {
     const cols = [['Scope', 'scope'], ['Asset tag', 'tag'], ['Type', 'type'], ['Description', 'desc'], ['Section', 'section'], ['Fed from (from Power Flow, for reference)', 'fed']];
     PP_PHASES.forEach(p => {
-        cols.push([p.k + ' required', 'req', 'phase_' + p.k], [p.k + ' hours', 'hours', 'phase_' + p.k]);
-        p.steps.forEach(s => cols.push([s.label + ' required', 'req', s.k], [s.label + ' hours', 'hours', s.k]));
+        cols.push([p.k + ' required', 'req', 'phase_' + p.k], [p.k + ' hours', 'hours', 'phase_' + p.k], [p.k + ' CxA people', 'cxa', 'phase_' + p.k]);
+        p.steps.forEach(s => cols.push([s.label + ' required', 'req', s.k], [s.label + ' hours', 'hours', s.k], [s.label + ' CxA people', 'cxa', s.k]));
     });
+    cols.push(['Setting', 'set'], ['Value', 'val'], ['From date', 'from']);
     return cols;
 }
 const ppMxNorm = h => ppLow(h).replace(/\(.*?\)/g, '').replace(/[^a-z0-9]/g, '');
 
+// Setting rows: [name, key]. Targets are target_L1 ... target_L4.
+const PP_SETTINGS = [['CxA available', 'available'], ['Hours per CxA per day', 'hpd']].concat(PP_PHASES.map(p => [p.k + ' done by', 'target_' + p.k]));
 function ppMatrixSet(row) {
     ppMx.imp = row || null;
     ppMx.byTag = new Map();
     ppMx.byType = new Map();
+    ppMx.settings = { available: [], hpd: null, target: {} };
     ((row && row.rows) || []).forEach(r => {
+        if (r.scope === 'setting') {
+            if (r.key === 'available' && r.from && typeof r.value === 'number') ppMx.settings.available.push({ from: r.from, value: r.value });
+            else if (r.key === 'hpd' && typeof r.value === 'number') ppMx.settings.hpd = r.value;
+            else if (/^target_L[1-4]$/.test(r.key) && r.value) ppMx.settings.target[r.key.slice(7)] = r.value;
+            return;
+        }
         if (r.scope === 'asset' && r.tag) ppMx.byTag.set(ppKey(r.tag), r);
         else if (r.scope === 'type' && r.type) ppMx.byType.set(ppLow(r.type), r);
     });
@@ -65,6 +86,10 @@ function ppMatrixNa(n, step) {
     // when the asset says nothing about that step itself.
     return ph === false || st === false ? { state: 'na', created_at: ppMx.imp.created_at, id: 0, matrix: true } : null;
 }
+function ppCxa(n, stepKey) {
+    const v = ppMx.imp ? ppMxGet(n, 'cxa', stepKey) : null;
+    return typeof v === 'number' ? v : null;
+}
 function ppHours(n, stepKey) {
     const h = ppMx.imp ? ppMxGet(n, 'hours', stepKey) : null;
     return typeof h === 'number' ? h : null;
@@ -81,18 +106,19 @@ function ppPhaseHours(n, phase) {
 }
 // Hours still to do: required steps not done, or a whole phase's own hours
 // while any of its steps is not done (when it has no step hours).
-function ppHoursLeft(nodes) {
+// cxa: count CxA person-hours (hours × CxA people) instead of hours.
+function ppPhaseLeft(n, phase, cxa) {
     if (!ppMx.imp) return 0;
-    let left = 0;
-    nodes.forEach(n => PP_PHASES.forEach(p => {
-        const steps = p.steps.map(s => [s, ppStep(n, Object.assign({ phase: p.k }, s))]);
-        const open = steps.filter(([, st]) => st.st !== 'done' && st.st !== 'na');
-        if (!open.length) return;
-        const stepHours = steps.some(([s]) => ppHours(n, s.k) != null);
-        if (stepHours) open.forEach(([s]) => { left += ppHours(n, s.k) || 0; });
-        else left += ppHours(n, 'phase_' + p.k) || 0;
-    }));
-    return left;
+    const p = PP_PHASES.find(x => x.k === phase);
+    const steps = p.steps.map(s => [s, ppStep(n, Object.assign({ phase }, s))]);
+    const open = steps.filter(([, st]) => st.st !== 'done' && st.st !== 'na');
+    if (!open.length) return 0;
+    const w = k => cxa ? (ppCxa(n, k) || 0) : 1;
+    if (steps.some(([s]) => ppHours(n, s.k) != null)) return open.reduce((sum, [s]) => sum + (ppHours(n, s.k) || 0) * w(s.k), 0);
+    return (ppHours(n, 'phase_' + phase) || 0) * w('phase_' + phase);
+}
+function ppHoursLeft(nodes) {
+    return nodes.reduce((sum, n) => sum + PP_PHASES.reduce((s2, p) => s2 + ppPhaseLeft(n, p.k, false), 0), 0);
 }
 
 // ---------- The template ----------
@@ -100,8 +126,13 @@ function ppHoursLeft(nodes) {
 function ppMxRows() {
     const cols = ppMxCols();
     const yn = v => v === true ? 'Y' : (v === false ? 'N' : '');
-    const cell = (r, c) => c[1] === 'req' ? yn(r.req && r.req[c[2]]) : (c[1] === 'hours' ? (r.hours && r.hours[c[2]] != null ? String(r.hours[c[2]]) : '') : (r[c[1]] || ''));
+    const cell = (r, c) => c[1] === 'req' ? yn(r.req && r.req[c[2]]) : ((c[1] === 'hours' || c[1] === 'cxa') ? (r[c[1]] && r[c[1]][c[2]] != null ? String(r[c[1]][c[2]]) : '') : (r[c[1]] || ''));
     const out = [cols.map(c => c[0])];
+    const st = ppMx.settings || { available: [], target: {} };
+    const setRow = (name, val, from) => cols.map(c => c[1] === 'scope' ? 'Setting' : (c[1] === 'set' ? name : (c[1] === 'val' ? (val == null ? '' : String(val)) : (c[1] === 'from' ? (from || '') : ''))));
+    (st.available.length ? st.available : [{ from: '', value: '' }]).forEach(a => out.push(setRow('CxA available', a.value, a.from)));
+    out.push(setRow('Hours per CxA per day', st.hpd != null ? st.hpd : 8));
+    PP_PHASES.forEach(p => out.push(setRow(p.k + ' done by', st.target[p.k] || '')));
     const types = [...new Set(ppUI.nodes.map(n => n.type).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     ppMx.byType.forEach(r => { if (!types.some(t => ppLow(t) === ppLow(r.type))) types.push(r.type); });
     types.forEach(t => {
@@ -133,6 +164,20 @@ async function ppMxCopy() {
 }
 
 // ---------- Upload ----------
+
+// A date cell as yyyy-mm-dd: 2027-01-05, or 1/5/2027 and 1/5/27 (month
+// first, as Google Sheets writes US dates). Anything else: ''.
+function ppDate(v) {
+    const t = String(v == null ? '' : v).trim();
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+    let y, mo, d;
+    if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+    else if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(t))) { mo = +m[1]; d = +m[2]; y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; }
+    else return '';
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    if (dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return '';
+    return dt.toISOString().slice(0, 10);
+}
 
 // CSV (quoted fields) or tab-separated rows pasted from a sheet.
 function ppMxParse(text) {
@@ -170,7 +215,7 @@ function ppMxCheck(text) {
     const seen = new Map();
     grid.slice(1).forEach((cells, i) => {
         const line = i + 2;
-        const r = { req: {}, hours: {} };
+        const r = { req: {}, hours: {}, cxa: {} };
         map.forEach((c, j) => {
             if (!c) return;
             const v = String(cells[j] == null ? '' : cells[j]).trim();
@@ -179,16 +224,37 @@ function ppMxCheck(text) {
                 if (/^(y|yes|true|1|x|required)$/i.test(v)) r.req[c[2]] = true;
                 else if (/^(n|no|false|0|n\/?a|not required)$/i.test(v)) r.req[c[2]] = false;
                 else res.warn.push(`Row ${line}: "${c[0]}" is "${v}"; use Y or N. Left blank.`);
-            } else if (c[1] === 'hours') {
+            } else if (c[1] === 'hours' || c[1] === 'cxa') {
                 if (!v) return;
-                const h = Number(v.replace(/\s*(h|hr|hrs|hours?)$/i, '').replace(',', '.'));
-                if (isFinite(h) && h >= 0) r.hours[c[2]] = Math.round(h * 100) / 100;
-                else res.warn.push(`Row ${line}: "${c[0]}" is "${v}"; use a number of hours. Left blank.`);
+                const h = Number(v.replace(/\s*(h|hr|hrs|hours?|people|ppl)$/i, '').replace(',', '.'));
+                if (isFinite(h) && h >= 0) r[c[1]][c[2]] = Math.round(h * 100) / 100;
+                else res.warn.push(`Row ${line}: "${c[0]}" is "${v}"; use a number${c[1] === 'cxa' ? ' of people' : ' of hours'}. Left blank.`);
             } else if (c[1] !== 'scope' || v) r[c[1]] = v;
         });
-        const scope = /^a/i.test(r.scope || '') ? 'asset' : (/^t/i.test(r.scope || '') ? 'type' : (r.tag ? 'asset' : (r.type ? 'type' : '')));
+        const scope = /^a/i.test(r.scope || '') ? 'asset' : (/^t/i.test(r.scope || '') ? 'type' : (/^s/i.test(r.scope || '') ? 'setting' : (r.tag ? 'asset' : (r.type ? 'type' : ''))));
         if (!scope) return;
-        const out = { scope, tag: scope === 'asset' ? ppKey(r.tag) : '', type: r.type || '', req: r.req, hours: r.hours };
+        if (scope === 'setting') {
+            res.hasSettings = true;
+            const def = PP_SETTINGS.find(x => ppMxNorm(x[0]) === ppMxNorm(r.set));
+            if (!def) { if (r.set) res.warn.push(`Row ${line}: setting "${r.set}" isn't one of: ${PP_SETTINGS.map(x => x[0]).join(', ')}. Left out.`); return; }
+            if (!r.val) return;
+            if (def[1] === 'available' || def[1] === 'hpd') {
+                const num = Number(String(r.val).replace(',', '.'));
+                if (!isFinite(num) || num < 0 || (def[1] === 'hpd' && (num <= 0 || num > 24))) { res.warn.push(`Row ${line}: "${def[0]}" is "${r.val}"; use a number. Left out.`); return; }
+                if (def[1] === 'available') {
+                    const from = ppDate(r.from);
+                    if (!from) { res.warn.push(`Row ${line}: "CxA available" needs a From date (e.g. 2027-01-05). Left out.`); return; }
+                    res.rows.push({ scope: 'setting', key: 'available', value: num, from });
+                } else res.rows.push({ scope: 'setting', key: 'hpd', value: num });
+            } else {
+                const d = ppDate(r.val);
+                if (!d) { res.warn.push(`Row ${line}: "${def[0]}" is "${r.val}"; use a date (e.g. 2027-03-01). Left out.`); return; }
+                res.rows = res.rows.filter(x => !(x.scope === 'setting' && x.key === def[1]));
+                res.rows.push({ scope: 'setting', key: def[1], value: d });
+            }
+            return;
+        }
+        const out = { scope, tag: scope === 'asset' ? ppKey(r.tag) : '', type: r.type || '', req: r.req, hours: r.hours, cxa: r.cxa };
         if (scope === 'asset') {
             if (!out.tag) { res.warn.push(`Row ${line}: an Asset row with no asset tag, left out.`); return; }
             const n = ppUI.byId && ppUI.byId.get(out.tag);
@@ -207,9 +273,15 @@ function ppMxCheck(text) {
         seen.set(k, line);
         res.rows.push(out);
     });
+    // No Setting rows in this upload: keep the current staffing and targets.
+    if (!res.hasSettings && ppMx.imp) {
+        const kept = (ppMx.imp.rows || []).filter(r => r.scope === 'setting');
+        if (kept.length) { res.rows = res.rows.concat(kept); res.warn.push('No Setting rows in this sheet, so CxA staffing and target dates stay as they are.'); }
+    }
+    res.settings = res.rows.filter(r => r.scope === 'setting').length;
     res.types = res.rows.filter(r => r.scope === 'type').length;
     res.assets = res.rows.filter(r => r.scope === 'asset').length;
-    if (!res.rows.length) res.err = 'No Type or Asset rows found.';
+    if (!res.rows.length) res.err = 'No Type, Asset or Setting rows found.';
     return res;
 }
 
@@ -248,7 +320,7 @@ function ppOpenMatrix() {
     const current = imp ? `Uploaded ${ppEsc(new Date(imp.created_at).toLocaleString())} by ${ppEsc(imp.imported_by)} · ${imp.row_count} rows${imp.file_name ? ' · ' + ppEsc(imp.file_name) : ''}` : 'No matrix uploaded yet: every step is required and no hours are set.';
     const preview = c ? (c.err ? `<div class="banner" role="alert"><span>${ppEsc(c.err)}</span></div>` : `
         <div class="lp-drawer-sec"><span class="lbl">Check</span>
-          <p style="margin: 4px 0;">${c.types} type row${c.types === 1 ? '' : 's'} and ${c.assets} asset row${c.assets === 1 ? '' : 's'} ready to save. Saving replaces the current matrix; the old one stays in the history.</p>
+          <p style="margin: 4px 0;">${c.types} type row${c.types === 1 ? '' : 's'}, ${c.assets} asset row${c.assets === 1 ? '' : 's'} and ${c.settings} setting${c.settings === 1 ? '' : 's'} ready to save. Saving replaces the current matrix; the old one stays in the history.</p>
           ${c.warn.length ? `<ul class="pp-hist">${c.warn.slice(0, 40).map(w => `<li>${ppEsc(w)}</li>`).join('')}${c.warn.length > 40 ? `<li>and ${c.warn.length - 40} more</li>` : ''}</ul>` : '<p class="lp-muted" style="margin: 0;">No problems found.</p>'}
           <label class="lp-form-lab" for="ppmx-note" style="margin-top: 8px;">Note (optional)</label><input id="ppmx-note" class="input" maxlength="300" value="${ppEsc(ppMx.note)}">
           <div class="lp-drawer-actions"><button type="button" class="btn btn-primary" data-ppmx="save"${ppMx.busy ? ' disabled' : ''}>${ppMx.busy ? 'Saving…' : 'Save matrix'}</button><button type="button" class="btn btn-outline" data-ppmx="cancel">Cancel</button></div>
@@ -263,6 +335,8 @@ function ppOpenMatrix() {
             <li><strong>Type</strong> rows set the default for every asset of that type. <strong>Asset</strong> rows override it; leave a cell blank to keep the type's value.</li>
             <li>For each phase and step: <strong>required</strong> is Y or N (blank is required), <strong>hours</strong> is a number. N marks it N/A. A phase's hours are its own "hours" cell, or else the sum of its steps.</li>
             <li>N/A marked by hand in LaunchPad stays. "Applies" pressed after an upload undoes that upload's N for that asset.</li>
+            <li><strong>CxA people</strong> is how many CxA individuals a phase or step needs (blank or 0: not a CxA activity). Its CxA hours are its hours × CxA people.</li>
+            <li><strong>Setting</strong> rows, at the top, hold CxA staffing: "CxA available" (Value = people, From date = from when; one row per change), "Hours per CxA per day", and each phase's "done by" target date. A sheet with no Setting rows keeps the current ones.</li>
             <li>"Fed from" is from the drawing, for reference. Feeding is changed in Power Flow.</li>
             <li>${admin ? 'In Google Sheets, File > Download > Comma-separated values, then upload it here, or paste the rows.' : 'A project admin uploads the filled sheet.'}</li>
           </ol>

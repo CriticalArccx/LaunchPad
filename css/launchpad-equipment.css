@@ -404,3 +404,12 @@ body.dark-mode .pp-s.pp-active { background: #3d3216; color: #f0d68a; border-col
 body.dark-mode .pp-ds .pp-table tbody tr:hover td { background: #1f2224; }
 body.dark-mode .pp-ds .pp-table tbody tr.sel td { background: #1d3a26; }
 body.dark-mode .pp-ds .pp-sub, body.dark-mode .pp-drawer .pp-sub, body.dark-mode .pp-ds .pp-legend { color: #b2aea4; }
+.pp-ds .pp-staff { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pp-ds .pp-staff-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.pp-ds .pp-staff-h h3 { margin: 0; font-size: 16px; font-weight: 600; margin-right: auto; }
+.pp-ds .pp-staff-s, .pp-ds .pp-staff-f { margin: 0; font-size: 12px; }
+.pp-ds .pp-staff-b { overflow-x: auto; }
+.pp-ds .pp-staff-t td, .pp-ds .pp-staff-t th { white-space: nowrap; }
+.pp-ds .pp-staff-t .num { text-align: right; }
+.pp-drawer .pp-strow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.pp-drawer .pp-strow .input { width: auto; }
