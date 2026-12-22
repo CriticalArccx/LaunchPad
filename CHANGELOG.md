@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.77.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.76.0...v1.77.0) (2026-12-22)
+
+
+### Features
+
+* **ARC-840:** choose CxAlloy or a generic baseline for the progression ([abf5c3f](https://github.com/CriticalArccx/LaunchPad/commit/abf5c3f17f3f51f3eaaca53c1640cc3cfeba6d33))
+* **ARC-840:** CxA staffing in the progression, with a slippage view ([995b02b](https://github.com/CriticalArccx/LaunchPad/commit/995b02ba83a72411176fa5a1eb2bb4859d1b505f))
+* **ARC-840:** Power Flow Progression module, off until enabled in Settings ([df810ee](https://github.com/CriticalArccx/LaunchPad/commit/df810eef863c198f7e4c68e7803f3057af7f2872))
+* **ARC-840:** Power Flow Progression module, off until enabled in Settings ([6175330](https://github.com/CriticalArccx/LaunchPad/commit/617533073b98692f1f6354c9541aa1d4186c3f80))
+* **ARC-840:** progression matrix template for phases, steps and hours ([8110067](https://github.com/CriticalArccx/LaunchPad/commit/811006735e60c72e6f4186e2edf54eb7a01d7b69))
+
 ## [1.76.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.75.3...v1.76.0) (2026-12-21)
 
 
