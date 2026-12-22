@@ -744,7 +744,8 @@ async function stSetSource(v) {
 const ST_NAV_MODS = [
     ['schedule', 'schedule', 'Schedule'], ['equipment', 'equipment', 'Equipment Tracker'], ['attributes', 'attributes', 'Asset Attributes'],
     ['dashboard', 'dashboard', 'Dashboard'], ['bridge', 'bridge', 'The Bridge'], ['tamperSeals', 'tamperseals', 'Tamper Seals'],
-    ['sealForm', 'sealform', 'Seal Form'], ['feedback', 'feedback', 'Feedback'], ['powerFlow', 'powerflow', 'Power Flow']
+    ['sealForm', 'sealform', 'Seal Form'], ['feedback', 'feedback', 'Feedback'], ['powerFlow', 'powerflow', 'Power Flow'],
+    ['pfProgress', 'pfprogress', 'Power Flow Progression']
 ];
 const stAppCfg = () => (typeof appConfig === 'object' && appConfig) || { sidebar: {}, bridgeFeatures: {} };
 function stNavInit(force) {
