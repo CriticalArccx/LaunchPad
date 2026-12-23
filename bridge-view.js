@@ -3485,8 +3485,19 @@ export class BridgeView extends HTMLElement {
         return { overall: 'All Activities', zone: 'Zone', area: 'Area', asset_type: 'Asset Type', contractor: 'Contractor', type: 'Type' }[g] || 'Group';
     }
 
+    // Every row gets the same strip, so it is built once and reused until
+    // anything it depends on changes (ARC-875: building it per row was a
+    // large share of drawing a big schedule).
     gridlinesHtml() {
         const todayStr = new Date().toDateString();
+        const key = [this.TIMELINE_START && new Date(this.TIMELINE_START).getTime(), this.TIMELINE_DAYS, this.isOverviewZoom, this.DAY_WIDTH,
+            (this.includedDays || []).join(','), (this.blackoutDates || []).join(','), todayStr].join('|');
+        if (this._gridlinesCache && this._gridlinesCache.key === key) return this._gridlinesCache.html;
+        const html = this._gridlinesHtmlBuild(todayStr);
+        this._gridlinesCache = { key, html };
+        return html;
+    }
+    _gridlinesHtmlBuild(todayStr) {
         let html = '';
         if (this.isOverviewZoom) {
             // Overview's header groups by month (see buildGanttHeaderHtml())
@@ -4092,8 +4103,32 @@ export class BridgeView extends HTMLElement {
         });
 
         let paths = svg.querySelector('defs').outerHTML;
+        // Built once per draw (ARC-875): looking each item up, and listing
+        // every bar as an obstacle, once per link made a large schedule
+        // take seconds to draw. Obstacles are only needed for links that
+        // change lane, and only bars that could ever push the trunk (in
+        // the band between the two bars, and not wholly to the left of
+        // it) are passed on, in their original order, so the line drawn
+        // is the same.
+        const itemById = new Map();
+        this.DATA.items.forEach(i => { if (!itemById.has(i.id)) itemById.set(i.id, i); }); // first wins, as find() did
+        const rectList = Object.keys(rectById).map((id, k) => ({ id, k, r: rectById[id] })).sort((a, b) => a.r.top - b.r.top);
+        const rectTops = rectList.map(x => x.r.top);
+        const tallest = rectList.reduce((m, x) => Math.max(m, x.r.bottom - x.r.top), 0);
+        const obstaclesFor = (predId, succId, topY, midY, startX, succLeftX) => {
+            const lo = Math.min(topY, midY) - 1, hi = Math.max(topY, midY) + 1, minRight = Math.min(startX, succLeftX) - 1;
+            let a = 0, b = rectTops.length;
+            while (a < b) { const m = (a + b) >> 1; if (rectTops[m] < lo - tallest) a = m + 1; else b = m; }
+            const out = [];
+            for (let j = a; j < rectList.length && rectList[j].r.top <= hi; j++) {
+                const x = rectList[j];
+                if (x.id === predId || x.id === succId || x.r.bottom < lo || x.r.right < minRight) continue;
+                out.push(x);
+            }
+            return out.sort((p, q) => p.k - q.k).map(x => x.r);
+        };
         Object.keys(rectById).forEach(succId => {
-            const succItem = this.DATA.items.find(i => i.id === succId) || (this._ganttMsById && this._ganttMsById.get(succId));
+            const succItem = itemById.get(succId) || (this._ganttMsById && this._ganttMsById.get(succId));
             if (!succItem || !succItem.predecessor_ids) return;
             const toMilestone = !!succItem._milestone;
             succItem.predecessor_ids.forEach(predId => {
@@ -4111,10 +4146,6 @@ export class BridgeView extends HTMLElement {
                 // way as routing between two lanes in one row — just using
                 // every other rendered item as a potential obstacle instead
                 // of only same-row ones.
-                const obstacles = Object.keys(rectById)
-                    .filter(id => id !== predId && id !== succId)
-                    .map(id => rectById[id]);
-
                 let d;
                 if (Math.abs(predRect.midY - succRect.midY) < 1) {
                     // same lane — the chain just continues, draw a short direct line
@@ -4123,6 +4154,7 @@ export class BridgeView extends HTMLElement {
                     // different lane — branch down from the predecessor's bottom
                     // edge through a shared vertical trunk into the successor
                     const dropX = Math.max(predRect.left + 4, Math.min(predRect.left + 10, predRect.right - 4));
+                    const obstacles = obstaclesFor(predId, succId, predRect.bottom, succRect.midY, dropX, succRect.left);
                     const trunkX = this.pickTrunkX(dropX, predRect.bottom, succRect.left, succRect.midY, obstacles);
                     d = this.branchConnectorPath(predRect.left, predRect.right, predRect.bottom, trunkX, succRect.left, succRect.midY);
                 }
@@ -4984,7 +5016,10 @@ export class BridgeView extends HTMLElement {
     // day finishes, not just the first one. Returns the resulting array
     // [day1, day2, ..., dayY] (or [item] unchanged if duration is 1 day
     // or less — nothing to split).
-    async splitItemIntoDays(item) {
+    // opts.deferRedirect (bulk add, ARC-875): leave pointing other items'
+    // links at the last day to the caller, which does it for every split
+    // in one pass instead of scanning all items once per split.
+    async splitItemIntoDays(item, opts) {
         const totalDays = Math.round((parseFloat(item.duration_hours) || 24) / 24);
         if (totalDays <= 1) return [item];
 
@@ -5032,6 +5067,7 @@ export class BridgeView extends HTMLElement {
         }
 
         const lastDayId = days[days.length - 1].id;
+        if (opts && opts.deferRedirect) return days;
         const dayIds = new Set(days.map(d => d.id));
         for (const other of this.DATA.items) {
             if (dayIds.has(other.id) || !(other.predecessor_ids || []).includes(originalId)) continue;
@@ -5608,7 +5644,7 @@ export class BridgeView extends HTMLElement {
                 : (r.predLinkIndex === undefined || r.predLinkIndex === null ? [] : [r.predLinkIndex]);
             if (!linkPositions.length) continue;
             const succId = insertedIds[i];
-            const succItem = this.DATA.items.find(x => x.id === succId);
+            const succItem = succId ? this.DATA.items.find(x => x.id === succId) : null;
             if (!succItem) continue;
             succItem.predecessor_ids = succItem.predecessor_ids || [];
             for (const pos of linkPositions) {
@@ -5632,15 +5668,37 @@ export class BridgeView extends HTMLElement {
         // links above are resolved) so splitItemIntoDays()'s own
         // redirect-to-last-day step has something real to find and
         // redirect, rather than running before any link into it exists.
+        // ARC-875: lookups by id, link redirects done in one pass after all
+        // the splits, and the pending list saved once, so a large import
+        // doesn't freeze the page. Same end result as splitting one by one.
+        const byId = new Map();
+        this.DATA.items.forEach(x => { if (!byId.has(x.id)) byId.set(x.id, x); });
         const pendingItems = [];
+        const chains = []; // { orig, last, days: Set } in split order
         for (const id of insertedIds) {
             if (!id) continue;
-            const it = this.DATA.items.find(x => x.id === id);
+            const it = byId.get(id);
             if (!it) continue;
-            const days = it.duration_hours > 24 ? await this.splitItemIntoDays(it) : [it];
+            const days = it.duration_hours > 24 ? await this.splitItemIntoDays(it, { deferRedirect: true }) : [it];
+            if (days.length > 1) chains.push({ orig: it.id, last: days[days.length - 1].id, days: new Set(days.map(d => d.id)) });
             pendingItems.push(...days);
         }
-        for (const it of pendingItems) this.markPendingSync(it);
+        if (chains.length) {
+            const chainByOrig = new Map(chains.map(c => [c.orig, c]));
+            for (const other of this.DATA.items) {
+                const preds = other.predecessor_ids || [];
+                if (!preds.some(p => chainByOrig.has(p))) continue;
+                let next = preds;
+                for (const c of chains) {
+                    if (c.days.has(other.id) || !next.includes(c.orig)) continue;
+                    next = next.filter(pid => pid !== c.orig).concat(c.last);
+                }
+                if (next === preds) continue;
+                other.predecessor_ids = next;
+                await this.ItemsDB.update(other.id, { predecessor_ids: next });
+            }
+        }
+        this.markPendingSyncMany(pendingItems);
         this.setSaveIndicator('ready', 'Saved');
         const addedCount = insertedIds.filter(Boolean).length;
         if (skipped.length) {
@@ -6308,6 +6366,14 @@ export class BridgeView extends HTMLElement {
         this.savePendingSyncState();
         this.updatePendingSyncUI();
     }
+    // Same, for many items at once: saved once, not once per item (ARC-875).
+    markPendingSyncMany(items) {
+        let any = false;
+        for (const item of items || []) { if (item) { this.pendingSyncIds.add(item.id); any = true; } }
+        if (!any) return;
+        this.savePendingSyncState();
+        this.updatePendingSyncUI();
+    }
 
     // deleteItemById() calls this for an item that WAS already pushed to
     // LaunchPad (has a launchpad_id) — the Bridge item itself is gone
@@ -6479,6 +6545,119 @@ export class BridgeView extends HTMLElement {
     // in-memory item — the day-changed check below needs the row's true
     // LIVE day_label, which this.DATA.items no longer carries once a draft
     // is showing (see backEndRowToItem()).
+    // Publishes brand-new (local-only) items in batches (ARC-875). One at a
+    // time took two or three requests per item (free-slot lookup, insert,
+    // link fix-ups), so a large import meant tens of thousands of requests.
+    // Here: the used slots of up to 10 days per request, slots worked out
+    // in this browser, links pointed at the new ids before sending, then
+    // inserts of up to 200 rows each. A refused batch (most likely someone
+    // else took a slot meanwhile) means the slots are worked out again for
+    // whatever is left, up to 3 times. A full day (99 rows) is reported and
+    // stays pending, as before. Returns { ran: false } only if it could not
+    // start, so the caller falls back to one at a time.
+    async _publishNewItemsBatched(localOnlyIds) {
+        if (!localOnlyIds.length) return { ran: true, ok: 0, fail: 0 };
+        const byId = new Map();
+        this.DATA.items.forEach(x => { if (!byId.has(x.id)) byId.set(x.id, x); });
+        const todo = [];
+        for (const id of localOnlyIds) {
+            const item = byId.get(id);
+            if (!item) { this.pendingSyncIds.delete(id); continue; }
+            todo.push(item);
+        }
+        const temp = new Map(todo.map(it => [it, it.id]));                         // item -> its temp id
+        const wantPreds = new Map(todo.map(it => [it.id, (it.predecessor_ids || []).slice()]));
+        const real = new Map();                                                    // temp id -> real id
+        const sentPreds = new Map();                                               // temp id -> numeric preds sent
+        const dayOf = it => new Date(it.start_ts).toISOString().slice(0, 10);
+        const total = todo.length;
+        let ok = 0, fail = 0, started = false;
+        let left = todo;
+        for (let attempt = 0; attempt < 3 && left.length; attempt++) {
+            // Used slots, 10 days per request (at most 990 rows, under the API's 1,000).
+            const days = [...new Set(left.map(dayOf))];
+            const used = new Map(days.map(d => [d, new Set()]));
+            let lookupFailed = false;
+            for (let i = 0; i < days.length; i += 10) {
+                const chunk = days.slice(i, i + 10);
+                const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('id, day_label').in('day_label', chunk);
+                if (error) { console.error('Publish: slot lookup failed', error); lookupFailed = true; break; }
+                (data || []).forEach(r => {
+                    const base = parseInt(String(r.day_label).replace(/-/g, ''), 10) * 100;
+                    if (used.has(r.day_label)) used.get(r.day_label).add(Number(r.id) - base);
+                });
+            }
+            if (lookupFailed) { if (!started) return { ran: false }; break; }
+            started = true;
+            const planned = new Map(); // temp id -> numeric id
+            const ready = [];
+            for (const it of left) {
+                const d = dayOf(it), u = used.get(d);
+                let idx = -1;
+                for (let i = 0; i < 99; i++) { if (!u.has(i)) { idx = i; break; } }
+                if (idx < 0) { fail++; console.error(`Accept: no free row slot for ${d}`); continue; }
+                u.add(idx);
+                planned.set(it.id, this.launchPadNumericId(d, idx));
+                ready.push(it);
+            }
+            const target = pid => real.get(pid) || (planned.has(pid) ? String(planned.get(pid)) : pid);
+            const next = [];
+            for (let i = 0; i < ready.length; i += 200) {
+                const part = ready.slice(i, i + 200);
+                const rows = part.map(it => {
+                    const preds = wantPreds.get(it.id).map(target);
+                    const row = this.itemToBackEndRow(Object.assign({}, it, { predecessor_ids: preds }), planned.get(it.id), dayOf(it));
+                    sentPreds.set(it.id, row.predecessor_ids);
+                    return row;
+                });
+                this.setSaveIndicator('dirty', `Publishing to Schedule... ${ok} of ${total}`);
+                const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).insert(rows).select();
+                if (error) {
+                    console.warn('Publish: a batch was refused; working out slots again', error);
+                    next.push(...ready.slice(i));
+                    break;
+                }
+                const byNum = new Map((data || []).map(r => [Number(r.id), r]));
+                for (const it of part) {
+                    const row = byNum.get(planned.get(it.id));
+                    if (!row) { next.push(it); continue; }
+                    const oldTempId = it.id;
+                    Object.assign(it, this.backEndRowToItem(row));
+                    it._localOnly = false;
+                    real.set(oldTempId, it.id);
+                    this.pendingSyncIds.delete(oldTempId);
+                    ok++;
+                }
+            }
+            left = next;
+        }
+        fail += left.length;
+        left.forEach(it => console.error('Accept (new item) failed after 3 tries', temp.get(it)));
+
+        // Links: every new item's links point at real ids now where the
+        // other end was published. Rows whose saved links differ from that
+        // (only after a refused batch moved a slot) are corrected live.
+        for (const it of todo) {
+            const tid = temp.get(it);
+            const preds = wantPreds.get(tid).map(pid => real.get(pid) || pid);
+            it.predecessor_ids = preds;
+            if (it._localOnly) continue;
+            const now = this.numericPredecessorIds(it);
+            const sent = sentPreds.get(tid) || [];
+            if (now.length !== sent.length || now.some((v, k) => v !== sent[k])) await this.ItemsDB.update(it.id, { predecessor_ids: preds });
+        }
+        // Items outside this batch that link to a new item.
+        if (real.size) {
+            const batch = new Set(todo);
+            for (const it of this.DATA.items) {
+                if (batch.has(it) || !Array.isArray(it.predecessor_ids) || !it.predecessor_ids.some(pid => real.has(pid))) continue;
+                it.predecessor_ids = it.predecessor_ids.map(pid => real.get(pid) || pid);
+                await this.ItemsDB.update(it.id, { predecessor_ids: it.predecessor_ids });
+            }
+        }
+        return { ran: true, ok, fail };
+    }
+
     async _acceptPendingChangesUnified() {
         const localOnlyIds = Array.from(this.pendingSyncIds).filter(id => {
             const it = this.DATA.items.find(x => x.id === id);
@@ -6554,7 +6733,11 @@ export class BridgeView extends HTMLElement {
         }
 
         // 3. Brand-new local-only items — the real insert finally happens.
-        for (const id of localOnlyIds) {
+        // ARC-875: new items go in batches (see _publishNewItemsBatched());
+        // the loop below only runs if that couldn't start at all.
+        const batched = await this._publishNewItemsBatched(localOnlyIds);
+        ok += batched.ok; fail += batched.fail;
+        for (const id of batched.ran ? [] : localOnlyIds) {
             const item = this.DATA.items.find(it => it.id === id);
             if (!item) { this.pendingSyncIds.delete(id); continue; }
             const oldTempId = item.id;
