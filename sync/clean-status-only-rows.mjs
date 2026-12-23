@@ -58,13 +58,28 @@ async function cleanProject(projectKey, tablePrefix) {
     const table = `${tablePrefix}BackEndData`;
     // Only fetch rows that could possibly match — Status actually set to
     // something — instead of pulling every row in the project.
-    const res = await supabaseRequest(
-        // line_status=eq.live: deleted lines are kept in the table (ARC-298)
-        // and must never be changed, and this key bypasses the read policy
-        // that hides them from the app.
-        `${table}?select=id,${BLANK_IF_EMPTY_COLUMNS.join(',')},status&status=not.is.null&line_status=eq.live`
-    );
-    const rows = await res.json();
+    // line_status=eq.live: deleted lines are kept in the table (ARC-298)
+    // and must never be changed, and this key bypasses the read policy
+    // that hides them from the app. Paged (ARC-875): the API returns at
+    // most 1,000 rows per request.
+    const rows = [];
+    for (let from = 0; ; ) {
+        let res;
+        try {
+            res = await supabaseRequest(
+            `${table}?select=id,${BLANK_IF_EMPTY_COLUMNS.join(',')},status&status=not.is.null&line_status=eq.live&order=id.asc`,
+                { headers: { Range: `${from}-${from + 999}` } }
+            );
+        } catch (e) {
+            if (rows.length && /\(416 /.test(e.message)) break; // asked past the last row
+            throw e;
+        }
+        const page = await res.json();
+        if (!Array.isArray(page) || !page.length) break;
+        rows.push(...page);
+        from += page.length;
+        if (page.length < 1000) break;
+    }
 
     const toClean = rows.filter(row => {
         if (isBlank(row.status)) return false; // status=not.is.null still lets '' through

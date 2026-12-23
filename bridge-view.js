@@ -1670,6 +1670,24 @@ export class BridgeView extends HTMLElement {
     // know or care whether this project has been merged onto BackEndData
     // yet — it just calls this.ItemsDB.fetchAll/insert/update/remove(...)
     // exactly like it used to call this.DB.*(this.TABLES.items, ...).
+    // Every row a query matches, 1,000 at a time: the API returns at most
+    // 1,000 rows per request, so a plain select stopped a large schedule at
+    // 1,000 activities (ARC-875). build() returns a fresh query with a
+    // stable order; pages follow on until one comes back empty.
+    async _selectAll(build) {
+        const out = [];
+        for (let from = 0, pages = 0; pages < 500; pages++) {
+            const { data, error } = await build().range(from, from + 999);
+            // Asking past the last row can come back as "range not satisfiable".
+            if (error) { if (out.length && (error.code === 'PGRST103' || error.status === 416)) break; return { data: null, error }; }
+            if (!data || !data.length) break;
+            out.push(...data);
+            from += data.length;
+            if (data.length < 1000) break;
+        }
+        return { data: out, error: null };
+    }
+
     _setupItemsDB() {
         if (!this.UNIFIED_SCHEDULE) {
             // Unchanged behavior — just renamed. schedule_items still has
@@ -1699,7 +1717,7 @@ export class BridgeView extends HTMLElement {
         this.ItemsDB = {
             fetchAll: async () => {
                 if (!this._supabase) return [];
-                const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('*').order('day_label', { ascending: true }).order('id', { ascending: true });
+                const { data, error } = await this._selectAll(() => this._supabase.from(this.LAUNCHPAD_TABLE).select('*').order('day_label', { ascending: true }).order('id', { ascending: true }));
                 if (error) { console.error('ItemsDB.fetchAll failed', error); return []; }
                 // draft_deleted rows are hidden from Bridge entirely — that
                 // IS what "deleted" means here until Accept actually
@@ -5869,7 +5887,7 @@ export class BridgeView extends HTMLElement {
         this.setSaveIndicator('dirty', 'Checking activities...');
         const inUse = new Set(this.DATA.items.map(i => (i.activity_name || '').trim().toLowerCase()).filter(Boolean));
         try {
-            const { data: rows, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('activity');
+            const { data: rows, error } = await this._selectAll(() => this._supabase.from(this.LAUNCHPAD_TABLE).select('activity, id').order('id'));
             if (!error && rows) rows.forEach(r => { if (r.activity) inUse.add(r.activity.trim().toLowerCase()); });
         } catch (e) {
             console.error('LaunchPad activity usage check failed (continuing with Bridge-only data)', e);
@@ -6134,7 +6152,7 @@ export class BridgeView extends HTMLElement {
         const linkedItems = this.DATA.items.filter(it => it.launchpad_id);
         if (!linkedItems.length) { this.toast('No LaunchPad-linked items to check.'); return; }
         this.setSaveIndicator('dirty', 'Checking LaunchPad links...');
-        const { data: rows, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('id');
+        const { data: rows, error } = await this._selectAll(() => this._supabase.from(this.LAUNCHPAD_TABLE).select('id').order('id'));
         if (error) {
             console.error('LaunchPad link check failed', error);
             this.setSaveIndicator('error', 'Check failed');
@@ -6857,7 +6875,7 @@ export class BridgeView extends HTMLElement {
         if (!this._supabase) { this.toast('Connect to Supabase first.'); return; }
         if (this.UNIFIED_SCHEDULE) { this.toast('This project reads BackEndData directly — nothing separate to pull.'); return; }
         this.setSaveIndicator('dirty', 'Pulling from LaunchPad...');
-        const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('*');
+        const { data, error } = await this._selectAll(() => this._supabase.from(this.LAUNCHPAD_TABLE).select('*').order('id'));
         if (error) { console.error('LaunchPad pull failed', error); this.setSaveIndicator('error', 'Pull failed'); this.toast('Pull from LaunchPad failed — see console.'); return; }
 
         let moved = 0, imported = 0, matched = 0, deduped = 0;
@@ -7067,7 +7085,7 @@ export class BridgeView extends HTMLElement {
         const silent = opts && opts.silent;
         if (!this._supabase || this.UNIFIED_SCHEDULE) return 0;
 
-        const { data, error } = await this._supabase.from(this.LAUNCHPAD_TABLE).select('*');
+        const { data, error } = await this._selectAll(() => this._supabase.from(this.LAUNCHPAD_TABLE).select('*').order('id'));
         if (error) {
             console.error('Reconcile: LaunchPad fetch failed', error);
             if (!silent) this.toast('Reconcile failed — see console.');
