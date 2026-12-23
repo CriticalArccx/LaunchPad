@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.77.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.77.0...v1.77.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ARC-875:** large Bridge import and Publish no longer time out ([b4b8b06](https://github.com/CriticalArccx/LaunchPad/commit/b4b8b064da9a2f92097cc4e4b9740227f693fccb))
+* **ARC-875:** large Bridge import no longer freezes; Publish sends new items in batches ([7497d79](https://github.com/CriticalArccx/LaunchPad/commit/7497d79606ec6d5cc559d576d45ad887baaf18f7))
+
 ## [1.77.0](https://github.com/CriticalArccx/LaunchPad/compare/v1.76.0...v1.77.0) (2026-12-22)
 
 
