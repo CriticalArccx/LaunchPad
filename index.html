@@ -5949,6 +5949,27 @@ async function triggerFullStatusRefresh(fullRange = false) {
             return `${window.LP_CONFIG.tablePrefix}${tableName}`;
         }
 
+        // Reads every row a query matches. The API returns at most 1,000 rows
+        // per request, so a plain select('*') on a large schedule silently
+        // stopped at 1,000 lines (ARC-875). build() must return a fresh query
+        // with a stable order (e.g. .order('id')); pages follow on until one
+        // comes back empty, so a smaller server cap can't cut it short either.
+        // Resolves to { data, error } like a normal query.
+        async function lpSelectAll(build) {
+            const out = [];
+            for (let from = 0, pages = 0; pages < 500; pages++) {
+                const { data, error } = await build().range(from, from + 999);
+                // Asking past the last row can come back as "range not satisfiable".
+                if (error) { if (out.length && (error.code === 'PGRST103' || error.status === 416)) break; return { data: null, error }; }
+                if (!data || !data.length) break;
+                out.push(...data);
+                from += data.length;
+                if (data.length < 1000) break;
+            }
+            return { data: out, error: null };
+        }
+        window.lpSelectAll = lpSelectAll;
+
         // Fast-reload cache: remembers the last successful copy of a few
         // expensive things (schedule rows, dropdown options, column/app
         // config) per project, in localStorage, so the next visit can paint
@@ -7672,7 +7693,7 @@ async function completeAppLaunch() {
     
     try {
         // Kick off the heavy schedule data fetch IMMEDIATELY in the background
-        const scheduleDataPromise = _supabase.from(T('BackEndData')).select('*');
+        const scheduleDataPromise = lpSelectAll(() => _supabase.from(T('BackEndData')).select('*').order('id'));
 
         // Execute all heavy network config requests simultaneously
         await Promise.all([
@@ -8641,7 +8662,7 @@ async function continueStartAppAfterProject(user) {
         const navSettings = document.getElementById('nav-settings');
         if (navSettings) navSettings.style.display = 'flex';
         
-        const scheduleDataPromise = _supabase.from(T('BackEndData')).select('*');
+        const scheduleDataPromise = lpSelectAll(() => _supabase.from(T('BackEndData')).select('*').order('id'));
 
         // --- Fast-reload cache ---
         // If a previous visit left us a last-known-good snapshot of this
@@ -13589,7 +13610,7 @@ async function loadData(isSilent = false, preFetchedPromise = null) {
             data = result.data;
             error = result.error;
         } else {
-            const result = await _supabase.from(T('BackEndData')).select('*');
+            const result = await lpSelectAll(() => _supabase.from(T('BackEndData')).select('*').order('id'));
             data = result.data;
             error = result.error;
         }

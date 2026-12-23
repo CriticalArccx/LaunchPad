@@ -424,7 +424,9 @@ export class PowerFlowView extends HTMLElement {
                 (data || []).forEach(s => { const k = key(s.asset_name); if (!this.seals.has(k)) this.seals.set(k, []); this.seals.get(k).push(s); });
             } catch (e) { this.sealErr = true; }
             try {
-                const { data, error } = await sb.from(this.T('BackEndData')).select('*').in('asset', c);
+                // Paged (ARC-875): 100 assets can have more than 1,000 lines.
+                const q = () => sb.from(this.T('BackEndData')).select('*').in('asset', c).order('id');
+                const { data, error } = window.lpSelectAll ? await window.lpSelectAll(q) : await q();
                 if (error) throw error;
                 (data || []).forEach(r => {
                     if (r.draft_deleted || r.superseded_by) return;
