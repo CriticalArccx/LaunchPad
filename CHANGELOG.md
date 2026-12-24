@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.77.2](https://github.com/CriticalArccx/LaunchPad/compare/v1.77.1...v1.77.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ARC-875:** read every schedule line, not just the first 1,000 ([e6ae9f5](https://github.com/CriticalArccx/LaunchPad/commit/e6ae9f5e34ffb9e6324cb04d60be8e88f940a807))
+* **ARC-875:** read every schedule line, not just the first 1,000 ([dbde81b](https://github.com/CriticalArccx/LaunchPad/commit/dbde81ba09b88f952ad604464d70a5f8ec48be0b))
+* **ARC-875:** read every schedule line, not just the first 1,000 ([a2da03d](https://github.com/CriticalArccx/LaunchPad/commit/a2da03df3772927be18e41f1488ea3774a66ba2a))
+* **ARC-875:** read every schedule line, not just the first 1,000 ([960b1a2](https://github.com/CriticalArccx/LaunchPad/commit/960b1a24d79bd9ed5578932cd3d579fbfad093af))
+
 ## [1.77.1](https://github.com/CriticalArccx/LaunchPad/compare/v1.77.0...v1.77.1) (2026-12-23)
 
 
